@@ -245,8 +245,8 @@ function manMayMatch(man, s){
 }
 function manFind(line, man){
   const want = manMat(line.m), grp = crsGroupOf(want), idx = manIndex();
-  /* same product, or another product in the same column (PET Clear / PET Colour / HDPE / LPB are easily mixed up) */
-  const sameMat = r => (r.e.material === want || crsGroupOf(r.e.material) === grp) && manMayMatch(man, r.s);
+  /* the material has to match (PET Clear and PET Colour are different); only Aluminium and Glass use their whole column */
+  const sameMat = r => (r.e.material === want || (grp !== 'other' && crsGroupOf(r.e.material) === grp)) && manMayMatch(man, r.s);
   let c = (idx.exact.get(crsNum(line.a)) || []).filter(sameMat), how = 'exact';
   if (!c.length){                     // "GULF-012" recorded as "12" or "GULF12": same digits, no clashing letters
     const L = manLetters(line.a);
@@ -425,7 +425,7 @@ function manCardHtml(m, st){
           <td class="c"><input type="checkbox" ${l.done || (r && r.e.done) ? 'checked' : ''} title="Done: ticks the load sheet too. Also for bags done before it was recorded here" onchange="manLineDone('${m.id}',${i},this.checked)"></td>
           ${r ? `<td class="ok">✓</td><td><a href="#" title="Tick off / open the load" onclick="manLinkAsk('${m.id}',${i});return false">${crsD(r.s.date)} · ${esc(r.s.carrier)} · ${esc(r.s.rego)}${r.s.location ? ' · ' + esc(r.s.location) : ''}</a>
               <span class="muted">— recorded as ${esc(r.no)}${r.how === 'number' ? ' (same number)' : ''}${r.matDiff ? ` · <b style="color:#b45309">material differs: recorded as ${esc(r.e.material)}</b>` : ''}${r.e.done ? ' · ticked ✓' : ''}${r.others ? ` · also on ${r.others} other load${r.others > 1 ? 's' : ''}` : ''}</span></td>`
-            : l.done ? `<td class="ok">✓</td><td class="muted">ticked off by hand</td>` : `<td class="miss">✗</td><td class="muted">not recorded yet${(n => n ? ` · <span style="color:#b45309">${esc(n.no)} is on the ${crsD(n.s.date)} ${esc(n.s.carrier)}${n.s.location ? ' · ' + esc(n.s.location) : ''} load as ${esc(n.e.material)}, which doesn't fit this manifest (material, location or carrier)</span>` : '')(manNear(l, m))}</td>`}
+            : l.done ? `<td class="ok">✓</td><td class="muted">ticked off by hand</td>` : `<td class="miss">✗</td><td class="muted">not recorded yet${(n => n ? ` · <span style="color:#b45309">${esc(n.no)} is on the ${crsD(n.s.date)} ${esc(n.s.carrier)}${n.s.location ? ' · ' + esc(n.s.location) : ''} load as ${esc(n.e.material)}, which doesn't match this line (check the material, location and carrier)</span>` : '')(manNear(l, m))}</td>`}
         </tr>`; }).join('')}
       </table></div>`}
       <div class="row noprint" style="margin-top:8px">
