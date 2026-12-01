@@ -39,6 +39,10 @@ const crsManifests = () => S.crsManifests || (S.crsManifests = []);
   .man-pill.part{background:#fef3c7;color:#92400e}
   .man-pill.none{background:#fee2e2;color:#991b1b}
   .man-id{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#64748b}
+  .man-edit input{font:inherit;padding:4px 6px;border:1px solid var(--line,#cbd5e1);border-radius:6px;width:100%;box-sizing:border-box}
+  .man-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-bottom:10px}
+  .man-f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#64748b}
+  .man-f input{color:#0f172a;font-size:14px}
   .man-warn{background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;font-size:13px;font-weight:600}`;
   document.head.appendChild(st);
 })();
@@ -247,9 +251,10 @@ function manFind(line, man){
 }
 function manStatus(man){
   const res = man.lines.map(l => manFind(l, man));
-  const found = res.filter(Boolean).length;
+  const matched = res.filter(Boolean).length;
+  const found = man.lines.filter((l, i) => res[i] || l.done).length;   // recorded here, or ticked off by hand
   const loads = [...new Map(res.filter(Boolean).map(r => [r.s.id, r.s])).values()].sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  return { res, found, total: man.lines.length, loads };
+  return { res, found, matched, total: man.lines.length, loads };
 }
 
 /* ---------- upload ---------- */
@@ -311,6 +316,12 @@ function manTick(id){
   Object.entries(by).forEach(([sid, p]) => crsPatch(sid, p));
   render(); toast(n ? `Ticked off ${n} bag${n > 1 ? 's' : ''}/IBC${n > 1 ? 's' : ''}` : 'Already all ticked off');
 }
+/* tick off a manifest line by hand: for bags done before they were recorded here */
+function manLineDone(id, i, on){
+  const m = crsManifests().find(x => x.id === id); if (!m || !m.lines[i]) return;
+  if (on) m.lines[i].done = true; else delete m.lines[i].done;
+  save(); render();
+}
 function manOpenLoad(sid, mat, no){ CRS_MAN = false; crsOpen(sid, { material: mat, number: crsNum(no) }); }
 
 /* ---------- page ---------- */
@@ -349,6 +360,7 @@ function manCardHtml(m, st){
   const pill = st.found === st.total ? `<span class="man-pill ok">all ${st.total} found</span>` : st.found ? `<span class="man-pill part">${st.found} of ${st.total} found</span>` : `<span class="man-pill none">none found yet</span>`;
   const isOpen = !!MAN_OPEN[m.id];
   const kg = m.lines.reduce((t, l) => t + (l.w || 0), 0);
+  const editing = !!MAN_EDIT[m.id];
   return `<div class="man-card">
     <div class="man-head" onclick="MAN_OPEN['${m.id}']=!MAN_OPEN['${m.id}'];render()">
       <b>${crsD(m.date) || '—'}</b>
@@ -358,23 +370,76 @@ function manCardHtml(m, st){
       <span>${isOpen ? '▾' : '▸'}</span>
     </div>
     ${isOpen ? `<div class="man-body">
-      ${m.units && m.lines.length < m.units ? `<p class="man-warn">Only ${m.lines.length} of the ${m.units} units on this manifest could be read, so ${m.units - m.lines.length} ${m.units - m.lines.length === 1 ? 'is' : 'are'} missing from the list. Check the scan.</p>` : ''}
+      ${editing ? manEditHtml(m.id, MAN_DRAFT[m.id]) : `${m.units && m.lines.length < m.units ? `<p class="man-warn">Only ${m.lines.length} of the ${m.units} units on this manifest could be read, so ${m.units - m.lines.length} ${m.units - m.lines.length === 1 ? 'is' : 'are'} missing from the list. Check the scan.</p>` : ''}
       <div class="tbl-wrap"><table>
-        <tr><th>Asset ID</th><th>Material</th><th class="n">Qty</th><th class="n">Weight</th><th></th><th>Came in on</th></tr>
-        ${m.lines.map((l, i) => { const r = st.res[i]; return `<tr class="${r ? '' : 'miss'}">
-          <td><b>${esc(l.a)}</b></td><td>${esc(l.m)}${manMat(l.m) !== l.m ? '' : ''}</td><td class="n">${l.q ?? ''}</td><td class="n">${l.w != null ? kgf(l.w) : ''}</td>
+        <tr><th>Asset ID</th><th>Material</th><th class="n">Qty</th><th class="n">Weight</th><th>Done</th><th></th><th>Came in on</th></tr>
+        ${m.lines.map((l, i) => { const r = st.res[i]; return `<tr class="${r || l.done ? '' : 'miss'}">
+          <td><b>${esc(l.a)}</b></td><td>${esc(l.m)}</td><td class="n">${l.q ?? ''}</td><td class="n">${l.w != null ? kgf(l.w) : ''}</td>
+          <td class="c"><input type="checkbox" ${l.done ? 'checked' : ''} title="Done before it was recorded here" onchange="manLineDone('${m.id}',${i},this.checked)"></td>
           ${r ? `<td class="ok">✓</td><td><a href="#" onclick="manOpenLoad('${r.s.id}','${esc(r.e.material)}','${esc(r.no)}');return false">${crsD(r.s.date)} · ${esc(r.s.carrier)} · ${esc(r.s.rego)}${r.s.location ? ' · ' + esc(r.s.location) : ''}</a>
               <span class="muted">— recorded as ${esc(r.no)}${r.how === 'number' ? ' (same number)' : ''}${r.e.done ? ' · ticked ✓' : ''}${r.others ? ` · also on ${r.others} other load${r.others > 1 ? 's' : ''}` : ''}</span></td>`
-            : `<td class="miss">✗</td><td class="muted">not recorded yet</td>`}
+            : l.done ? `<td class="ok">✓</td><td class="muted">ticked off by hand</td>` : `<td class="miss">✗</td><td class="muted">not recorded yet</td>`}
         </tr>`; }).join('')}
-      </table></div>
+      </table></div>`}
       <div class="row noprint" style="margin-top:8px">
+        ${editing ? `<button class="primary" onclick="manSave('${m.id}',this)">Save changes</button>
+          <button onclick="manCancel('${m.id}')">Cancel</button>` : `
         ${st.loads.length ? `<button onclick="manStamp('${m.id}')">Add manifest no to ${st.loads.length === 1 ? 'that load' : `those ${st.loads.length} loads`}</button>
-          <button onclick="manTick('${m.id}')">Tick off the ${st.found} found</button>` : ''}
+          <button onclick="manTick('${m.id}')">Tick off the ${st.matched} recorded</button>` : ''}
+          <button onclick="manEdit('${m.id}')">Edit manifest</button>`}
         <div class="spacer"></div>
         <span class="muted" style="align-self:center">${esc(m.file)}</span>
         <button class="small danger" onclick="manDel('${m.id}')">Remove</button>
       </div>
     </div>` : ''}
   </div>`;
+}
+/* ---------- editing a manifest (when the scan read something wrong) ---------- */
+let MAN_EDIT = {}, MAN_DRAFT = {};   // manifest id -> being edited, and the copy being changed
+function manEditHtml(id, d){
+  const inp = (k, v, type = 'text', extra = '') => `<label class="man-f"><span>${extra}</span><input data-mf="${k}" type="${type}" value="${esc(v == null ? '' : String(v))}"></label>`;
+  return `<div class="man-edit">
+    <div class="man-fields">
+      ${inp('date', d.date, 'date', 'Date')}${inp('from', d.from, 'text', 'Collected from')}${inp('location', d.location, 'text', 'Location')}
+      ${inp('provider', d.provider, 'text', 'Carrier')}${inp('reg', d.reg, 'text', 'Rego')}${inp('gross', d.gross, 'number', 'Gross load (kg)')}${inp('units', d.units, 'number', 'Units on form')}
+    </div>
+    <div class="tbl-wrap"><table>
+      <tr><th>Asset ID</th><th>Material</th><th class="n">Qty</th><th class="n">Weight (kg)</th><th></th></tr>
+      ${d.lines.map((l, i) => `<tr>
+        <td><input data-ln="${i}" data-lk="a" value="${esc(l.a)}"></td>
+        <td><input data-ln="${i}" data-lk="m" value="${esc(l.m)}"></td>
+        <td class="n"><input data-ln="${i}" data-lk="q" type="number" value="${l.q ?? ''}" style="width:90px"></td>
+        <td class="n"><input data-ln="${i}" data-lk="w" type="number" value="${l.w ?? ''}" style="width:90px"></td>
+        <td><button class="small danger" onclick="manLineEdit('${id}',this,'del',${i})">Remove</button></td>
+      </tr>`).join('')}
+    </table></div>
+    <p><button class="small" onclick="manLineEdit('${id}',this,'add')">+ Add a line</button></p>
+  </div>`;
+}
+function manEdit(id){
+  const m = crsManifests().find(x => x.id === id); if (!m) return;
+  MAN_DRAFT[id] = JSON.parse(JSON.stringify(m)); MAN_EDIT[id] = true; MAN_OPEN[id] = true; render();
+}
+function manCancel(id){ delete MAN_EDIT[id]; delete MAN_DRAFT[id]; render(); }
+/* copy what is typed on the card into the draft, so adding or removing a line keeps the other edits */
+function manReadDraft(id, el){
+  const d = MAN_DRAFT[id], card = el.closest('.man-card'), num = v => v === '' || v == null ? null : Number(v);
+  card.querySelectorAll('[data-mf]').forEach(f => { const k = f.dataset.mf; d[k] = ['gross', 'units'].includes(k) ? num(f.value) : f.value.trim(); });
+  card.querySelectorAll('[data-ln]').forEach(f => { const l = d.lines[+f.dataset.ln]; if (l) l[f.dataset.lk] = ['q', 'w'].includes(f.dataset.lk) ? num(f.value) : f.value.trim(); });
+  return d;
+}
+function manLineEdit(id, el, what, i){
+  const d = manReadDraft(id, el);
+  if (what === 'add') d.lines.push({ a: '', m: '', q: null, w: null });
+  else d.lines.splice(i, 1);
+  render();
+}
+function manSave(id, el){
+  const d = manReadDraft(id, el), m = crsManifests().find(x => x.id === id); if (!m) return;
+  d.lines = d.lines.filter(l => l.a || l.m);      // drop blank lines
+  if (!d.lines.length) return toast('A manifest needs at least one line');
+  d.lines.forEach(l => { if (l.w == null) l.w = 0; if (l.q == null) l.q = 0; });
+  Object.assign(m, d, { id: m.id, file: m.file, addedAt: m.addedAt });
+  delete MAN_EDIT[id]; delete MAN_DRAFT[id];
+  save(); render(); toast('Manifest saved');
 }
