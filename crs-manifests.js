@@ -474,12 +474,13 @@ function manEditHtml(id, d){
       ${inp('provider', d.provider, 'text', 'Carrier')}${inp('reg', d.reg, 'text', 'Rego')}${inp('gross', d.gross, 'number', 'Gross load (kg)')}${inp('units', d.units, 'number', 'Units on form')}
     </div>
     <div class="tbl-wrap"><table>
-      <tr><th>Asset ID</th><th>Material</th><th class="n">Qty</th><th class="n">Weight (kg)</th><th></th></tr>
+      <tr><th>Asset ID</th><th>Material</th><th class="n">Qty</th><th class="n">Weight (kg)</th><th>Move</th><th></th></tr>
       ${d.lines.map((l, i) => `<tr>
         <td><input data-ln="${i}" data-lk="a" value="${esc(l.a)}"></td>
         <td><input data-ln="${i}" data-lk="m" value="${esc(l.m)}"></td>
         <td class="n"><input data-ln="${i}" data-lk="q" type="number" value="${l.q ?? ''}" style="width:90px"></td>
         <td class="n"><input data-ln="${i}" data-lk="w" type="number" value="${l.w ?? ''}" style="width:90px"></td>
+        <td style="white-space:nowrap"><button class="small" title="Move up" ${i ? '' : 'disabled'} onclick="manLineEdit('${id}',this,'up',${i})">▲</button> <button class="small" title="Move down" ${i < d.lines.length - 1 ? '' : 'disabled'} onclick="manLineEdit('${id}',this,'down',${i})">▼</button></td>
         <td><button class="small danger" onclick="manLineEdit('${id}',this,'del',${i})">Remove</button></td>
       </tr>`).join('')}
     </table></div>
@@ -501,7 +502,10 @@ function manReadDraft(id, el){
 function manLineEdit(id, el, what, i){
   const d = manReadDraft(id, el);
   if (what === 'add') d.lines.push({ a: '', m: '', q: null, w: null });
-  else d.lines.splice(i, 1);
+  else if (what === 'up' || what === 'down'){
+    const j = what === 'up' ? i - 1 : i + 1;
+    if (j >= 0 && j < d.lines.length) [d.lines[i], d.lines[j]] = [d.lines[j], d.lines[i]];
+  } else d.lines.splice(i, 1);
   render();
 }
 function manSave(id, el){
