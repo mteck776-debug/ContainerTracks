@@ -312,13 +312,19 @@ function manDel(id){
   S.crsManifests = crsManifests().filter(x => x.id !== id); save(); render();
 }
 /* write this manifest's number onto the loads its bags came in on (added to any already there) */
+/* the number written on loads: the one typed in (m.no) if there is one, else the long code on the form */
+const manNo = m => (m.no && String(m.no).trim()) || m.id;
+function manSetNo(id, v){
+  const m = crsManifests().find(x => x.id === id); if (!m) return;
+  m.no = String(v).trim(); if (!m.no) delete m.no; save(); render();
+}
 function manStamp(id){
   const m = crsManifests().find(x => x.id === id); if (!m) return;
-  const st = manStatus(m); let n = 0;
+  const st = manStatus(m); let n = 0, no = manNo(m);
   st.loads.forEach(s => {
     const have = String(s.manifest || '').split(/[,;]\s*/).map(x => x.trim()).filter(Boolean);
-    if (have.some(x => x.toUpperCase() === m.id.toUpperCase())) return;
-    crsPatch(s.id, { manifest: have.concat(m.id).join(', ') }); n++;
+    if (have.some(x => x.toUpperCase() === no.toUpperCase())) return;
+    crsPatch(s.id, { manifest: have.concat(no).join(', ') }); n++;
   });
   render(); toast(n ? `Manifest number added to ${n} load${n > 1 ? 's' : ''}` : 'Those loads already have this manifest number');
 }
@@ -375,7 +381,7 @@ function crsManHtml(){
   const stats = new Map(all.map(m => [m.id, manStatus(m)]));
   const q = crsNorm(MAN_Q);
   const shown = all.filter(m => (MAN_FILTER === 'all' || stats.get(m.id).found < stats.get(m.id).total)
-    && (!q || crsNorm([m.id, m.from, m.location, m.provider, m.file, crsD(m.date), ...m.lines.map(l => l.a)].join(' ')).includes(q)));
+    && (!q || crsNorm([m.id, m.no, m.from, m.location, m.provider, m.file, crsD(m.date), ...m.lines.map(l => l.a)].join(' ')).includes(q)));
   const open = all.filter(m => stats.get(m.id).found < stats.get(m.id).total).length;
   const linesTot = all.reduce((t, m) => t + m.lines.length, 0), linesFound = all.reduce((t, m) => t + stats.get(m.id).found, 0);
   return `
@@ -410,7 +416,7 @@ function manCardHtml(m, st){
   return `<div class="man-card" id="man-${m.id}">
     <div class="man-head" onclick="MAN_OPEN['${m.id}']=!MAN_OPEN['${m.id}'];render()">
       <b>${crsD(m.date) || '—'}</b>
-      <span class="grow">${esc(m.from || m.location || m.file)}${m.provider ? ` <span class="muted">· ${esc(m.provider)}</span>` : ''}<br><span class="man-id">${esc(m.id)}</span></span>
+      <span class="grow">${esc(m.from || m.location || m.file)}${m.provider ? ` <span class="muted">· ${esc(m.provider)}</span>` : ''}<br>${m.no ? `<b>No. ${esc(m.no)}</b> · ` : ''}<span class="man-id">${esc(m.id)}</span></span>
       <span class="muted">${m.lines.length} line${m.lines.length === 1 ? '' : 's'} · ${kgf(m.gross ?? kg)}</span>
       <span class="man-bar"><b style="width:${pct}%"></b></span>${pill}
       <span>${isOpen ? '▾' : '▸'}</span>
@@ -433,7 +439,8 @@ function manCardHtml(m, st){
           <button onclick="manCancel('${m.id}')">Cancel</button>` : `
         ${st.loads.length ? `<button onclick="manStamp('${m.id}')">Add manifest no to ${st.loads.length === 1 ? 'that load' : `those ${st.loads.length} loads`}</button>
           <button onclick="manTick('${m.id}')">Tick off the ${st.matched} recorded</button>` : ''}
-          <button onclick="manEdit('${m.id}')">Edit manifest</button>`}
+          <button onclick="manEdit('${m.id}')">Edit manifest</button>
+          <label class="man-f" style="flex-direction:row;align-items:center;gap:6px">Manifest no <input value="${esc(m.no || '')}" placeholder="${esc(m.id.slice(0, 8))}…" style="width:150px" title="The number written on the loads. Leave blank to use the long code on the form." onchange="manSetNo('${m.id}',this.value)"></label>`}
         <div class="spacer"></div>
         <span class="muted" style="align-self:center">${esc(m.file)}</span>
         <button class="small danger" onclick="manDel('${m.id}')">Remove</button>
@@ -507,7 +514,7 @@ function manEditHtml(id, d){
   const inp = (k, v, type = 'text', extra = '') => `<label class="man-f"><span>${extra}</span><input data-mf="${k}" type="${type}" value="${esc(v == null ? '' : String(v))}"></label>`;
   return `<div class="man-edit">
     <div class="man-fields">
-      ${inp('date', d.date, 'date', 'Date')}${inp('from', d.from, 'text', 'Collected from')}${inp('location', d.location, 'text', 'Location')}
+      ${inp('no', d.no, 'text', 'Manifest no')}${inp('date', d.date, 'date', 'Date')}${inp('from', d.from, 'text', 'Collected from')}${inp('location', d.location, 'text', 'Location')}
       ${inp('provider', d.provider, 'text', 'Carrier')}${inp('reg', d.reg, 'text', 'Rego')}${inp('gross', d.gross, 'number', 'Gross load (kg)')}${inp('units', d.units, 'number', 'Units on form')}
     </div>
     <div class="tbl-wrap"><table>
