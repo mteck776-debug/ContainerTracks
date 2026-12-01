@@ -117,8 +117,20 @@ function crsSplit(s, over){
   rows.map((x, i) => [i, units[i] - Math.floor(units[i])]).sort((a, b) => b[1] - a[1])
     .forEach(([i]) => { if (spare > 0){ rows[i].kg += R; spare--; } });
   r.rounding = Math.round((r.rem - rows.reduce((t, x) => t + x.kg, 0)) * 10) / 10;
+  /* hand each material's kg out as whole bag weights in 20 kg steps that add up to it:
+     every bag gets the same base and the spare 20s go on top, so some bags are a step heavier */
+  rows.forEach(x => {
+    const u = Math.round(x.kg / R), base = Math.floor(u / x.n), extra = u - base * x.n;
+    x.bags = Array.from({ length: x.n }, (_, i) => (base + (i < extra ? 1 : 0)) * R);
+  });
   r.ok = true; return r;
 }
+/* "3 × 120 · 4 × 100 kg" — what the bags of one material weigh, heaviest first */
+const crsBagsText = x => {
+  if (!x || x.kg == null || !x.bags) return '—';
+  const g = {}; x.bags.forEach(w => g[w] = (g[w] || 0) + 1);
+  return Object.keys(g).map(Number).sort((a, b) => b - a).map(w => g[w] > 1 ? `${g[w]} × ${w}` : `${w}`).join(' · ') + ' kg';
+};
 
 /* ---------- summaries ---------- */
 function crsSum(s){
@@ -414,7 +426,7 @@ function crsSheetHtml(){
   <button class="crs-fab noprint" onclick="crsEntry()" aria-label="Add entry">+</button>`;
 }
 function crsWeightsHtml(s){
-  const sp = crsSplit(s), perBag = x => x.kg != null && x.n ? (x.kg / x.n).toFixed(1) + ' kg' : '—';
+  const sp = crsSplit(s), perBag = crsBagsText;
   const rows = sp.rows.map(x => `<tr>
       <td><span class="crs-chip crs-${crsGroupOf(x.id)}">${esc(x.id)}</span></td>
       <td class="n">${x.n} bag${x.n === 1 ? '' : 's'}</td>
@@ -435,7 +447,7 @@ function crsWeightsHtml(s){
       <div><label>= To divide between bags</label><b style="font-size:18px" id="crs-rem">${sp.rem != null ? kgf(sp.rem) : '—'}</b></div>
     </div>
     <div class="tbl-wrap"><table>
-      <thead><tr><th>Material</th><th class="n">Count</th><th class="crs-slcol">How heavy per bag</th><th class="n">Per bag</th><th class="n">Weight</th></tr></thead>
+      <thead><tr><th>Material</th><th class="n">Count</th><th class="crs-slcol">How heavy per bag</th><th class="n">Each bag</th><th class="n">Weight</th></tr></thead>
       <tbody>${rows}${glass}</tbody>
       ${sp.ok && sp.rounding ? `<tr><td colspan="4" class="muted">Rounding (bags are rounded to the nearest ${CRS_ROUND} kg)</td><td class="n muted">${sp.rounding > 0 ? '+' : '−'}${Math.abs(sp.rounding)} kg</td></tr>` : ''}
       <tfoot><tr class="tot"><td>Total</td><td></td><td class="crs-slcol"></td><td></td><td class="n">${sp.ok ? kgf(sp.net) : '—'}</td></tr></tfoot>
@@ -460,7 +472,7 @@ function crsCalc(){
       <div><label>= To divide between bags</label><b style="font-size:18px" id="cc-rem">—</b></div>
     </div>
     <div class="tbl-wrap crs-weights"><table>
-      <thead><tr><th>Material</th><th class="n">Bags</th><th>How heavy per bag</th><th class="n">Per bag</th><th class="n">Weight</th></tr></thead>
+      <thead><tr><th>Material</th><th class="n">Bags</th><th>How heavy per bag</th><th class="n">Each bag</th><th class="n">Weight</th></tr></thead>
       <tbody>${bagMats.map(m => { const f = CRS_CALC.w[m.id] ?? crsDefW(m.id); return `<tr>
         <td><span class="crs-chip crs-${m.group}">${esc(m.id)}</span></td>
         <td class="n"><input type="number" min="0" step="1" inputmode="numeric" data-cn="${esc(m.id)}" value="${esc(CRS_CALC.n[m.id] ?? '')}" placeholder="0" style="width:80px;text-align:right" oninput="crsCalcIn()"></td>
@@ -491,7 +503,7 @@ function crsCalcIn(){
   CRS_MATS.filter(m => m.group !== 'glass').forEach(m => {
     const x = byId[m.id], q = s => document.querySelector(`[data-${s}="${CSS.escape(m.id)}"]`);
     q('ckg').innerHTML = x && x.kg != null ? `<b>${kgf(x.kg)}</b>` : '—';
-    q('cpb').textContent = x && x.kg != null ? (x.kg / x.n).toFixed(1) + ' kg' : '—';
+    q('cpb').textContent = crsBagsText(x);
   });
   $('#cc-glassrow').classList.toggle('hidden', !gkg); $('#cc-gkg').innerHTML = gkg ? `<b>${kgf(gkg)}</b>` : '—';
   $('#cc-rem').textContent = sp.rem != null ? kgf(sp.rem) : '—';
@@ -521,7 +533,7 @@ function crsSlide(el, commit){
   sp.rows.forEach(x => {
     const kgEl = document.querySelector(`.crs-weights [data-kg="${CSS.escape(x.id)}"]`), pbEl = document.querySelector(`.crs-weights [data-pb="${CSS.escape(x.id)}"]`);
     if (kgEl) kgEl.innerHTML = `<b>${kgf(x.kg)}</b>`;
-    if (pbEl) pbEl.textContent = x.kg != null ? (x.kg / x.n).toFixed(1) + ' kg' : '—';
+    if (pbEl) pbEl.textContent = crsBagsText(x);
   });
 }
 function crsSliderDefaults(){

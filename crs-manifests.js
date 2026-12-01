@@ -412,7 +412,7 @@ function manCardHtml(m, st){
   const isOpen = !!MAN_OPEN[m.id];
   const kg = m.lines.reduce((t, l) => t + (l.w || 0), 0);
   const editing = !!MAN_EDIT[m.id];
-  const wsp = isOpen && !editing ? manSplit(m) : { ok: false, rows: [] };
+  const wsp = isOpen && !editing ? manSplit(m) : { ok: false, rows: [] }, seen = {};
   return `<div class="man-card" id="man-${m.id}">
     <div class="man-head" onclick="MAN_OPEN['${m.id}']=!MAN_OPEN['${m.id}'];render()">
       <b>${crsD(m.date) || '—'}</b>
@@ -425,9 +425,9 @@ function manCardHtml(m, st){
       ${editing ? manEditHtml(m.id, MAN_DRAFT[m.id]) : `${manWeightsHtml(m)}${m.units && m.lines.length < m.units ? `<p class="man-warn">Only ${m.lines.length} of the ${m.units} units on this manifest could be read, so ${m.units - m.lines.length} ${m.units - m.lines.length === 1 ? 'is' : 'are'} missing from the list. Check the scan.</p>` : ''}
       <div class="tbl-wrap"><table>
         <tr><th>Asset ID</th><th>Material</th><th class="n">Qty</th><th class="n">Manifest wt</th><th class="n">Weight (kg)</th><th>Done</th><th></th><th>Came in on</th></tr>
-        ${m.lines.map((l, i) => { const r = st.res[i], isGlass = crsGroupOf(manMat(l.m)) === 'glass', bx = !isGlass && wsp.ok ? wsp.rows.find(x => x.id === manMat(l.m)) : null; return `<tr class="${r || l.done ? '' : 'miss'}">
+        ${m.lines.map((l, i) => { const r = st.res[i], isGlass = crsGroupOf(manMat(l.m)) === 'glass', bx = !isGlass && wsp.ok ? wsp.rows.find(x => x.id === manMat(l.m)) : null, bk = bx ? (seen[bx.id] = (seen[bx.id] || 0) + 1) - 1 : 0; return `<tr class="${r || l.done ? '' : 'miss'}">
           <td><b>${esc(l.a)}</b></td><td>${esc(l.m)}</td><td class="n">${l.q ?? ''}</td><td class="n">${l.w != null ? kgf(l.w) : ''}</td>
-          <td class="n">${isGlass ? `<input type="number" min="0" step="1" inputmode="decimal" style="width:90px;text-align:right" placeholder="${l.w ?? ''}" value="${l.aw ?? ''}" title="Actual weight of this IBC" onchange="manLineW('${m.id}',${i},this.value)">` : bx && bx.kg != null ? `<span class="muted" title="Worked out from the net weight">≈ ${(bx.kg / bx.n).toFixed(1)} kg</span>` : ''}</td>
+          <td class="n">${isGlass ? `<input type="number" min="0" step="1" inputmode="decimal" style="width:90px;text-align:right" placeholder="${l.w ?? ''}" value="${l.aw ?? ''}" title="Actual weight of this IBC" onchange="manLineW('${m.id}',${i},this.value)">` : bx && bx.bags && bx.bags[bk] != null ? `<b title="Worked out from the net weight">${bx.bags[bk]} kg</b>` : ''}</td>
           <td class="c"><input type="checkbox" ${l.done ? 'checked' : ''} title="Done: ticks the load sheet too. Also for bags done before it was recorded here" onchange="manLineDone('${m.id}',${i},this.checked)"></td>
           ${r ? `<td class="ok">✓</td><td><a href="#" title="Tick off / open the load" onclick="manLinkAsk('${m.id}',${i});return false">${crsD(r.s.date)} · ${esc(r.s.carrier)} · ${esc(r.s.rego)}${r.s.location ? ' · ' + esc(r.s.location) : ''}</a>
               <span class="muted">— recorded as ${esc(r.no)}${r.how === 'number' ? ' (same number)' : ''}${r.matDiff ? ` · <b style="color:#b45309">material differs: recorded as ${esc(r.e.material)}</b>` : ''}${r.e.done ? ' · already ticked on the load sheet' : ''}${r.others ? ` · also on ${r.others} other load${r.others > 1 ? 's' : ''}` : ''}</span></td>`
@@ -479,7 +479,7 @@ function manLineW(id, i, v){
   save(); render();
 }
 function manWeightsHtml(m){
-  const sp = manSplit(m), perBag = x => x.kg != null && x.n ? (x.kg / x.n).toFixed(1) + ' kg' : '—';
+  const sp = manSplit(m), perBag = crsBagsText;
   const rows = sp.rows.map(x => `<tr>
       <td><span class="crs-chip crs-${crsGroupOf(x.id)}">${esc(x.id)}</span></td>
       <td class="n">${x.n} bag${x.n === 1 ? '' : 's'}</td>
@@ -499,7 +499,7 @@ function manWeightsHtml(m){
       <div><label>= To divide between bags</label><b style="font-size:18px">${sp.rem != null ? kgf(sp.rem) : '—'}</b></div>
     </div>
     <div class="tbl-wrap"><table>
-      <thead><tr><th>Material</th><th class="n">Count</th><th class="crs-slcol">How heavy per bag</th><th class="n">Per bag</th><th class="n">Weight</th></tr></thead>
+      <thead><tr><th>Material</th><th class="n">Count</th><th class="crs-slcol">How heavy per bag</th><th class="n">Each bag</th><th class="n">Weight</th></tr></thead>
       <tbody>${rows}${glass}</tbody>
       ${sp.ok && sp.rounding ? `<tr><td colspan="4" class="muted">Rounding (bags are rounded to the nearest ${CRS_ROUND} kg)</td><td class="n muted">${sp.rounding > 0 ? '+' : '−'}${Math.abs(sp.rounding)} kg</td></tr>` : ''}
       <tfoot><tr class="tot"><td>Total</td><td></td><td class="crs-slcol"></td><td></td><td class="n">${sp.ok ? kgf(sp.net) : '—'}</td></tr></tfoot>
