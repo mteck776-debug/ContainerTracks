@@ -6,8 +6,10 @@
    arrive on later trucks match as they are recorded.
 
    Data: one Firestore settings doc per manifest, id "crsman-<manifest id>":
-     { id, date, from, location, provider, reg, gross, file, addedAt,
+     { id, date, from, location, provider, reg, gross, units, file, addedAt,
        lines: [{ a: asset id, m: material as printed, q: qty, w: weight kg }] }
+   Scanned PDFs (no text layer) are read with OCR (Tesseract.js, loaded the first time).
+   `units` is the "Total Number of Shipper Units" printed on the form, used to flag lines the reader missed.
    ========================================================= */
 const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/pdf.min.js';
 const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/pdf.worker.min.js';
@@ -36,7 +38,8 @@ const crsManifests = () => S.crsManifests || (S.crsManifests = []);
   .man-pill.ok{background:#dcfce7;color:#166534}
   .man-pill.part{background:#fef3c7;color:#92400e}
   .man-pill.none{background:#fee2e2;color:#991b1b}
-  .man-id{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#64748b}`;
+  .man-id{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#64748b}
+  .man-warn{background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;font-size:13px;font-weight:600}`;
   document.head.appendChild(st);
 })();
 
@@ -51,10 +54,13 @@ function loadPdfJs(){
   });
 }
 /* text rows: items grouped by their height on the page, left to right */
-async function manRows(buf){
+async function manRows(buf, dpi = 300){
   const lib = await loadPdfJs(), pdf = await lib.getDocument({ data: buf }).promise, rows = [];
+  rows.ocr = false;                  // set when a page had no text layer and was read with OCR
   for (let p = 1; p <= pdf.numPages; p++){
-    const items = (await (await pdf.getPage(p)).getTextContent()).items.filter(i => i.str && i.str.trim());
+    const page = await pdf.getPage(p);
+    const items = (await page.getTextContent()).items.filter(i => i.str && i.str.trim());
+    if (items.length < 3){ rows.ocr = true; rows.push(...await manScanRows(page, dpi)); continue; }
     const byY = [];
     items.forEach(i => {
       const y = i.transform[5], x = i.transform[4];
@@ -66,8 +72,96 @@ async function manRows(buf){
   }
   return rows;
 }
+/* ---------- scanned manifests (no text layer): read the page with OCR ---------- */
+const MAN_OCR_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+let MAN_OCR = null;                  // Tesseract worker, started on the first scan
+function loadOcr(){
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  return new Promise((ok, bad) => {
+    const s = document.createElement('script'); s.src = MAN_OCR_URL;
+    s.onload = () => ok(window.Tesseract);
+    s.onerror = () => bad(new Error('Could not load the scan reader (no internet?)'));
+    document.head.appendChild(s);
+  });
+}
+async function manScanRows(page, dpi){
+  const T = await loadOcr();
+  if (!MAN_OCR){
+    toast('Scanned manifest: reading it with OCR, this can take a minute…');
+    MAN_OCR = await T.createWorker('eng');
+    await MAN_OCR.setParameters({ tessedit_pageseg_mode: '6' });   // one uniform block: keeps the table rows together
+  }
+  const vp = page.getViewport({ scale: dpi / 72 });
+  const cv = document.createElement('canvas'); cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
+  const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+  await page.render({ canvasContext: cx, viewport: vp }).promise;
+  const { data } = await MAN_OCR.recognize(cv, {}, { blocks: true });
+  return manGroupWords(manWords(data));
+}
+/* OCR words, whether the reader gave them flat or nested in blocks → paragraphs → lines */
+function manWords(data){
+  if (Array.isArray(data.words) && data.words.length) return data.words;
+  const out = [];
+  (data.blocks || []).forEach(b => (b.paragraphs || []).forEach(p => (p.lines || []).forEach(l => (l.words || []).forEach(w => out.push(w)))));
+  return out;
+}
+/* words → rows, top to bottom, left to right. A word the reader boxed twice (overlapping) is dropped */
+function manGroupWords(words){
+  const ws = words.filter(w => w.text && w.text.trim() && w.bbox)
+    .map(w => ({ s: w.text.trim(), x0: w.bbox.x0, x1: w.bbox.x1, y: (w.bbox.y0 + w.bbox.y1) / 2, h: w.bbox.y1 - w.bbox.y0 }));
+  if (!ws.length) return [];
+  const hs = ws.map(w => w.h).sort((a, b) => a - b), tol = Math.max(6, hs[hs.length >> 1] * 0.6);
+  const groups = []; let cur = null;
+  ws.sort((a, b) => a.y - b.y).forEach(w => {
+    if (cur && Math.abs(cur.y - w.y) < tol){ cur.items.push(w); cur.y = cur.items.reduce((t, i) => t + i.y, 0) / cur.items.length; }
+    else { cur = { y: w.y, items: [w] }; groups.push(cur); }
+  });
+  return groups.map(g => {
+    const kept = [];
+    g.items.sort((a, b) => a.x0 - b.x0).forEach(w => {
+      const prev = kept[kept.length - 1];
+      if (prev && w.x0 < prev.x1 - 0.4 * Math.min(w.x1 - w.x0, prev.x1 - prev.x0)) return;
+      kept.push(w);
+    });
+    return kept.map(w => w.s);
+  });
+}
+/* scanned rows: "T.I 373" (or "T.L 375", "T1373" as read) · handwriting · material · qty · weight */
+function manScanLine(toks){
+  const a = toks.findIndex(t => /\d{3}/.test(t) && !/-/.test(t));    // first number of 3+ digits = asset
+  if (a < 0) return null;
+  let id = toks[a];
+  if (a > 0 && /^T\W{0,2}[1IL|]?\W{0,2}$/i.test(toks[a - 1]) && /^\d{3,}$/.test(toks[a])) id = 'T.I ' + toks[a];
+  else { const t = /^T\W{0,2}[1IL|]?\W{0,2}(\d{3,})$/i.exec(toks[a]); if (t) id = 'T.I ' + t[1]; }
+  const mat = [], nums = [];
+  for (let i = a + 1; i < toks.length; i++){
+    const d = toks[i].replace(/,/g, '');
+    if (/^\d{2,}$/.test(d)){ if (mat.length) nums.push(Number(d)); }
+    else if (!nums.length && /[A-Za-z]{3,}/.test(toks[i]) && !/\d/.test(toks[i])) mat.push(toks[i]);
+  }
+  if (!mat.length || nums.length < 2) return null;
+  return { a: id, m: mat.join(' '), q: nums[0], w: nums[1] };
+}
+function manScanLines(rows){
+  const out = [];
+  rows.forEach(r => { const l = manScanLine(r); if (l) out.push(l); });
+  return out;
+}
+
 const MAN_MONTHS = { jan:1, feb:2, mar:3, apr:4, may:5, jun:6, jul:7, aug:8, sep:9, oct:10, nov:11, dec:12 };
 const isNumTok = t => /^-?\d[\d,]*(\.\d+)?$/.test(t);
+function manTextLines(rows){
+  const out = [];
+  rows.forEach(r => {
+    if (r.length < 4 || !isNumTok(r[r.length - 1]) || !isNumTok(r[r.length - 2])) return;
+    const a = r[0];
+    if (!/\d/.test(a) || !/^[A-Za-z0-9][A-Za-z0-9_.\/#-]*$/.test(a) || /^Q[A-Z]\d{6,}$/.test(a)) return;
+    const mat = r.slice(1, -2).join(' ').trim();
+    if (!mat || isNumTok(mat)) return;
+    out.push({ a, m: mat, q: Number(r[r.length - 2].replace(/,/g, '')), w: Number(r[r.length - 1].replace(/,/g, '')) });
+  });
+  return out;
+}
 function manParse(rows, file){
   const text = rows.map(r => r.join(' ')).join('\n');
   const m = { id:'', date:'', from:'', location:'', provider:'', reg:'', gross:null, file: file || '', lines: [] };
@@ -76,19 +170,13 @@ function manParse(rows, file){
   if (d) m.date = `${d[3]}-${String(MAN_MONTHS[d[2].toLowerCase()] || 1).padStart(2, '0')}-${d[1].padStart(2, '0')}`;
   const g = /Gross load Weight:\s*([\d.,]+)/i.exec(text); if (g) m.gross = Number(g[1].replace(/,/g, ''));
   const reg = /REG NO:\s*(\S+)/i.exec(text); if (reg) m.reg = reg[1];
+  const units = /Total Number of Shipper Units:\s*(\d+)/i.exec(text); if (units) m.units = Number(units[1]);   // to check the lines read
   const lp = /LOGISTIC PROVIDER:\s*(.+)/i.exec(text); if (lp) m.provider = lp[1].replace(/\s+(PTY\.?|LTD\.?).*$/i, '').trim();
   /* COLLECT FROM row: "QC37153003 Gulf Cash 4 Cans - Normanton QP12060001 Cairns Regional Council" */
   const cf = /\b(Q[A-Z]\d{6,})\s+(.+?)\s+Q[A-Z]\d{6,}\b/.exec(text);
   if (cf){ m.from = cf[2].trim(); const dash = m.from.lastIndexOf(' - '); m.location = dash > 0 ? m.from.slice(dash + 3).trim() : ''; }
-  /* lines: <asset id> <material …> <qty> <weight> */
-  rows.forEach(r => {
-    if (r.length < 4 || !isNumTok(r[r.length - 1]) || !isNumTok(r[r.length - 2])) return;
-    const a = r[0];
-    if (!/\d/.test(a) || !/^[A-Za-z0-9][A-Za-z0-9_.\/#-]*$/.test(a) || /^Q[A-Z]\d{6,}$/.test(a)) return;
-    const mat = r.slice(1, -2).join(' ').trim();
-    if (!mat || isNumTok(mat)) return;
-    m.lines.push({ a, m: mat, q: Number(r[r.length - 2].replace(/,/g, '')), w: Number(r[r.length - 1].replace(/,/g, '')) });
-  });
+  /* lines: <asset id> <material …> <qty> <weight> (scanned pages use the OCR reader's rows) */
+  m.lines = rows.ocr ? manScanLines(rows) : manTextLines(rows);
   if (!m.id) m.id = 'F' + [m.date, m.from, m.lines.map(l => l.a).join(',')].join('|').split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).toUpperCase();
   return m;
 }
@@ -103,7 +191,27 @@ function manMat(raw){
   if (/hdpe/.test(s)) return 'HDPE';
   if (/lpb|paper ?board|liquid/.test(s)) return 'LPB';
   if (/steel/.test(s)) return 'Steel';
-  return raw;
+  return manFuzzy(raw);
+}
+/* scanned text can lose letters ("ass Mixed" for "Glass - Mixed"): take the product sharing the longest run of letters */
+const MAN_PRODUCTS = ['Glass', 'Aluminium', 'PET', 'HDPE', 'LPB', 'Steel'];
+function manLcs(a, b){
+  let best = 0, prev = new Array(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++){
+    const cur = new Array(b.length + 1).fill(0);
+    for (let j = 1; j <= b.length; j++){
+      if (a[i - 1] === b[j - 1]){ cur[j] = prev[j - 1] + 1; if (cur[j] > best) best = cur[j]; }
+    }
+    prev = cur;
+  }
+  return best;
+}
+function manFuzzy(raw){
+  let best = null, n = 0;
+  String(raw).split(/[^A-Za-z]+/).filter(t => t.length >= 3).forEach(t => {
+    MAN_PRODUCTS.forEach(p => { const c = manLcs(t.toLowerCase(), p.toLowerCase()); if (c >= 3 && c > n){ n = c; best = p; } });
+  });
+  return best ? manMat(best) : raw;   // best is a product name, so manMat matches it directly
 }
 const manDigits = s => String(s || '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');
 const manLetters = s => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
@@ -148,12 +256,17 @@ function manStatus(man){
 async function manUpload(files){
   files = [...(files || [])].filter(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name));
   if (!files.length) return toast('Choose manifest PDFs');
-  let added = 0, updated = 0, failed = [];
+  let added = 0, updated = 0, failed = [], short = [];
   toast(`Reading ${files.length} manifest${files.length > 1 ? 's' : ''}…`);
   for (const f of files){
     try {
-      const m = manParse(await manRows(await f.arrayBuffer()), f.name);
+      const buf = await f.arrayBuffer();
+      const rows = await manRows(buf.slice(0), 300);
+      let m = manParse(rows, f.name);
+      /* a scan the reader missed lines on: read it again at a higher resolution and add only the missing lines */
+      if (rows.ocr && (!m.lines.length || (m.units && m.lines.length < m.units))) m = manMerge(m, manParse(await manRows(buf.slice(0), 400), f.name));
       if (!m.lines.length){ failed.push(f.name); continue; }
+      if (m.units && m.lines.length < m.units) short.push(`${f.name} (${m.lines.length} of ${m.units})`);
       m.addedAt = new Date().toISOString();
       const list = crsManifests(), i = list.findIndex(x => x.id === m.id);
       if (i >= 0){ m.addedAt = list[i].addedAt || m.addedAt; list[i] = m; updated++; } else { list.push(m); added++; }
@@ -162,9 +275,17 @@ async function manUpload(files){
   }
   if (added || updated) save();
   render();
-  toast([added && `${added} added`, updated && `${updated} already there (updated)`, failed.length && `${failed.length} couldn't be read: ${failed.join(', ')}`].filter(Boolean).join(' · ') || 'Nothing read');
+  toast([added && `${added} added`, updated && `${updated} already there (updated)`, short.length && `missing lines, check the scan: ${short.join(', ')}`, failed.length && `${failed.length} couldn't be read: ${failed.join(', ')}`].filter(Boolean).join(' · ') || 'Nothing read');
 }
 function manDrop(ev){ ev.preventDefault(); ev.currentTarget.classList.remove('over'); manUpload(ev.dataTransfer.files); }
+/* two readings of the same manifest: keep the first, add the lines only the second found */
+function manMerge(a, b){
+  const have = new Set(a.lines.map(l => manDigits(l.a)));
+  b.lines.forEach(l => { if (!have.has(manDigits(l.a))){ have.add(manDigits(l.a)); a.lines.push(l); } });
+  ['date', 'from', 'location', 'provider', 'reg', 'gross', 'units'].forEach(k => { if (a[k] == null || a[k] === '') a[k] = b[k]; });
+  if (/^F[0-9A-F]+$/.test(a.id) && /^[0-9A-F]{32}$/.test(b.id)) a.id = b.id;
+  return a;
+}
 function manDel(id){
   const m = crsManifests().find(x => x.id === id); if (!m) return;
   if (!confirm(`Remove the manifest from ${m.from || m.location || '?'} (${crsD(m.date)})? The CRS Various loads aren't changed.`)) return;
@@ -237,6 +358,7 @@ function manCardHtml(m, st){
       <span>${isOpen ? '▾' : '▸'}</span>
     </div>
     ${isOpen ? `<div class="man-body">
+      ${m.units && m.lines.length < m.units ? `<p class="man-warn">Only ${m.lines.length} of the ${m.units} units on this manifest could be read, so ${m.units - m.lines.length} ${m.units - m.lines.length === 1 ? 'is' : 'are'} missing from the list. Check the scan.</p>` : ''}
       <div class="tbl-wrap"><table>
         <tr><th>Asset ID</th><th>Material</th><th class="n">Qty</th><th class="n">Weight</th><th></th><th>Came in on</th></tr>
         ${m.lines.map((l, i) => { const r = st.res[i]; return `<tr class="${r ? '' : 'miss'}">
