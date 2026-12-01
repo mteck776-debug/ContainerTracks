@@ -240,12 +240,13 @@ function manIndex(){
 function manMayMatch(man, s){
   const loc = crsNorm(man.location);
   if (loc === crsNorm('Normanton')) return crsNorm(s.location) === loc;
-  if (loc === crsNorm('Thursday Island') || loc === crsNorm('Badu Island')) return s.carrier === 'MAMS';
+  if (loc === crsNorm('Thursday Island') || loc === crsNorm('Badu Island')) return /^mam/.test(crsNorm(s.carrier));   // MAMS, Mams, MAMS Group…
   return true;
 }
 function manFind(line, man){
   const want = manMat(line.m), grp = crsGroupOf(want), idx = manIndex();
-  const sameMat = r => (r.e.material === want || (grp !== 'other' && crsGroupOf(r.e.material) === grp)) && manMayMatch(man, r.s);
+  /* same product, or another product in the same column (PET Clear / PET Colour / HDPE / LPB are easily mixed up) */
+  const sameMat = r => (r.e.material === want || crsGroupOf(r.e.material) === grp) && manMayMatch(man, r.s);
   let c = (idx.exact.get(crsNum(line.a)) || []).filter(sameMat), how = 'exact';
   if (!c.length){                     // "GULF-012" recorded as "12" or "GULF12": same digits, no clashing letters
     const L = manLetters(line.a);
@@ -253,9 +254,15 @@ function manFind(line, man){
     how = 'number';
   }
   if (!c.length) return null;
-  const score = r => (man.location && crsNorm(r.s.location) === crsNorm(man.location) ? 4 : 0) + (r.s.date >= (man.date || '') ? 2 : 0) + (how === 'exact' ? 1 : 0);
+  const score = r => (r.e.material === want ? 8 : 0) + (man.location && crsNorm(r.s.location) === crsNorm(man.location) ? 4 : 0) + (r.s.date >= (man.date || '') ? 2 : 0) + (how === 'exact' ? 1 : 0);
   c.sort((x, y) => score(y) - score(x) || String(x.s.date).localeCompare(String(y.s.date)));
-  return { ...c[0], how, others: c.length - 1 };
+  return { ...c[0], how, others: c.length - 1, matDiff: c[0].e.material !== want };
+}
+/* an unmatched line's number recorded somewhere it isn't allowed to match (other material, other location/carrier) */
+function manNear(line, man){
+  const idx = manIndex(), k = manDigits(line.a); if (!k) return null;
+  const L = manLetters(line.a), c = (idx.digits.get(k) || []).filter(r => !manLetters(r.no) || manLetters(r.no) === L);
+  return c.length ? c[0] : null;
 }
 function manStatus(man){
   const res = man.lines.map(l => manFind(l, man));
@@ -417,8 +424,8 @@ function manCardHtml(m, st){
           <td class="n">${isGlass ? `<input type="number" min="0" step="1" inputmode="decimal" style="width:90px;text-align:right" placeholder="${l.w ?? ''}" value="${l.aw ?? ''}" title="Actual weight of this IBC" onchange="manLineW('${m.id}',${i},this.value)">` : bx && bx.kg != null ? `<span class="muted" title="Worked out from the net weight">≈ ${(bx.kg / bx.n).toFixed(1)} kg</span>` : ''}</td>
           <td class="c"><input type="checkbox" ${l.done || (r && r.e.done) ? 'checked' : ''} title="Done: ticks the load sheet too. Also for bags done before it was recorded here" onchange="manLineDone('${m.id}',${i},this.checked)"></td>
           ${r ? `<td class="ok">✓</td><td><a href="#" title="Tick off / open the load" onclick="manLinkAsk('${m.id}',${i});return false">${crsD(r.s.date)} · ${esc(r.s.carrier)} · ${esc(r.s.rego)}${r.s.location ? ' · ' + esc(r.s.location) : ''}</a>
-              <span class="muted">— recorded as ${esc(r.no)}${r.how === 'number' ? ' (same number)' : ''}${r.e.done ? ' · ticked ✓' : ''}${r.others ? ` · also on ${r.others} other load${r.others > 1 ? 's' : ''}` : ''}</span></td>`
-            : l.done ? `<td class="ok">✓</td><td class="muted">ticked off by hand</td>` : `<td class="miss">✗</td><td class="muted">not recorded yet</td>`}
+              <span class="muted">— recorded as ${esc(r.no)}${r.how === 'number' ? ' (same number)' : ''}${r.matDiff ? ` · <b style="color:#b45309">material differs: recorded as ${esc(r.e.material)}</b>` : ''}${r.e.done ? ' · ticked ✓' : ''}${r.others ? ` · also on ${r.others} other load${r.others > 1 ? 's' : ''}` : ''}</span></td>`
+            : l.done ? `<td class="ok">✓</td><td class="muted">ticked off by hand</td>` : `<td class="miss">✗</td><td class="muted">not recorded yet${(n => n ? ` · <span style="color:#b45309">${esc(n.no)} is on the ${crsD(n.s.date)} ${esc(n.s.carrier)}${n.s.location ? ' · ' + esc(n.s.location) : ''} load as ${esc(n.e.material)}, which doesn't fit this manifest (material, location or carrier)</span>` : '')(manNear(l, m))}</td>`}
         </tr>`; }).join('')}
       </table></div>`}
       <div class="row noprint" style="margin-top:8px">
