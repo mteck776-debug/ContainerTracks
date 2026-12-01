@@ -235,9 +235,17 @@ function manIndex(){
   return MAN_IDX;
 }
 /* best recorded entry for a manifest line, or null */
+/* which recorded loads a manifest may match: Normanton manifests only Normanton loads,
+   Thursday Island and Badu Island manifests only MAMS loads */
+function manMayMatch(man, s){
+  const loc = crsNorm(man.location);
+  if (loc === crsNorm('Normanton')) return crsNorm(s.location) === loc;
+  if (loc === crsNorm('Thursday Island') || loc === crsNorm('Badu Island')) return s.carrier === 'MAMS';
+  return true;
+}
 function manFind(line, man){
   const want = manMat(line.m), grp = crsGroupOf(want), idx = manIndex();
-  const sameMat = r => r.e.material === want || (grp !== 'other' && crsGroupOf(r.e.material) === grp);
+  const sameMat = r => (r.e.material === want || (grp !== 'other' && crsGroupOf(r.e.material) === grp)) && manMayMatch(man, r.s);
   let c = (idx.exact.get(crsNum(line.a)) || []).filter(sameMat), how = 'exact';
   if (!c.length){                     // "GULF-012" recorded as "12" or "GULF12": same digits, no clashing letters
     const L = manLetters(line.a);
