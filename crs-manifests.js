@@ -316,19 +316,49 @@ function manStamp(id){
   render(); toast(n ? `Manifest number added to ${n} load${n > 1 ? 's' : ''}` : 'Those loads already have this manifest number');
 }
 /* tick off every bag/IBC on the sheets that this manifest accounts for */
+/* tick a manifest line AND the bag/IBC it matched on its load sheet, linking the two
+   (the entry keeps man = manifest id, so the sheet can jump back to the manifest) */
+function manTickLine(m, i, on){
+  const l = m.lines[i], r = manFind(l, m), now = crsNow();
+  if (on) l.done = true; else delete l.done;
+  if (!r) return false;
+  const k = `e.${r.e.id}`;
+  if (on) crsPatch(r.s.id, { [k + '.done']: true, [k + '.doneAt']: r.e.done ? (r.e.doneAt || now) : now, [k + '.man']: m.id, [k + '.manNo']: l.a, [k + '.updatedAt']: now });
+  else if (r.e.man === m.id) crsPatch(r.s.id, { [k + '.done']: false, [k + '.doneAt']: null, [k + '.man']: null, [k + '.manNo']: null, [k + '.updatedAt']: now });
+  return true;
+}
 function manTick(id){
   const m = crsManifests().find(x => x.id === id); if (!m) return;
-  const now = crsNow(), by = {};
-  manStatus(m).res.filter(r => r && !r.e.done).forEach(r => { (by[r.s.id] = by[r.s.id] || {})[`e.${r.e.id}.done`] = true; by[r.s.id][`e.${r.e.id}.doneAt`] = now; });
-  const n = Object.values(by).reduce((t, p) => t + Object.keys(p).length / 2, 0);
-  Object.entries(by).forEach(([sid, p]) => crsPatch(sid, p));
+  let n = 0;
+  manStatus(m).res.forEach((r, i) => { if (!r) return; if (!r.e.done) n++; manTickLine(m, i, true); });
+  save();
   render(); toast(n ? `Ticked off ${n} bag${n > 1 ? 's' : ''}/IBC${n > 1 ? 's' : ''}` : 'Already all ticked off');
 }
 /* tick off a manifest line by hand: for bags done before they were recorded here */
 function manLineDone(id, i, on){
   const m = crsManifests().find(x => x.id === id); if (!m || !m.lines[i]) return;
-  if (on) m.lines[i].done = true; else delete m.lines[i].done;
+  manTickLine(m, i, on);
   save(); render();
+}
+/* clicking the blue load link: ask whether to tick it (manifest + load sheet), or just open the load */
+function manLinkAsk(id, i){
+  const m = crsManifests().find(x => x.id === id), l = m && m.lines[i], r = l && manFind(l, m); if (!r) return;
+  openDlg('Tick this off?', `<p style="margin-top:0"><b>${esc(l.a)}</b> (${esc(l.m)}) is recorded as <b>${esc(r.no)}</b> on the ${crsD(r.s.date)} ${esc(r.s.carrier)} load${r.s.rego ? ' (' + esc(r.s.rego) + ')' : ''}.</p>
+    <p>Tick it off on this manifest <b>and</b> on that load sheet? The sheet will then link back to this manifest.</p>`,
+    `<button onclick="manLinkOpen('${id}',${i})" style="margin-right:auto">Just open the load</button><button onclick="closeDlg()">Cancel</button><button class="primary" onclick="manLinkYes('${id}',${i})">Yes, tick it</button>`);
+}
+function manLinkYes(id, i){
+  const m = crsManifests().find(x => x.id === id); if (!m) return;
+  manTickLine(m, i, true); save(); closeDlg(); render(); toast('Ticked off on the manifest and the load sheet');
+}
+function manLinkOpen(id, i){
+  const m = crsManifests().find(x => x.id === id), r = m && m.lines[i] && manFind(m.lines[i], m); closeDlg();
+  if (r) manOpenLoad(r.s.id, r.e.material, r.no);
+}
+/* from a load sheet: open the manifest a bag was ticked off against */
+function manGo(id){
+  CRS_OPEN = null; CRS_MAN = true; MAN_OPEN[id] = true; MAN_FILTER = 'all'; MAN_Q = ''; render();
+  setTimeout(() => { const el = document.getElementById('man-' + id); if (el) el.scrollIntoView({ block: 'start' }); else scrollTo(0, 0); }, 30);
 }
 function manOpenLoad(sid, mat, no){ CRS_MAN = false; crsOpen(sid, { material: mat, number: crsNum(no) }); }
 
@@ -370,7 +400,7 @@ function manCardHtml(m, st){
   const kg = m.lines.reduce((t, l) => t + (l.w || 0), 0);
   const editing = !!MAN_EDIT[m.id];
   const wsp = isOpen && !editing ? manSplit(m) : { ok: false, rows: [] };
-  return `<div class="man-card">
+  return `<div class="man-card" id="man-${m.id}">
     <div class="man-head" onclick="MAN_OPEN['${m.id}']=!MAN_OPEN['${m.id}'];render()">
       <b>${crsD(m.date) || '—'}</b>
       <span class="grow">${esc(m.from || m.location || m.file)}${m.provider ? ` <span class="muted">· ${esc(m.provider)}</span>` : ''}<br><span class="man-id">${esc(m.id)}</span></span>
@@ -385,8 +415,8 @@ function manCardHtml(m, st){
         ${m.lines.map((l, i) => { const r = st.res[i], isGlass = crsGroupOf(manMat(l.m)) === 'glass', bx = !isGlass && wsp.ok ? wsp.rows.find(x => x.id === manMat(l.m)) : null; return `<tr class="${r || l.done ? '' : 'miss'}">
           <td><b>${esc(l.a)}</b></td><td>${esc(l.m)}</td><td class="n">${l.q ?? ''}</td><td class="n">${l.w != null ? kgf(l.w) : ''}</td>
           <td class="n">${isGlass ? `<input type="number" min="0" step="1" inputmode="decimal" style="width:90px;text-align:right" placeholder="${l.w ?? ''}" value="${l.aw ?? ''}" title="Actual weight of this IBC" onchange="manLineW('${m.id}',${i},this.value)">` : bx && bx.kg != null ? `<span class="muted" title="Worked out from the net weight">≈ ${(bx.kg / bx.n).toFixed(1)} kg</span>` : ''}</td>
-          <td class="c"><input type="checkbox" ${l.done ? 'checked' : ''} title="Done before it was recorded here" onchange="manLineDone('${m.id}',${i},this.checked)"></td>
-          ${r ? `<td class="ok">✓</td><td><a href="#" onclick="manOpenLoad('${r.s.id}','${esc(r.e.material)}','${esc(r.no)}');return false">${crsD(r.s.date)} · ${esc(r.s.carrier)} · ${esc(r.s.rego)}${r.s.location ? ' · ' + esc(r.s.location) : ''}</a>
+          <td class="c"><input type="checkbox" ${l.done || (r && r.e.done) ? 'checked' : ''} title="Done: ticks the load sheet too. Also for bags done before it was recorded here" onchange="manLineDone('${m.id}',${i},this.checked)"></td>
+          ${r ? `<td class="ok">✓</td><td><a href="#" title="Tick off / open the load" onclick="manLinkAsk('${m.id}',${i});return false">${crsD(r.s.date)} · ${esc(r.s.carrier)} · ${esc(r.s.rego)}${r.s.location ? ' · ' + esc(r.s.location) : ''}</a>
               <span class="muted">— recorded as ${esc(r.no)}${r.how === 'number' ? ' (same number)' : ''}${r.e.done ? ' · ticked ✓' : ''}${r.others ? ` · also on ${r.others} other load${r.others > 1 ? 's' : ''}` : ''}</span></td>`
             : l.done ? `<td class="ok">✓</td><td class="muted">ticked off by hand</td>` : `<td class="miss">✗</td><td class="muted">not recorded yet</td>`}
         </tr>`; }).join('')}

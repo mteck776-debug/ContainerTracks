@@ -366,13 +366,13 @@ function crsSheetHtml(){
   const alu = es.filter(e => crsGroupOf(e.material) === 'alu'), oth = es.filter(e => crsGroupOf(e.material) === 'other'), gls = es.filter(e => crsGroupOf(e.material) === 'glass');
   const n = Math.max(CRS_MIN_ROWS, alu.length, oth.length, gls.length);
   const hit = e => CRS_HL && (!CRS_HL.material || CRS_HL.material === e.material) && crsNum(crsGroupOf(e.material) === 'glass' ? e.ibc : e.bag) === CRS_HL.number;
-  const cell = (txt, e, tick, cls = '') => e
-    ? `<td class="filled ${e.done ? 'done' : ''} ${hit(e) ? 'hit' : ''} ${cls}" onclick="crsCellClick(event,'${e.id}')">${tick ? `<input type="checkbox" class="crs-tick" ${e.done ? 'checked' : ''} onchange="crsTick('${e.id}',this.checked)" title="Tick off when complete">` : ''}<span class="txt">${esc(txt)}</span></td>`
+  const cell = (txt, e, tick, cls = '', link = false) => e
+    ? `<td class="filled ${e.done ? 'done' : ''} ${hit(e) ? 'hit' : ''} ${cls}" onclick="crsCellClick(event,'${e.id}')">${tick ? `<input type="checkbox" class="crs-tick" ${e.done ? 'checked' : ''} onchange="crsTick('${e.id}',this.checked)" title="Tick off when complete">` : ''}<span class="txt">${esc(txt)}</span>${link && e.man ? ` <a href="#" class="crs-manlink noprint" title="Ticked off against manifest ${esc(e.manNo || '')} — open it" onclick="event.stopPropagation();manGo('${esc(e.man)}');return false">📄</a>` : ''}</td>`
     : `<td class="${cls}"></td>`;
   let body = '';
   for (let i = 0; i < n; i++){
     const a = alu[i], o = oth[i], g = gls[i];
-    body += `<tr>${cell(a ? i + 1 : '', a, true, 'idx')}${cell(a ? a.bag : '', a)}${cell(o ? o.material : '', o, true)}${cell(o ? o.bag : '', o)}${cell(g ? g.ibc : '', g, true)}${
+    body += `<tr>${cell(a ? i + 1 : '', a, true, 'idx')}${cell(a ? a.bag : '', a, false, '', true)}${cell(o ? o.material : '', o, true)}${cell(o ? o.bag : '', o, false, '', true)}${cell(g ? g.ibc : '', g, true, '', true)}${
       g && (g.weight === '' || g.weight == null) ? cell('to weigh', g, false, 'pending') : cell(g ? g.weight : '', g)}</tr>`;
   }
   const weighed = gls.filter(g => g.weight !== '' && g.weight != null), kgSum = weighed.reduce((t, g) => t + Number(g.weight || 0), 0);
