@@ -379,7 +379,7 @@ function crsSheetHtml(){
   const n = Math.max(CRS_MIN_ROWS, alu.length, oth.length, gls.length);
   const hit = e => CRS_HL && (!CRS_HL.material || CRS_HL.material === e.material) && crsNum(crsGroupOf(e.material) === 'glass' ? e.ibc : e.bag) === CRS_HL.number;
   const cell = (txt, e, tick, cls = '', link = false) => e
-    ? `<td class="filled ${e.done ? 'done' : ''} ${hit(e) ? 'hit' : ''} ${cls}" onclick="crsCellClick(event,'${e.id}')">${tick ? `<input type="checkbox" class="crs-tick" ${e.done ? 'checked' : ''} onchange="crsTick('${e.id}',this.checked)" title="Tick off when complete">` : ''}<span class="txt">${txt ? esc(txt) : e.noNum ? `<i class="muted">No number${e.manNo ? ' (' + esc(e.manNo) + ')' : ''}</i>` : ''}</span>${link && e.man ? ` <a href="#" class="crs-manlink noprint" title="Ticked off against manifest ${esc(e.manNo || '')} — open it" onclick="event.stopPropagation();manGo('${esc(e.man)}');return false">📄</a>` : ''}</td>`
+    ? `<td class="filled ${e.done ? 'done' : ''} ${hit(e) ? 'hit' : ''} ${cls}" onclick="crsCellClick(event,'${e.id}')">${tick ? `<input type="checkbox" class="crs-tick" ${e.done ? 'checked' : ''} onchange="crsTick('${e.id}',this.checked)" title="Tick off when complete">` : ''}<span class="txt">${txt ? esc(txt) : e.noNum ? `<i class="muted">No number${e.manNo ? ' (' + esc(e.manNo) + ')' : ''}</i>` : ''}</span>${link && crsGroupOf(e.material) !== 'glass' && e.weight !== '' && e.weight != null ? ` <small class="crs-bw">${esc(+Number(e.weight).toFixed(1))} kg</small>` : ''}${link && e.man ? ` <a href="#" class="crs-manlink noprint" title="Ticked off against manifest ${esc(e.manNo || '')} — open it" onclick="event.stopPropagation();manGo('${esc(e.man)}');return false">📄</a>` : ''}</td>`
     : `<td class="${cls}"></td>`;
   let body = '';
   for (let i = 0; i < n; i++){
@@ -455,9 +455,26 @@ function crsWeightsHtml(s){
     </table></div>
     ${sp.ok ? '' : `<div class="crs-msg" id="crs-wmsg">${esc(sp.reason)}</div>`}
     ${sp.rows.length ? `<div class="row crs-wbtns noprint" style="margin-top:10px">
+      <button class="small primary" onclick="crsApplyBagWeights()" ${sp.ok ? '' : 'disabled'} title="${sp.ok ? 'Put each bag’s weight from the table above next to its number (bags already ticked off are left alone)' : 'Needs the net weight and every glass IBC weighed first'}">Apply to bags</button>
       <button class="small" onclick="crsSliderDefaults()">Reset sliders to default</button>
       <button class="small" onclick="crsSaveDefaults()">Save these sliders as the default</button></div>` : ''}
   </div>`;
+}
+/* put the worked-out kg next to each bag number. Only works once the glass is weighed (crsSplit ok).
+   Bags already ticked off are left as they are (they were done before the weights existed). */
+function crsApplyBagWeights(){
+  const s = crsOpenSheet(); if (!s) return;
+  const sp = crsSplit(s);
+  if (!sp.ok) return toast(sp.reason || 'Needs the net weight and every glass IBC weighed first');
+  const patch = {}, now = crsNow(); let n = 0, skipped = 0;
+  sp.rows.forEach(x => {
+    const bags = crsEntries(s).filter(e => e.material === x.id && crsGroupOf(e.material) !== 'glass');
+    let k = 0;
+    bags.forEach(e => { const w = x.bags[k++]; if (e.done){ skipped++; return; } patch[`e.${e.id}.weight`] = w; patch[`e.${e.id}.updatedAt`] = now; n++; });
+  });
+  if (!n) return toast(skipped ? 'Every bag is already ticked off, nothing changed' : 'No bags to apply to');
+  crsPatch(s.id, patch); render();
+  toast(`Weights applied to ${n} bag${n === 1 ? '' : 's'}${skipped ? ` (${skipped} already ticked off left alone)` : ''}`);
 }
 /* ---------- MAM's Calculator: bag counts only, nothing is saved ---------- */
 let CRS_CALC = null;
@@ -566,7 +583,8 @@ function crsEntry(e = null){
     <div class="crs-mats">${CRS_MATS.map(m => `<button type="button" data-m="${esc(m.id)}" class="crs-${m.group} ${CRS_MAT === m.id ? 'sel' : ''}" onclick="crsPick(this.dataset.m)">${esc(m.id)}</button>`).join('')}</div>
     <form id="crs-ef" onsubmit="event.preventDefault();crsSubmit(false)" autocomplete="off">
       <div id="crs-bagf" class="hidden"><label>Bag Number</label><input id="crs-bag" inputmode="numeric" style="width:100%" value="${esc(e && e.bag || '')}">
-        <label class="crs-nn"><input type="checkbox" id="crs-nonum-b" onchange="crsNoNum(this)"> No number <span class="muted">(shows up on manifests around this date)</span></label></div>
+        <label class="crs-nn"><input type="checkbox" id="crs-nonum-b" onchange="crsNoNum(this)"> No number <span class="muted">(shows up on manifests around this date)</span></label>
+        <label>Weight (kg) <span class="muted">— optional; the Weights panel can fill it in</span></label><input id="crs-bwt" type="number" inputmode="decimal" min="0" step="0.1" style="width:100%" value="${e && crsGroupOf(e.material) !== 'glass' && e.weight != null ? esc(e.weight) : ''}"></div>
       <div id="crs-glassf" class="hidden">
         <label>IBC #</label><input id="crs-ibc" style="width:100%" value="${esc(e && e.ibc || '')}">
         <label class="crs-nn"><input type="checkbox" id="crs-nonum-g" onchange="crsNoNum(this)"> No number <span class="muted">(shows up on manifests around this date)</span></label>
@@ -614,7 +632,7 @@ function crsSubmit(keep){
   const now = crsNow(), old = s && CRS_EDIT ? s.e[CRS_EDIT] : null;
   const entry = Object.assign({ id: CRS_EDIT || crsEid(), createdAt: old ? old.createdAt : now }, old && old.done ? { done: true, doneAt: old.doneAt } : {},
     old && old.man ? { man: old.man, manNo: old.manNo } : {},          // keep the link to a manifest
-    { material: m, updatedAt: now }, glass ? { ibc: nn ? '' : ibc, weight: w === '' ? '' : Number(w) } : { bag: nn ? '' : bag }, nn ? { noNum: true } : {});
+    { material: m, updatedAt: now }, glass ? { ibc: nn ? '' : ibc, weight: w === '' ? '' : Number(w) } : { bag: nn ? '' : bag }, !glass && $('#crs-bwt').value.trim() !== '' ? { weight: Number($('#crs-bwt').value) } : {}, nn ? { noNum: true } : {});
   if (!s){                                     // first entry: the load gets saved now
     const d = CRS_OPEN.draft;
     s = { id: 'crs' + uid(), date: d.date, carrier: d.carrier, rego: d.rego, bin: d.bin || '', location: d.location || '', manifest: d.manifest || '',
@@ -623,7 +641,7 @@ function crsSubmit(keep){
   } else crsPatch(s.id, { ['e.' + entry.id]: entry });
   render();
   if (keep){
-    $('#crs-bag').value = ''; $('#crs-ibc').value = ''; $('#crs-wt').value = ''; err.textContent = '';
+    $('#crs-bag').value = ''; $('#crs-ibc').value = ''; $('#crs-bwt').value = ''; $('#crs-wt').value = ''; err.textContent = '';
     toast(`Added ${m} ${nn ? (glass ? 'IBC' : 'bag') + ' with no number' : glass ? 'IBC ' + ibc : 'bag ' + bag}`);
     if (!nn) (glass ? $('#crs-ibc') : $('#crs-bag')).focus();
   } else closeDlg();

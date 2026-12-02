@@ -292,7 +292,8 @@ function manNnAsk(id, i){
 function manNnYes(id, i, sid, eid){
   const m = crsManifests().find(x => x.id === id), l = m && m.lines[i], s = crsSheet(sid), e = s && s.e && s.e[eid]; if (!l || !e || e.man) return closeDlg();
   const now = crsNow(), k = `e.${eid}`;
-  l.done = true; l.nn = { s: sid, e: eid };
+  const wasDone = !!l.done;
+  l.done = true; l.nn = { s: sid, e: eid }; if (!wasDone) manTakeWeight(l, e);
   crsPatch(sid, { [k + '.done']: true, [k + '.doneAt']: now, [k + '.man']: m.id, [k + '.manNo']: l.a, [k + '.updatedAt']: now });
   manAddTickets(m, s);
   save(); closeDlg(); render(); toast('Linked: ticked off on the manifest and the load sheet');
@@ -389,8 +390,13 @@ function manShareTicket(s, ticket){
   crsManifests().forEach(m => { if (ids.has(m.id) && manAddTickets(m, s)) n++; });
   if (n){ save(); toast(`Ticket ${ticket} added to ${n} manifest${n > 1 ? 's' : ''}`); }
 }
+/* a bag ticked off now brings its weight from the load sheet (lines already done before are left alone) */
+function manTakeWeight(l, e){
+  if (e && e.weight !== '' && e.weight != null && (l.aw == null || l.aw === '')) l.aw = Number(e.weight);
+}
 function manTickLine(m, i, on){
   const l = m.lines[i], r = manFind(l, m), now = crsNow();
+  const wasDone = !!l.done;
   if (on) l.done = true; else delete l.done;
   if (!on && l.nn){                                   // unticking a line done by a no-number bag: free that bag again
     const ns = crsSheet(l.nn.s), ne = ns && ns.e && ns.e[l.nn.e];
@@ -399,6 +405,7 @@ function manTickLine(m, i, on){
   }
   if (!r) return false;
   if (on) manAddTickets(m, r.s);
+  if (on && !wasDone) manTakeWeight(l, r.e);
   const k = `e.${r.e.id}`;
   if (on) crsPatch(r.s.id, { [k + '.done']: true, [k + '.doneAt']: r.e.done ? (r.e.doneAt || now) : now, [k + '.man']: m.id, [k + '.manNo']: l.a, [k + '.updatedAt']: now });
   else if (r.e.man === m.id) crsPatch(r.s.id, { [k + '.done']: false, [k + '.doneAt']: null, [k + '.man']: null, [k + '.manNo']: null, [k + '.updatedAt']: now });
