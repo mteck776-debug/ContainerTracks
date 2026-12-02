@@ -351,7 +351,7 @@
 <script src="firebase-config.js"></script>
 <script src="xlsx.js"></script>
 <script src="crs.js?v=3"></script>
-<script src="crs-manifests.js?v=14"></script>
+<script src="crs-manifests.js?v=15"></script>
 
 <script>
 /* =========================================================
@@ -418,7 +418,7 @@ function migrate(st){
   });
   st.settings = Object.assign({}, BOOKING_DEFAULTS, st.settings || {});
   st.loads = st.loads || []; st.companies = st.companies || []; st.forms = st.forms || {};
-  st.lots = st.lots || []; st.reports = st.reports || []; st.crsSheets = st.crsSheets || []; st.crsBagWeights = st.crsBagWeights || {}; st.crsManifests = st.crsManifests || [];
+  st.lots = st.lots || []; st.reports = st.reports || []; st.crsSheets = st.crsSheets || []; st.crsBagWeights = st.crsBagWeights || {}; st.crsManifests = st.crsManifests || []; st.crsManMats = st.crsManMats || [];
   if (typeof st.runsheet !== 'string') st.runsheet = '';
   if (!st.priceSheets || !st.priceSheets.length) st.priceSheets = [DEFAULT_PRICES()];
   if (!st.deliveryLocations || !st.deliveryLocations.length){   // first run: take them from the materials
@@ -2676,7 +2676,7 @@ function toDocs(st){
   out.settings.set('companies', { names: st.companies });
   out.settings.set('truckConfigs', { list: st.truckConfigs });
   out.settings.set('forms', { byLocation: st.forms || {} });
-  out.settings.set('crs', { lots: st.lots || [], materials: st.crsMaterials || [], bagWeights: st.crsBagWeights || {} });
+  out.settings.set('crs', { lots: st.lots || [], materials: st.crsMaterials || [], bagWeights: st.crsBagWeights || {}, manMats: st.crsManMats || [] });
   out.settings.set('locations', { list: st.deliveryLocations || [] });
   out.settings.set('reports', { list: st.reports || [] });
   out.settings.set('prices', { sheets: st.priceSheets || [] });
@@ -2708,7 +2708,7 @@ function fromRemote(){
   const locs = sdoc('locations')?.list; if (locs && locs.length) s.deliveryLocations = locs;
   s.runsheet = (RS_DIRTY && S && S.runsheet) || sdoc('runsheet')?.state || (S && S.runsheet) || '';   // unsaved typing wins
   const crs = sdoc('crs');
-  if (crs){ s.lots = crs.lots || []; if (crs.materials?.length) s.crsMaterials = crs.materials; s.crsBagWeights = crs.bagWeights || {}; }
+  if (crs){ s.lots = crs.lots || []; if (crs.materials?.length) s.crsMaterials = crs.materials; s.crsBagWeights = crs.bagWeights || {}; s.crsManMats = crs.manMats || []; }
   const fd = sdoc('forms') || {};
   s.forms = Object.assign({}, fd.byLocation || {}, fd.genuine ? { genuine: fd.genuine } : {});
   migrate(s);

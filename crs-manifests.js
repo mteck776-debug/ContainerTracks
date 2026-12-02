@@ -421,17 +421,16 @@ function manCardHtml(m, st){
     <div class="man-head" onclick="MAN_OPEN['${m.id}']=!MAN_OPEN['${m.id}'];render()">
       <b>${crsD(m.date) || '—'}</b>
       <span class="grow">${esc(m.from || m.location || m.file)}${m.provider ? ` <span class="muted">· ${esc(m.provider)}</span>` : ''}<br>${m.no ? `<b>No. ${esc(m.no)}</b> · ` : ''}${(m.weighIn || []).length ? `<span class="muted">Weigh-in ${esc(m.weighIn.join(', '))}</span> · ` : ''}${(m.mandalay || []).length ? `<span class="muted">Mandalay ${esc(m.mandalay.join(', '))}</span> · ` : ''}<span class="man-id">${esc(m.id)}</span></span>
-      <span class="muted">${m.lines.length} line${m.lines.length === 1 ? '' : 's'} · ${kgf(m.gross ?? kg)}</span>
+      <span class="muted">${m.lines.length} line${m.lines.length === 1 ? '' : 's'}${(h => h.net != null && h.ok ? ' · ' + kgf(h.net) : '')(manSplit(m))}</span>
       <span class="man-bar"><b style="width:${pct}%"></b></span>${pill}
       <span>${isOpen ? '▾' : '▸'}</span>
     </div>
     ${isOpen ? `<div class="man-body">
       ${editing ? manEditHtml(m.id, MAN_DRAFT[m.id]) : `${manTicketsHtml(m)}${manWeightsHtml(m)}${m.units && m.lines.length < m.units ? `<p class="man-warn">Only ${m.lines.length} of the ${m.units} units on this manifest could be read, so ${m.units - m.lines.length} ${m.units - m.lines.length === 1 ? 'is' : 'are'} missing from the list. Check the scan.</p>` : ''}
       <div class="tbl-wrap"><table>
-        <tr><th>Asset ID</th><th>Material</th><th class="n">Qty</th><th class="n">Manifest wt</th><th class="n">Weight (kg)</th><th>Done</th><th></th><th>Came in on</th></tr>
+        <tr><th>Asset ID</th><th>Material</th><th class="n">Qty</th><th class="n">Weight (kg)</th><th>Done</th><th></th><th>Came in on</th></tr>
         ${m.lines.map((l, i) => { const r = st.res[i], isGlass = crsGroupOf(manMat(l.m)) === 'glass', bx = !isGlass && wsp.ok ? wsp.rows.find(x => x.id === manMat(l.m)) : null, bk = bx && !(l.aw != null && l.aw !== '') ? (seen[bx.id] = (seen[bx.id] || 0) + 1) - 1 : 0; return `<tr class="${r || l.done ? '' : 'miss'}">
-          <td><b>${esc(l.a)}</b></td><td>${esc(l.m)}</td><td class="n">${l.q ?? ''}</td><td class="n">${l.w != null ? kgf(l.w) : ''}</td>
-          <td class="n"><input type="number" min="0" step="1" inputmode="decimal" style="width:90px;text-align:right${!isGlass && l.aw != null && l.aw !== '' ? ';font-weight:700' : ''}" placeholder="${isGlass ? (l.w ?? '') : bx && bx.bags && bx.bags[bk] != null ? bx.bags[bk] : ''}" value="${l.aw ?? ''}" title="${isGlass ? 'Actual weight of this IBC' : 'Type a weight if this bag has one (otherwise it is worked out from the net weight)'}" onchange="manLineW('${m.id}',${i},this.value)"></td>
+          <td><b>${esc(l.a)}</b></td><td>${esc(l.m)}</td><td class="n">${l.q ?? ''}</td><td class="n"><input type="number" min="0" step="1" inputmode="decimal" style="width:90px;text-align:right${!isGlass && l.aw != null && l.aw !== '' ? ';font-weight:700' : ''}" placeholder="${isGlass ? 'weigh' : bx && bx.bags && bx.bags[bk] != null ? bx.bags[bk] : ''}" value="${l.aw ?? ''}" title="${isGlass ? 'Actual weight of this IBC' : 'Type a weight if this bag has one (otherwise it is worked out from the net weight)'}" onchange="manLineW('${m.id}',${i},this.value)"></td>
           <td class="c"><input type="checkbox" ${l.done ? 'checked' : ''} title="Done: ticks the load sheet too. Also for bags done before it was recorded here" onchange="manLineDone('${m.id}',${i},this.checked)"></td>
           ${r ? `<td class="ok">✓</td><td><a href="#" title="Tick off / open the load" onclick="manLinkAsk('${m.id}',${i});return false">${crsD(r.s.date)} · ${esc(r.s.carrier)} · ${esc(r.s.rego)}${r.s.location ? ' · ' + esc(r.s.location) : ''}</a>
               <span class="muted">— recorded as ${esc(r.no)}${r.how === 'number' ? ' (same number)' : ''}${r.matDiff ? ` · <b style="color:#b45309">material differs: recorded as ${esc(r.e.material)}</b>` : ''}${r.e.done ? ' · already ticked on the load sheet' : ''}${r.others ? ` · also on ${r.others} other load${r.others > 1 ? 's' : ''}` : ''}</span></td>`
@@ -461,8 +460,7 @@ function manSplit(m){
   m.lines.forEach((l, i) => {
     const mat = manMat(l.m), id = 'l' + i, createdAt = String(i).padStart(6, '0'), typed = l.aw != null && l.aw !== '';
     if (crsGroupOf(mat) === 'glass'){
-      const w = typed ? Number(l.aw) : l.w;
-      e[id] = { id, material: mat, ibc: '', weight: w == null ? '' : w, createdAt };
+      e[id] = { id, material: mat, ibc: '', weight: typed ? Number(l.aw) : '', createdAt };   // the printed weight is never used
     } else if (typed){ fixedKg += Number(l.aw); fixedN++; }        // a bag with a weight typed in: fixed, not shared out
     else { e[id] = { id, material: mat, bag: '', createdAt }; free++; }
   });
@@ -475,7 +473,6 @@ function manSplit(m){
   if (sp.net != null) sp.net = total;                              // show the whole net, not net minus the typed bags
   sp.fixedKg = fixedKg; sp.fixedN = fixedN; sp.allTyped = !!allTyped;
   if (sp.rem != null && sp.rem < 0 && !sp.reason) sp.reason = 'The glass and typed weights add up to more than the net weight.';
-  sp.manGlass = m.lines.filter(l => crsGroupOf(manMat(l.m)) === 'glass' && (l.aw == null || l.aw === '')).length;   // still on the manifest's weight
   return sp;
 }
 /* ---------- ticket numbers: Materials Various weigh-in tickets and Mandalay updates (several of each) ---------- */
@@ -520,31 +517,43 @@ function manLineW(id, i, v){
   save(); render();
 }
 function manWeightsHtml(m){
-  const sp = manSplit(m), perBag = crsBagsText;
-  const rows = sp.rows.map(x => `<tr>
-      <td><span class="crs-chip crs-${crsGroupOf(x.id)}">${esc(x.id)}</span></td>
-      <td class="n">${x.n} bag${x.n === 1 ? '' : 's'}</td>
-      <td class="crs-slcol"><div class="crs-sl"><small>Lighter</small>
-        <input type="range" min="0" max="${CRS_W_MAX}" step="${CRS_W_STEP}" value="${x.f}" oninput="this.nextElementSibling.nextElementSibling.textContent=this.value" onchange="manSlide('${m.id}','${esc(x.id)}',this.value)">
-        <small>Heavier</small><span class="crs-f">${x.f}</span></div></td>
-      <td class="n">${perBag(x)}</td><td class="n"><b>${kgf(x.kg)}</b></td></tr>`).join('');
-  const glass = sp.glassN ? `<tr><td><span class="crs-chip crs-glass">Glass</span></td><td class="n">${sp.glassN} IBC${sp.glassN === 1 ? '' : 's'}</td>
-      <td class="crs-slcol muted">${sp.manGlass ? `${sp.manGlass} still on the manifest weight` : 'Weighed'}</td>
-      <td class="n">${sp.glassN ? (sp.glassKg / sp.glassN).toFixed(1) + ' kg' : '—'}</td><td class="n"><b>${kgf(sp.glassKg)}</b></td></tr>` : '';
-  const typed = sp.fixedN ? `<tr><td><span class="crs-chip">Typed in</span></td><td class="n">${sp.fixedN} bag${sp.fixedN === 1 ? '' : 's'}</td>
-      <td class="crs-slcol muted">Weights you typed on the lines</td><td class="n"></td><td class="n"><b>${kgf(sp.fixedKg)}</b></td></tr>` : '';
+  const sp = manSplit(m), typedOf = l => l.aw != null && l.aw !== '';
+  /* what is on the manifest, per material: how many bags, which have a typed weight */
+  const mats = {}, glassW = []; let glassN = 0;
+  m.lines.forEach(l => {
+    const id = manMat(l.m);
+    if (crsGroupOf(id) === 'glass'){ glassN++; if (typedOf(l)) glassW.push(Number(l.aw)); return; }
+    const o = mats[id] = mats[id] || { id, n: 0, typed: [] }; o.n++; if (typedOf(l)) o.typed.push(Number(l.aw));
+  });
+  const order = CRS_MATS.map(c => c.id), ids = Object.keys(mats).sort((p, q) => (order.indexOf(p) + 1 || 99) - (order.indexOf(q) + 1 || 99));
+  const rows = ids.map(id => {
+    const o = mats[id], free = o.n - o.typed.length, x = sp.rows.find(r => r.id === id);
+    const known = free ? sp.ok && x && x.bags : true;
+    const bags = known ? o.typed.concat(x ? x.bags : []) : null, kg = bags ? bags.reduce((t, v) => t + v, 0) : null;
+    return `<tr>
+      <td><span class="crs-chip crs-${crsGroupOf(id)}">${esc(id)}</span></td>
+      <td class="n">${o.n} bag${o.n === 1 ? '' : 's'}${o.typed.length ? ` <span class="muted">(${o.typed.length} typed)</span>` : ''}</td>
+      <td class="crs-slcol">${free && x ? `<div class="crs-sl"><small>Lighter</small>
+        <input type="range" min="0" max="${CRS_W_MAX}" step="${CRS_W_STEP}" value="${x.f}" oninput="this.nextElementSibling.nextElementSibling.textContent=this.value" onchange="manSlide('${m.id}','${esc(id)}',this.value)">
+        <small>Heavier</small><span class="crs-f">${x.f}</span></div>` : '<span class="muted">All typed in</span>'}</td>
+      <td class="n">${bags ? crsBagsText({ kg, bags }) : '—'}</td><td class="n"><b>${kg == null ? '—' : kgf(kg)}</b></td></tr>`;
+  }).join('');
+  const gToWeigh = glassN - glassW.length, gKg = glassW.reduce((t, v) => t + v, 0);
+  const glass = glassN ? `<tr><td><span class="crs-chip crs-glass">Glass</span></td><td class="n">${glassN} IBC${glassN === 1 ? '' : 's'}</td>
+      <td class="crs-slcol muted">${gToWeigh ? `<span class="neg">${gToWeigh} to weigh</span>, type its weight in the Weight column` : 'Weighed'}</td>
+      <td class="n">${glassW.length ? crsBagsText({ kg: gKg, bags: glassW }) : '—'}</td><td class="n"><b>${glassW.length ? kgf(gKg) : '—'}</b></td></tr>` : '';
   return `<div class="panel crs-weights noprint" style="margin:0 0 10px">
     <h2>Weights (kg)</h2>
-    <p class="muted" style="margin:0 0 10px">Type a weight on any line in the Weight column below when it's already known (glass IBCs, or older manifests with set weights). Glass without one uses the manifest's weight. Enter the net weight and what's left is divided between the other bags, rounded to the nearest ${CRS_ROUND} kg. Slide a material towards <b>Heavier</b> if its bags weigh more.</p>
+    <p class="muted" style="margin:0 0 10px">Type a weight on any line in the Weight column below when it's known (glass IBCs, or older manifests with set weights). Enter the net weight and what's left after those is divided between the other bags, rounded to the nearest ${CRS_ROUND} kg. Slide a material towards <b>Heavier</b> if its bags weigh more. The weights printed on the manifest are not used.</p>
     <div class="row" style="align-items:flex-end;margin-bottom:10px">
       <div><label>Net weight (kg)</label><input class="crs-netin" type="number" inputmode="decimal" min="0" step="1" value="${sp.net ?? ''}" placeholder="${sp.allTyped ? sp.net : 'kg'}" onchange="manNet('${m.id}',this.value)"></div>
-      ${sp.glassN ? `<div><label>− Glass</label><b style="font-size:18px">${kgf(sp.glassKg)}</b></div>` : ''}
+      ${glassN ? `<div><label>− Glass</label><b style="font-size:18px">${glassW.length ? kgf(gKg) : '—'}</b></div>` : ''}
       ${sp.fixedN ? `<div><label>− Typed in</label><b style="font-size:18px">${kgf(sp.fixedKg)}</b></div>` : ''}
       <div><label>= To divide between bags</label><b style="font-size:18px">${sp.rem != null ? kgf(sp.rem) : '—'}</b></div>
     </div>
     <div class="tbl-wrap"><table>
       <thead><tr><th>Material</th><th class="n">Count</th><th class="crs-slcol">How heavy per bag</th><th class="n">Each bag</th><th class="n">Weight</th></tr></thead>
-      <tbody>${rows}${glass}${typed}</tbody>
+      <tbody>${rows}${glass}</tbody>
       ${sp.ok && sp.rounding ? `<tr><td colspan="4" class="muted">Rounding (bags are rounded to the nearest ${CRS_ROUND} kg)</td><td class="n muted">${sp.rounding > 0 ? '+' : '−'}${Math.abs(sp.rounding)} kg</td></tr>` : ''}
       <tfoot><tr class="tot"><td>Total</td><td></td><td class="crs-slcol"></td><td></td><td class="n">${sp.ok ? kgf(sp.net) : '—'}</td></tr></tfoot>
     </table></div>
@@ -562,10 +571,10 @@ function manEditHtml(id, d){
       ${inp('provider', d.provider, 'text', 'Carrier')}${inp('reg', d.reg, 'text', 'Rego')}${inp('gross', d.gross, 'number', 'Gross load (kg)')}${inp('units', d.units, 'number', 'Units on form')}
     </div>
     <div class="tbl-wrap"><table>
-      <tr><th>Asset ID</th><th>Material</th><th class="n">Qty</th><th class="n">Weight (kg)</th><th>Move</th><th></th></tr>
+      <tr><th>Asset ID</th><th>Material</th><th class="n">Qty</th><th class="n">Printed wt (kg)</th><th>Move</th><th></th></tr>
       ${d.lines.map((l, i) => `<tr>
         <td><input data-ln="${i}" data-lk="a" value="${esc(l.a)}"></td>
-        <td><input data-ln="${i}" data-lk="m" value="${esc(l.m)}"></td>
+        <td>${manMatSelect(id, i, l.m)}</td>
         <td class="n"><input data-ln="${i}" data-lk="q" type="number" value="${l.q ?? ''}" style="width:90px"></td>
         <td class="n"><input data-ln="${i}" data-lk="w" type="number" value="${l.w ?? ''}" style="width:90px"></td>
         <td style="white-space:nowrap"><button class="small" title="Move up" ${i ? '' : 'disabled'} onclick="manLineEdit('${id}',this,'up',${i})">▲</button> <button class="small" title="Move down" ${i < d.lines.length - 1 ? '' : 'disabled'} onclick="manLineEdit('${id}',this,'down',${i})">▼</button></td>
@@ -574,6 +583,32 @@ function manEditHtml(id, d){
     </table></div>
     <p><button class="small" onclick="manLineEdit('${id}',this,'add')">+ Add a line</button></p>
   </div>`;
+}
+/* materials a manifest line can be: the usual ones plus any added with "+ Add another material" */
+const MAN_MAT_NAMES = ['PET - Clear', 'Aluminium', 'Glass - Mixed', 'Liquid Paper Board', 'HDPE', 'PET - Colour'];
+const manMatNames = () => MAN_MAT_NAMES.concat((S.crsManMats || []).filter(n => !MAN_MAT_NAMES.includes(n)));
+function manMatSelect(id, i, cur){
+  const names = manMatNames(); cur = String(cur || '').trim();
+  let pick = names.includes(cur) ? cur : '';
+  if (!pick && cur){                                   // as scanned: pre-select the usual name for it
+    const id2 = manMat(cur);
+    pick = names.find(n => manMat(n) === id2 && CRS_MATS.some(c => c.id === id2)) || '';
+  }
+  const asRead = cur && !pick ? `<option value="${esc(cur)}" selected>${esc(cur)} (as scanned)</option>` : '';
+  return `<select data-ln="${i}" data-lk="m" data-prev="${esc(cur)}" onchange="manMatChoose('${id}',this)">
+    ${!pick && !cur ? '<option value="" selected>— choose —</option>' : ''}${asRead}
+    ${names.map(n => `<option value="${esc(n)}" ${n === pick ? 'selected' : ''}>${esc(n)}</option>`).join('')}
+    <option value="__add__">+ Add another material…</option></select>`;
+}
+function manMatChoose(id, el){
+  if (el.value !== '__add__') return;
+  const d = manReadDraft(id, el), i = +el.dataset.ln, name = (prompt('Name of the new material (as it appears on the manifest):') || '').trim();
+  if (name){
+    S.crsManMats = S.crsManMats || [];
+    if (!manMatNames().some(n => n.toLowerCase() === name.toLowerCase())){ S.crsManMats.push(name); save(); }
+    d.lines[i].m = manMatNames().find(n => n.toLowerCase() === name.toLowerCase());
+  } else d.lines[i].m = el.dataset.prev || '';         // cancelled: keep what it was
+  render();
 }
 function manEdit(id){
   const m = crsManifests().find(x => x.id === id); if (!m) return;
