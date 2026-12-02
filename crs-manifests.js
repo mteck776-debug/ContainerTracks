@@ -227,6 +227,7 @@ function manFuzzy(raw){
 }
 const manDigits = s => String(s || '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');
 const manLetters = s => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
+let MAN_QF = 'all';
 let MAN_IDX = null, MAN_IDX_KEY = '';
 /* every recorded bag/IBC, indexed by its number (exact) and by digits only */
 function manIndex(){
@@ -444,7 +445,8 @@ function crsManHtml(){
   const stats = new Map(all.map(m => [m.id, manStatus(m)]));
   const q = crsNorm(MAN_Q);
   const shown = all.filter(m => (MAN_FILTER === 'all' || stats.get(m.id).found < stats.get(m.id).total)
-    && (!q || crsNorm([m.id, m.no, ...(m.weighIn || []), ...(m.mandalay || []), m.from, m.location, m.provider, m.file, crsD(m.date), ...m.lines.map(l => l.a)].join(' ')).includes(q)));
+    && (!q || crsNorm((MAN_QF === 'no' ? [m.id, m.no, ...(m.weighIn || []), ...(m.mandalay || [])] : MAN_QF === 'bag' ? m.lines.map(l => l.a) : MAN_QF === 'loc' ? [m.location, m.from]
+      : [m.id, m.no, ...(m.weighIn || []), ...(m.mandalay || []), m.from, m.location, m.provider, m.file, crsD(m.date), ...m.lines.map(l => l.a)]).join(' ')).includes(q)));
   const open = all.filter(m => stats.get(m.id).found < stats.get(m.id).total).length;
   const linesTot = all.reduce((t, m) => t + m.lines.length, 0), linesFound = all.reduce((t, m) => t + stats.get(m.id).found, 0);
   return `
@@ -465,7 +467,8 @@ function crsManHtml(){
     </div>
     <div class="row noprint" style="align-items:flex-end;margin-top:6px">
       <div><label>Show</label><select onchange="MAN_FILTER=this.value;render()"><option value="open" ${MAN_FILTER === 'open' ? 'selected' : ''}>Not complete</option><option value="all" ${MAN_FILTER === 'all' ? 'selected' : ''}>All manifests</option></select></div>
-      <div style="flex:1"><label>Search</label><input type="search" value="${esc(MAN_Q)}" placeholder="Asset ID, location, manifest no…" oninput="MAN_Q=this.value;clearTimeout(window._manT);window._manT=setTimeout(()=>{render();const i=document.querySelector('.man-search');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)" class="man-search" style="width:100%"></div>
+      <div><label>Search by</label><select onchange="MAN_QF=this.value;render()"><option value="all" ${MAN_QF === 'all' ? 'selected' : ''}>Everything</option><option value="no" ${MAN_QF === 'no' ? 'selected' : ''}>Manifest number</option><option value="bag" ${MAN_QF === 'bag' ? 'selected' : ''}>Bag / IBC number</option><option value="loc" ${MAN_QF === 'loc' ? 'selected' : ''}>Location</option></select></div>
+      <div style="flex:1"><label>Search</label><input type="search" value="${esc(MAN_Q)}" placeholder="${{ all: 'Asset ID, location, manifest no…', no: 'Manifest number or ticket…', bag: 'Bag or IBC number…', loc: 'Location…' }[MAN_QF]}" oninput="MAN_Q=this.value;clearTimeout(window._manT);window._manT=setTimeout(()=>{render();const i=document.querySelector('.man-search');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)" class="man-search" style="width:100%"></div>
     </div>
     ${shown.map(m => manCardHtml(m, stats.get(m.id))).join('') || `<p class="muted">${all.length ? (MAN_FILTER === 'open' ? 'Every manifest is fully matched ✓ — choose “All manifests” to see them.' : 'No manifests match the search.') : 'No manifests yet. Upload some above.'}</p>`}
   </div>`;
