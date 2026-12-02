@@ -43,6 +43,10 @@ const crsManifests = () => S.crsManifests || (S.crsManifests = []);
   .man-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-bottom:10px}
   .man-f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#64748b}
   .man-f input{color:#0f172a;font-size:14px}
+  .man-tickets{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:10px}
+  .man-tk label{display:block;font-size:12px;color:#64748b;margin-bottom:3px}
+  .man-tk-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .man-tk-row input{width:120px;font:inherit;padding:5px 8px;border:1px solid var(--line,#cbd5e1);border-radius:6px}
   .man-warn{background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;font-size:13px;font-weight:600}`;
   document.head.appendChild(st);
 })();
@@ -381,7 +385,7 @@ function crsManHtml(){
   const stats = new Map(all.map(m => [m.id, manStatus(m)]));
   const q = crsNorm(MAN_Q);
   const shown = all.filter(m => (MAN_FILTER === 'all' || stats.get(m.id).found < stats.get(m.id).total)
-    && (!q || crsNorm([m.id, m.no, m.from, m.location, m.provider, m.file, crsD(m.date), ...m.lines.map(l => l.a)].join(' ')).includes(q)));
+    && (!q || crsNorm([m.id, m.no, ...(m.weighIn || []), ...(m.mandalay || []), m.from, m.location, m.provider, m.file, crsD(m.date), ...m.lines.map(l => l.a)].join(' ')).includes(q)));
   const open = all.filter(m => stats.get(m.id).found < stats.get(m.id).total).length;
   const linesTot = all.reduce((t, m) => t + m.lines.length, 0), linesFound = all.reduce((t, m) => t + stats.get(m.id).found, 0);
   return `
@@ -416,13 +420,13 @@ function manCardHtml(m, st){
   return `<div class="man-card" id="man-${m.id}">
     <div class="man-head" onclick="MAN_OPEN['${m.id}']=!MAN_OPEN['${m.id}'];render()">
       <b>${crsD(m.date) || '—'}</b>
-      <span class="grow">${esc(m.from || m.location || m.file)}${m.provider ? ` <span class="muted">· ${esc(m.provider)}</span>` : ''}<br>${m.no ? `<b>No. ${esc(m.no)}</b> · ` : ''}<span class="man-id">${esc(m.id)}</span></span>
+      <span class="grow">${esc(m.from || m.location || m.file)}${m.provider ? ` <span class="muted">· ${esc(m.provider)}</span>` : ''}<br>${m.no ? `<b>No. ${esc(m.no)}</b> · ` : ''}${(m.weighIn || []).length ? `<span class="muted">Weigh-in ${esc(m.weighIn.join(', '))}</span> · ` : ''}${(m.mandalay || []).length ? `<span class="muted">Mandalay ${esc(m.mandalay.join(', '))}</span> · ` : ''}<span class="man-id">${esc(m.id)}</span></span>
       <span class="muted">${m.lines.length} line${m.lines.length === 1 ? '' : 's'} · ${kgf(m.gross ?? kg)}</span>
       <span class="man-bar"><b style="width:${pct}%"></b></span>${pill}
       <span>${isOpen ? '▾' : '▸'}</span>
     </div>
     ${isOpen ? `<div class="man-body">
-      ${editing ? manEditHtml(m.id, MAN_DRAFT[m.id]) : `${manWeightsHtml(m)}${m.units && m.lines.length < m.units ? `<p class="man-warn">Only ${m.lines.length} of the ${m.units} units on this manifest could be read, so ${m.units - m.lines.length} ${m.units - m.lines.length === 1 ? 'is' : 'are'} missing from the list. Check the scan.</p>` : ''}
+      ${editing ? manEditHtml(m.id, MAN_DRAFT[m.id]) : `${manTicketsHtml(m)}${manWeightsHtml(m)}${m.units && m.lines.length < m.units ? `<p class="man-warn">Only ${m.lines.length} of the ${m.units} units on this manifest could be read, so ${m.units - m.lines.length} ${m.units - m.lines.length === 1 ? 'is' : 'are'} missing from the list. Check the scan.</p>` : ''}
       <div class="tbl-wrap"><table>
         <tr><th>Asset ID</th><th>Material</th><th class="n">Qty</th><th class="n">Manifest wt</th><th class="n">Weight (kg)</th><th>Done</th><th></th><th>Came in on</th></tr>
         ${m.lines.map((l, i) => { const r = st.res[i], isGlass = crsGroupOf(manMat(l.m)) === 'glass', bx = !isGlass && wsp.ok ? wsp.rows.find(x => x.id === manMat(l.m)) : null, bk = bx && !(l.aw != null && l.aw !== '') ? (seen[bx.id] = (seen[bx.id] || 0) + 1) - 1 : 0; return `<tr class="${r || l.done ? '' : 'miss'}">
@@ -473,6 +477,34 @@ function manSplit(m){
   if (sp.rem != null && sp.rem < 0 && !sp.reason) sp.reason = 'The glass and typed weights add up to more than the net weight.';
   sp.manGlass = m.lines.filter(l => crsGroupOf(manMat(l.m)) === 'glass' && (l.aw == null || l.aw === '')).length;   // still on the manifest's weight
   return sp;
+}
+/* ---------- ticket numbers: Materials Various weigh-in tickets and Mandalay updates (several of each) ---------- */
+const MAN_TICKETS = [['weighIn', 'Materials Various Weigh-in Ticket No'], ['mandalay', 'Updated in Mandalay Ticket No']];
+function manTicketSet(id, kind, i, v, was){
+  const m = crsManifests().find(x => x.id === id); if (!m) return;
+  const a = m[kind] = m[kind] || [];
+  if (was != null && (a[i] == null ? '' : String(a[i])) !== was) return;   // already changed (a repeated change event): ignore
+  v = String(v).trim();
+  if (v) a[i] = v; else a.splice(i, 1);
+  m[kind] = a.filter(x => x != null && String(x).trim() !== '');
+  if (!m[kind].length) delete m[kind];
+  save(); render();
+}
+function manTicketAdd(id, kind){
+  const m = crsManifests().find(x => x.id === id); if (!m) return;
+  const a = (m[kind] = (m[kind] || []).filter(x => String(x).trim() !== ''));
+  a.push(''); MAN_ADD[id + kind] = true; render();
+  setTimeout(() => { const el = document.querySelector(`#man-${id} [data-tk="${kind}"] input:last-of-type`); if (el) el.focus(); }, 30);
+}
+let MAN_ADD = {};   // a blank box was just added with the +, keep it until something is typed
+function manTicketsHtml(m){
+  return `<div class="man-tickets noprint">${MAN_TICKETS.map(([k, label]) => {
+    const a = (m[k] || []).slice(), blank = !a.length || MAN_ADD[m.id + k] && a[a.length - 1] === '';
+    if (!a.length) a.push('');
+    return `<div class="man-tk" data-tk="${k}"><label>${label}</label>
+      <div class="man-tk-row">${a.map((v, i) => `<input value="${esc(v)}" placeholder="Ticket no" inputmode="numeric" title="${label}" onchange="manTicketSet('${m.id}','${k}',${i},this.value,this.defaultValue)">`).join('')}
+        <button class="small" title="Add another ticket number" onclick="manTicketAdd('${m.id}','${k}')">+</button></div></div>`;
+  }).join('')}</div>`;
 }
 function manNet(id, v){
   const m = crsManifests().find(x => x.id === id); if (!m) return;
