@@ -266,6 +266,36 @@ function manFind(line, man){
   c.sort((x, y) => score(y) - score(x) || String(x.s.date).localeCompare(String(y.s.date)));
   return { ...c[0], how, others: c.length - 1, matDiff: c[0].e.material !== want };
 }
+/* No-number bags (any load, around the manifest date) that could be this unmatched line */
+const MAN_NONUM_BEFORE = 7, MAN_NONUM_AFTER = 45;
+function manDayShift(d, n){ const t = new Date(d + 'T00:00:00'); t.setDate(t.getDate() + n); return t.toISOString().slice(0, 10); }
+function manNoNum(line, man){
+  if (!man.date) return [];
+  const want = manMat(line.m), grp = crsGroupOf(want), lo = manDayShift(man.date, -MAN_NONUM_BEFORE), hi = manDayShift(man.date, MAN_NONUM_AFTER), out = [];
+  crsSheets().forEach(s => {
+    if (!s.date || s.date < lo || s.date > hi || !manMayMatch(man, s)) return;
+    crsEntries(s).forEach(e => {
+      if (!e.noNum || e.man) return;
+      if (e.material === want || (grp !== 'other' && crsGroupOf(e.material) === grp)) out.push({ s, e });
+    });
+  });
+  return out.sort((a, b) => String(a.s.date).localeCompare(String(b.s.date)));
+}
+function manNnAsk(id, i){
+  const m = crsManifests().find(x => x.id === id), l = m && m.lines[i]; if (!m || !l) return;
+  const c = manNoNum(l, m);
+  openDlg('Link a no-number bag', `<p style="margin-top:0"><b>${esc(l.a)}</b> (${esc(l.m)}) isn't recorded. These no-number ${esc(manMat(l.m) || l.m)} entries came in around ${crsD(m.date)}. Which one is it?</p>
+    ${c.map((r, k) => `<div><button style="width:100%;text-align:left;margin:3px 0" onclick="manNnYes('${id}',${i},'${r.s.id}','${r.e.id}')">${crsD(r.s.date)} · ${esc(r.s.carrier)} · ${esc(r.s.rego)}${r.s.location ? ' · ' + esc(r.s.location) : ''} · ${esc(r.e.material)}${r.s.ticket ? ' · ticket ' + esc(r.s.ticket) : ''}</button></div>`).join('') || '<p class="muted">None found.</p>'}`,
+    `<button onclick="closeDlg()">Cancel</button>`);
+}
+function manNnYes(id, i, sid, eid){
+  const m = crsManifests().find(x => x.id === id), l = m && m.lines[i], s = crsSheet(sid), e = s && s.e && s.e[eid]; if (!l || !e || e.man) return closeDlg();
+  const now = crsNow(), k = `e.${eid}`;
+  l.done = true; l.nn = { s: sid, e: eid };
+  crsPatch(sid, { [k + '.done']: true, [k + '.doneAt']: now, [k + '.man']: m.id, [k + '.manNo']: l.a, [k + '.updatedAt']: now });
+  manAddTickets(m, s);
+  save(); closeDlg(); render(); toast('Linked: ticked off on the manifest and the load sheet');
+}
 /* an unmatched line's number recorded somewhere it isn't allowed to match (other material, other location/carrier) */
 function manNear(line, man){
   const idx = manIndex(), k = manDigits(line.a); if (!k) return null;
@@ -335,15 +365,39 @@ function manStamp(id){
     if (have.some(x => x.toUpperCase() === no.toUpperCase())) return;
     crsPatch(s.id, { manifest: have.concat(no).join(', ') }); n++;
   });
+  st.loads.forEach(s => manAddTickets(m, s)); save();
   render(); toast(n ? `Manifest number added to ${n} load${n > 1 ? 's' : ''}` : 'Those loads already have this manifest number');
 }
 /* tick off every bag/IBC on the sheets that this manifest accounts for */
 /* tick a manifest line AND the bag/IBC it matched on its load sheet, linking the two
    (the entry keeps man = manifest id, so the sheet can jump back to the manifest) */
+/* a load sheet's ticket number(s) go onto the manifest's Materials Various weigh-in tickets */
+function manAddTickets(m, s){
+  const t = String((s && s.ticket) || '').split(/[,;]\s*/).map(x => x.trim()).filter(Boolean);
+  if (!t.length) return false;
+  const have = (m.weighIn || []).map(String); let add = false;
+  t.forEach(x => { if (!have.some(h => h.toUpperCase() === x.toUpperCase())){ have.push(x); add = true; } });
+  if (add) m.weighIn = have;
+  return add;
+}
+/* ticket typed on a sheet that is already ticked against manifests */
+function manShareTicket(s, ticket){
+  s = { ...s, ticket };
+  const ids = new Set(Object.values(s.e || {}).map(e => e && e.man).filter(Boolean));
+  let n = 0;
+  crsManifests().forEach(m => { if (ids.has(m.id) && manAddTickets(m, s)) n++; });
+  if (n){ save(); toast(`Ticket ${ticket} added to ${n} manifest${n > 1 ? 's' : ''}`); }
+}
 function manTickLine(m, i, on){
   const l = m.lines[i], r = manFind(l, m), now = crsNow();
   if (on) l.done = true; else delete l.done;
+  if (!on && l.nn){                                   // unticking a line done by a no-number bag: free that bag again
+    const ns = crsSheet(l.nn.s), ne = ns && ns.e && ns.e[l.nn.e];
+    if (ne && ne.man === m.id){ const k = `e.${ne.id}`; crsPatch(ns.id, { [k + '.done']: false, [k + '.doneAt']: null, [k + '.man']: null, [k + '.manNo']: null, [k + '.updatedAt']: now }); }
+    delete l.nn;
+  }
   if (!r) return false;
+  if (on) manAddTickets(m, r.s);
   const k = `e.${r.e.id}`;
   if (on) crsPatch(r.s.id, { [k + '.done']: true, [k + '.doneAt']: r.e.done ? (r.e.doneAt || now) : now, [k + '.man']: m.id, [k + '.manNo']: l.a, [k + '.updatedAt']: now });
   else if (r.e.man === m.id) crsPatch(r.s.id, { [k + '.done']: false, [k + '.doneAt']: null, [k + '.man']: null, [k + '.manNo']: null, [k + '.updatedAt']: now });
@@ -445,7 +499,7 @@ function manCardHtml(m, st){
           <td class="c"><input type="checkbox" ${l.done ? 'checked' : ''} title="Done: ticks the load sheet too. Also for bags done before it was recorded here" onchange="manLineDone('${m.id}',${i},this.checked)"></td>
           ${r ? `<td class="${l.done ? 'ok' : 'pend'}">${l.done ? '✓' : '●'}</td><td><a href="#" title="Tick off / open the load" onclick="manLinkAsk('${m.id}',${i});return false">${crsD(r.s.date)} · ${esc(r.s.carrier)} · ${esc(r.s.rego)}${r.s.location ? ' · ' + esc(r.s.location) : ''}</a>
               <span class="muted">— recorded as ${esc(r.no)}${r.how === 'number' ? ' (same number)' : ''}${r.matDiff ? ` · <b style="color:#b45309">material differs: recorded as ${esc(r.e.material)}</b>` : ''}${r.e.done ? ' · already ticked on the load sheet' : ''}${l.done ? '' : ' · <b style="color:#1e40af">click the blue text or tick Done to confirm</b>'}${r.others ? ` · also on ${r.others} other load${r.others > 1 ? 's' : ''}` : ''}</span></td>`
-            : l.done ? `<td class="ok">✓</td><td class="muted">ticked off by hand</td>` : `<td class="miss">✗</td><td class="muted">not recorded yet${(n => n ? ` · <span style="color:#b45309">${esc(n.no)} is on the ${crsD(n.s.date)} ${esc(n.s.carrier)}${n.s.location ? ' · ' + esc(n.s.location) : ''} load as ${esc(n.e.material)}, which doesn't match this line (check the material, location and carrier)</span>` : '')(manNear(l, m))}</td>`}
+            : l.done ? `<td class="ok">✓</td><td class="muted">${(ns => ns ? `no-number bag on the <a href="#" onclick="manOpenLoad('${ns.id}','${esc(manMat(l.m))}','');return false">${crsD(ns.date)} ${esc(ns.carrier)} ${esc(ns.rego)}</a> load` : 'ticked off by hand')(l.nn && crsSheet(l.nn.s))}</td>` : `<td class="miss">✗</td><td class="muted">not recorded yet${(c => c.length ? ` · <a href="#" class="noprint" onclick="manNnAsk('${m.id}',${i});return false"><b>${c.length} no-number ${c.length > 1 ? 'bags' : 'bag'} came in around then, link one…</b></a>` : '')(manNoNum(l, m))}${(n => n ? ` · <span style="color:#b45309">${esc(n.no)} is on the ${crsD(n.s.date)} ${esc(n.s.carrier)}${n.s.location ? ' · ' + esc(n.s.location) : ''} load as ${esc(n.e.material)}, which doesn't match this line (check the material, location and carrier)</span>` : '')(manNear(l, m))}</td>`}
         </tr>`; }).join('')}
       </table></div>`}
       <div class="row noprint" style="margin-top:8px">

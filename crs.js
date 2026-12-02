@@ -379,7 +379,7 @@ function crsSheetHtml(){
   const n = Math.max(CRS_MIN_ROWS, alu.length, oth.length, gls.length);
   const hit = e => CRS_HL && (!CRS_HL.material || CRS_HL.material === e.material) && crsNum(crsGroupOf(e.material) === 'glass' ? e.ibc : e.bag) === CRS_HL.number;
   const cell = (txt, e, tick, cls = '', link = false) => e
-    ? `<td class="filled ${e.done ? 'done' : ''} ${hit(e) ? 'hit' : ''} ${cls}" onclick="crsCellClick(event,'${e.id}')">${tick ? `<input type="checkbox" class="crs-tick" ${e.done ? 'checked' : ''} onchange="crsTick('${e.id}',this.checked)" title="Tick off when complete">` : ''}<span class="txt">${esc(txt)}</span>${link && e.man ? ` <a href="#" class="crs-manlink noprint" title="Ticked off against manifest ${esc(e.manNo || '')} — open it" onclick="event.stopPropagation();manGo('${esc(e.man)}');return false">📄</a>` : ''}</td>`
+    ? `<td class="filled ${e.done ? 'done' : ''} ${hit(e) ? 'hit' : ''} ${cls}" onclick="crsCellClick(event,'${e.id}')">${tick ? `<input type="checkbox" class="crs-tick" ${e.done ? 'checked' : ''} onchange="crsTick('${e.id}',this.checked)" title="Tick off when complete">` : ''}<span class="txt">${txt ? esc(txt) : e.noNum ? `<i class="muted">No number${e.manNo ? ' (' + esc(e.manNo) + ')' : ''}</i>` : ''}</span>${link && e.man ? ` <a href="#" class="crs-manlink noprint" title="Ticked off against manifest ${esc(e.manNo || '')} — open it" onclick="event.stopPropagation();manGo('${esc(e.man)}');return false">📄</a>` : ''}</td>`
     : `<td class="${cls}"></td>`;
   let body = '';
   for (let i = 0; i < n; i++){
@@ -403,11 +403,12 @@ function crsSheetHtml(){
   </div>
   <div class="panel crs-sheet">
     <h2 style="text-align:center">Incoming CRS Various Material</h2>
-    <table class="crs-meta" onclick="crsDetails(event.target.closest('.crs-man') ? 'man' : '')" title="Tap to edit details">
+    <table class="crs-meta" onclick="crsDetails(event.target.closest('.crs-tk') ? 'tk' : event.target.closest('.crs-man') ? 'man' : '')" title="Tap to edit details">
       <tr><th>Date:</th><td>${crsD(m.date)}</td><th>Truck Rego:</th><td>${esc(m.rego)}</td></tr>
       <tr><th>Carrier:</th><td>${esc(m.carrier)}</td><th>Bin No:</th><td>${esc(m.bin)}</td></tr>
       <tr><th>Location:</th><td colspan="3">${esc(m.location)}</td></tr>
       <tr class="crs-man"><th>Manifest No:</th><td colspan="3" class="${m.manifest ? '' : 'crs-ph'}">${esc(m.manifest || 'tap to add')}</td></tr>
+      <tr class="crs-man crs-tk"><th>Ticket No:</th><td colspan="3" class="${m.ticket ? '' : 'crs-ph'}">${esc(m.ticket || 'tap to add')}</td></tr>
     </table>
     <div class="tbl-wrap"><table class="crs-grid">
       <colgroup><col style="width:58px"><col><col style="width:138px"><col><col><col></colgroup>
@@ -564,9 +565,11 @@ function crsEntry(e = null){
     <p class="muted" style="margin-top:0">What is it?</p>
     <div class="crs-mats">${CRS_MATS.map(m => `<button type="button" data-m="${esc(m.id)}" class="crs-${m.group} ${CRS_MAT === m.id ? 'sel' : ''}" onclick="crsPick(this.dataset.m)">${esc(m.id)}</button>`).join('')}</div>
     <form id="crs-ef" onsubmit="event.preventDefault();crsSubmit(false)" autocomplete="off">
-      <div id="crs-bagf" class="hidden"><label>Bag Number</label><input id="crs-bag" inputmode="numeric" style="width:100%" value="${esc(e && e.bag || '')}"></div>
+      <div id="crs-bagf" class="hidden"><label>Bag Number</label><input id="crs-bag" inputmode="numeric" style="width:100%" value="${esc(e && e.bag || '')}">
+        <label class="crs-nn"><input type="checkbox" id="crs-nonum-b" onchange="crsNoNum(this)"> No number <span class="muted">(shows up on manifests around this date)</span></label></div>
       <div id="crs-glassf" class="hidden">
         <label>IBC #</label><input id="crs-ibc" style="width:100%" value="${esc(e && e.ibc || '')}">
+        <label class="crs-nn"><input type="checkbox" id="crs-nonum-g" onchange="crsNoNum(this)"> No number <span class="muted">(shows up on manifests around this date)</span></label>
         <label>Weight (kg) <span class="muted">— optional, can be added later</span></label><input id="crs-wt" type="number" inputmode="decimal" min="0" step="0.1" style="width:100%" value="${e && e.weight != null ? esc(e.weight) : ''}">
       </div>
       <div id="crs-err" class="neg" style="margin-top:6px"></div>
@@ -576,8 +579,16 @@ function crsEntry(e = null){
      <button onclick="closeDlg()">Cancel</button>
      ${e ? '' : `<button id="crs-another" onclick="crsSubmit(true)" disabled>Add + another</button>`}
      <button class="primary" id="crs-ok" onclick="crsSubmit(false)" ${CRS_MAT ? '' : 'disabled'}>${e ? 'Update' : 'Add'}</button>`);
-  if (CRS_MAT) crsPick(CRS_MAT, !(e && crsGroupOf(e.material) === 'glass' && (e.weight === '' || e.weight == null)));
+  if (e && e.noNum) crsNoNum({ checked: true });
+  if (CRS_MAT) crsPick(CRS_MAT, !(e && e.noNum) && !(e && crsGroupOf(e.material) === 'glass' && (e.weight === '' || e.weight == null)));
   if (e && crsGroupOf(e.material) === 'glass' && (e.weight === '' || e.weight == null)) setTimeout(() => $('#crs-wt').focus(), 30);
+}
+/* "No number": the bag or IBC came in without a tag, so there is nothing to type */
+function crsNoNum(cb){
+  const on = !!cb.checked;
+  ['#crs-nonum-b', '#crs-nonum-g'].forEach(q => { const el = $(q); if (el) el.checked = on; });
+  [$('#crs-bag'), $('#crs-ibc')].forEach(i => { if (!i) return; i.disabled = on; if (on) i.value = ''; });
+  $('#crs-err').textContent = '';
 }
 function crsPick(m, focus = true){
   CRS_MAT = m;
@@ -586,22 +597,24 @@ function crsPick(m, focus = true){
   $('#crs-bagf').classList.toggle('hidden', glass); $('#crs-glassf').classList.toggle('hidden', !glass);
   $('#crs-ok').disabled = false; if ($('#crs-another')) $('#crs-another').disabled = false;
   $('#crs-err').textContent = '';
-  if (focus) setTimeout(() => (glass ? $('#crs-ibc') : $('#crs-bag')).focus(), 30);
+  if (focus && !($('#crs-nonum-b') && $('#crs-nonum-b').checked)) setTimeout(() => (glass ? $('#crs-ibc') : $('#crs-bag')).focus(), 30);
 }
 function crsSubmit(keep){
   const err = $('#crs-err'), m = CRS_MAT;
   if (!m){ err.textContent = 'Choose what it is first.'; return; }
   const glass = crsGroupOf(m) === 'glass', bag = $('#crs-bag').value.trim(), ibc = $('#crs-ibc').value.trim(), w = $('#crs-wt').value.trim();
-  if (glass && !ibc){ err.textContent = 'Enter the IBC number.'; return $('#crs-ibc').focus(); }
-  if (!glass && !bag){ err.textContent = 'Enter the bag number.'; return $('#crs-bag').focus(); }
+  const nn = $('#crs-nonum-b').checked;
+  if (glass && !ibc && !nn){ err.textContent = 'Enter the IBC number, or tick No number.'; return $('#crs-ibc').focus(); }
+  if (!glass && !bag && !nn){ err.textContent = 'Enter the bag number, or tick No number.'; return $('#crs-bag').focus(); }
   if (glass && w !== '' && !(Number(w) >= 0)){ err.textContent = 'Weight must be a number.'; return; }
   let s = crsOpenSheet();
   const no = (glass ? ibc : bag).toLowerCase();
-  if (s && crsEntries(s).some(x => x.id !== CRS_EDIT && x.material === m && String((glass ? x.ibc : x.bag) || '').toLowerCase() === no)
+  if (!nn && s && crsEntries(s).some(x => x.id !== CRS_EDIT && x.material === m && String((glass ? x.ibc : x.bag) || '').toLowerCase() === no)
       && !confirm(`${m} ${glass ? 'IBC' : 'bag'} "${glass ? ibc : bag}" is already on this sheet. Add it anyway?`)) return;
   const now = crsNow(), old = s && CRS_EDIT ? s.e[CRS_EDIT] : null;
   const entry = Object.assign({ id: CRS_EDIT || crsEid(), createdAt: old ? old.createdAt : now }, old && old.done ? { done: true, doneAt: old.doneAt } : {},
-    { material: m, updatedAt: now }, glass ? { ibc, weight: w === '' ? '' : Number(w) } : { bag });
+    old && old.man ? { man: old.man, manNo: old.manNo } : {},          // keep the link to a manifest
+    { material: m, updatedAt: now }, glass ? { ibc: nn ? '' : ibc, weight: w === '' ? '' : Number(w) } : { bag: nn ? '' : bag }, nn ? { noNum: true } : {});
   if (!s){                                     // first entry: the load gets saved now
     const d = CRS_OPEN.draft;
     s = { id: 'crs' + uid(), date: d.date, carrier: d.carrier, rego: d.rego, bin: d.bin || '', location: d.location || '', manifest: d.manifest || '',
@@ -611,13 +624,13 @@ function crsSubmit(keep){
   render();
   if (keep){
     $('#crs-bag').value = ''; $('#crs-ibc').value = ''; $('#crs-wt').value = ''; err.textContent = '';
-    toast(`Added ${m} ${glass ? 'IBC ' + ibc : 'bag ' + bag}`);
-    (glass ? $('#crs-ibc') : $('#crs-bag')).focus();
+    toast(`Added ${m} ${nn ? (glass ? 'IBC' : 'bag') + ' with no number' : glass ? 'IBC ' + ibc : 'bag ' + bag}`);
+    if (!nn) (glass ? $('#crs-ibc') : $('#crs-bag')).focus();
   } else closeDlg();
 }
 function crsDelEntry(){
   const s = crsOpenSheet(), e = s && s.e[CRS_EDIT]; if (!e) return;
-  if (!confirm(`Delete ${e.material} ${e.ibc ? 'IBC ' + e.ibc : 'bag ' + e.bag}?`)) return;
+  if (!confirm(`Delete ${e.material} ${e.noNum ? (crsGroupOf(e.material) === 'glass' ? 'IBC' : 'bag') + ' with no number' : e.ibc ? 'IBC ' + e.ibc : 'bag ' + e.bag}?`)) return;
   crsPatch(s.id, { ['e.' + e.id]: null }); closeDlg(); render();
 }
 function crsDelLoad(){
@@ -639,23 +652,25 @@ function crsDetails(focus){
         <div><label>Location</label><input id="crs-dl" list="crs-locs2" value="${esc(m.location)}" style="width:100%"></div>
       </div>
       <label>Manifest no <span class="muted">— usually added later</span></label><input id="crs-dm" value="${esc(m.manifest)}" style="width:100%">
+      <label>Ticket no <span class="muted">— goes onto the manifest's Weigh-in tickets when it is ticked off against one (separate several with commas)</span></label><input id="crs-dt" value="${esc(m.ticket || '')}" style="width:100%">
       <datalist id="crs-carriers2">${crsCarriers().map(v => `<option value="${esc(v)}">`).join('')}</datalist>
       <datalist id="crs-locs2">${crsLocations().map(v => `<option value="${esc(v)}">`).join('')}</datalist>
       <div id="crs-derr" class="neg" style="margin-top:6px"></div>
       <button type="submit" hidden></button>
     </form>`,
     `<button onclick="closeDlg()">Cancel</button><button class="primary" onclick="crsSaveDetails()">Save</button>`);
-  setTimeout(() => $(focus === 'man' ? '#crs-dm' : '#crs-dc').focus(), 30);
+  setTimeout(() => $(focus === 'tk' ? '#crs-dt' : focus === 'man' ? '#crs-dm' : '#crs-dc').focus(), 30);
 }
 function crsSaveDetails(){
   const m = crsMeta(), s = crsOpenSheet();
   const nm = { date: m.date, carrier: $('#crs-dc').value.trim(), rego: normRego($('#crs-dr').value), bin: $('#crs-db').value.trim(),
-    location: $('#crs-dl').value.trim(), manifest: $('#crs-dm').value.trim() };
+    location: $('#crs-dl').value.trim(), manifest: $('#crs-dm').value.trim(), ticket: $('#crs-dt').value.trim() };
   if (!nm.carrier || !nm.rego){ $('#crs-derr').textContent = 'Carrier and truck rego are required.'; return; }
   const other = crsSheets().find(x => x !== s && crsKey(x) === crsKey(nm));
   if (other){ $('#crs-derr').textContent = `There's already a sheet for ${nm.carrier} ${nm.rego} on ${crsD(nm.date)} with those details. Open that one instead.`; return; }
-  if (s) crsPatch(s.id, { carrier: nm.carrier, rego: nm.rego, bin: nm.bin, location: nm.location, manifest: nm.manifest });
+  if (s) crsPatch(s.id, { carrier: nm.carrier, rego: nm.rego, bin: nm.bin, location: nm.location, manifest: nm.manifest, ticket: nm.ticket });
   else Object.assign(CRS_OPEN.draft, nm);
+  if (s && window.manShareTicket) manShareTicket(s, nm.ticket);      // already ticked against manifests: pass the ticket on
   closeDlg(); render();
 }
 
@@ -691,15 +706,15 @@ function crsExportList(list, fileLabel, title){
       ...rows.map(line), line(total)];
     return { name: 'By ' + label.toLowerCase(), rows: out, widths: [24, 8, ...CRS_MATS.map(() => 12), ...CRS_MATS.map(() => 13), 11, 11, 13], titleRows: [0], boldRows: [2, out.length - 1] };
   };
-  const loads = [['Date', 'Carrier', 'Truck Rego', 'Bin No', 'Location', 'Manifest No', ...head, 'Net kg', ...kgHead, 'Weight split', 'Glass to weigh', 'Total items', 'Ticked off'],
-    ...list.map(s => { const sm = crsSum(s); return [{ date: s.date }, s.carrier, s.rego, s.bin || '', s.location || '', s.manifest || '',
+  const loads = [['Date', 'Carrier', 'Truck Rego', 'Bin No', 'Location', 'Manifest No', 'Ticket No', ...head, 'Net kg', ...kgHead, 'Weight split', 'Glass to weigh', 'Total items', 'Ticked off'],
+    ...list.map(s => { const sm = crsSum(s); return [{ date: s.date }, s.carrier, s.rego, s.bin || '', s.location || '', s.manifest || '', s.ticket || '',
       ...CRS_MATS.map(m => sm.counts[m.id] || 0), sm.net == null ? '' : sm.net, ...CRS_MATS.map(m => sm.kg[m.id] != null ? Math.round(sm.kg[m.id]) : ''),
       sm.split ? 'Yes' : sm.net == null ? 'No net weight' : 'Waiting on glass', sm.toWeigh, sm.total, sm.done]; })];
   const items = [['Date', 'Carrier', 'Truck Rego', 'Bin No', 'Location', 'Manifest No', 'Material', 'Group', 'Bag Number', 'IBC #', 'Weight (kg)', 'Weighed or estimated', 'Ticked off', 'Added'],
     ...list.flatMap(s => { const sp = crsSplit(s), per = {}; if (sp.ok) sp.rows.forEach(x => per[x.id] = Math.round(x.kg / x.n * 10) / 10);
       return crsEntries(s).map(e => { const g = crsGroupOf(e.material), w = g === 'glass' ? (e.weight === '' || e.weight == null ? '' : Number(e.weight)) : (per[e.material] ?? '');
         return [{ date: s.date }, s.carrier, s.rego, s.bin || '', s.location || '', s.manifest || '', e.material,
-        { alu:'Aluminium', other:'Other', glass:'Glass' }[g], e.bag || '', e.ibc || '', w, w === '' ? '' : g === 'glass' ? 'Weighed' : 'Estimated', e.done ? 'Yes' : '', e.createdAt ? fmtDate(e.createdAt) : '']; }); })];
+        { alu:'Aluminium', other:'Other', glass:'Glass' }[g], e.bag || (e.noNum && g !== 'glass' ? 'No number' : ''), e.ibc || (e.noNum && g === 'glass' ? 'No number' : ''), w, w === '' ? '' : g === 'glass' ? 'Weighed' : 'Estimated', e.done ? 'Yes' : '', e.createdAt ? fmtDate(e.createdAt) : '']; }); })];
   window.downloadXlsx(crsSafe(`${fileLabel} - ${ymd()}.xlsx`), [
     tab('location', 'Location'), tab('month', 'Month'), tab('carrier', 'Carrier'),
     { name: 'Loads', rows: loads, widths: [12, 18, 12, 10, 18, 14, ...CRS_MATS.map(() => 12), 10, ...CRS_MATS.map(() => 13), 16, 14, 11, 11], boldRows: [0] },
@@ -714,7 +729,7 @@ function crsExportSheet(){
   const totals = CRS_MATS.map(x => [x.id, es.filter(e => e.material === x.id).length]).filter(r => r[1]);
   const rows = [['Incoming CRS Various Material'], ['Date', { date: s.date }, '', 'Truck Rego', s.rego], ['Carrier', s.carrier, '', 'Bin No', s.bin || ''],
     ['Location', s.location || ''], ['Manifest No', s.manifest || ''], [], ['Material', 'Bag Number', 'IBC #', 'Weight (kg)', 'Added', 'Ticked off'],
-    ...es.map(e => [e.material, e.bag || '', e.ibc || '', e.weight === '' || e.weight == null ? '' : Number(e.weight), t(e.createdAt), e.done ? `Yes ${t(e.doneAt)}`.trim() : '']),
+    ...es.map(e => [e.material, e.bag || (e.noNum && !e.ibc && crsGroupOf(e.material) !== 'glass' ? 'No number' : ''), e.ibc || (e.noNum && crsGroupOf(e.material) === 'glass' ? 'No number' : ''), e.weight === '' || e.weight == null ? '' : Number(e.weight), t(e.createdAt), e.done ? `Yes ${t(e.doneAt)}`.trim() : '']),
     [], ['Totals', 'Count', 'Weight (kg)'], ...totals.map(([m, n]) => { const sp = crsSplit(s), x = sp.rows.find(r => r.id === m);
       return [m, n, m === 'Glass' ? (sp.glassKg || '') : x && x.kg != null ? x.kg : '']; }),
     ['Net weight (kg)', '', s.net == null ? '' : s.net]];
