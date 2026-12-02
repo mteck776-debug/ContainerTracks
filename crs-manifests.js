@@ -47,6 +47,7 @@ const crsManifests = () => S.crsManifests || (S.crsManifests = []);
   .man-tk label{display:block;font-size:12px;color:#64748b;margin-bottom:3px}
   .man-tk-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
   .man-tk-row input{width:120px;font:inherit;padding:5px 8px;border:1px solid var(--line,#cbd5e1);border-radius:6px}
+  .man-miss{display:inline-block;margin-top:3px;background:#fef3c7;color:#92400e;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:700}
   .man-warn{background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;font-size:13px;font-weight:600}`;
   document.head.appendChild(st);
 })();
@@ -416,11 +417,15 @@ function manCardHtml(m, st){
   const isOpen = !!MAN_OPEN[m.id];
   const kg = m.lines.reduce((t, l) => t + (l.w || 0), 0);
   const editing = !!MAN_EDIT[m.id];
+  /* what is still missing, by material: lines not found on any load sheet and not ticked off by hand */
+  const missing = {};
+  m.lines.forEach((l, i) => { if (!st.res[i] && !l.done){ const k = manMat(l.m) || l.m || '?'; missing[k] = (missing[k] || 0) + 1; } });
+  const missText = Object.entries(missing).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} × ${k}`).join(', ');
   const wsp = isOpen && !editing ? manSplit(m) : { ok: false, rows: [] }, seen = {};
   return `<div class="man-card" id="man-${m.id}">
     <div class="man-head" onclick="MAN_OPEN['${m.id}']=!MAN_OPEN['${m.id}'];render()">
       <b>${crsD(m.date) || '—'}</b>
-      <span class="grow">${esc(m.from || m.location || m.file)}${m.provider ? ` <span class="muted">· ${esc(m.provider)}</span>` : ''}<br>${m.no ? `<b>No. ${esc(m.no)}</b> · ` : ''}${(m.weighIn || []).length ? `<span class="muted">Weigh-in ${esc(m.weighIn.join(', '))}</span> · ` : ''}${(m.mandalay || []).length ? `<span class="muted">Mandalay ${esc(m.mandalay.join(', '))}</span> · ` : ''}<span class="man-id">${esc(m.id)}</span></span>
+      <span class="grow">${esc(m.from || m.location || m.file)}${m.provider ? ` <span class="muted">· ${esc(m.provider)}</span>` : ''}<br>${m.no ? `<b>No. ${esc(m.no)}</b> · ` : ''}${(m.weighIn || []).length ? `<span class="muted">Weigh-in ${esc(m.weighIn.join(', '))}</span> · ` : ''}${(m.mandalay || []).length ? `<span class="muted">Mandalay ${esc(m.mandalay.join(', '))}</span> · ` : ''}<span class="man-id">${esc(m.id)}</span>${missText ? `<br><span class="man-miss">Missing ${esc(missText)}</span>` : ''}</span>
       <span class="muted">${m.lines.length} line${m.lines.length === 1 ? '' : 's'}${(h => h.net != null && h.ok ? ' · ' + kgf(h.net) : '')(manSplit(m))}</span>
       <span class="man-bar"><b style="width:${pct}%"></b></span>${pill}
       <span>${isOpen ? '▾' : '▸'}</span>
