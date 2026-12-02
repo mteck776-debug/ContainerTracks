@@ -395,6 +395,7 @@ function crsManHtml(){
   const linesTot = all.reduce((t, m) => t + m.lines.length, 0), linesFound = all.reduce((t, m) => t + stats.get(m.id).found, 0);
   return `
   <div class="panel noprint crs-toolbar"><button onclick="CRS_MAN=false;render()">← CRS Various</button><div class="spacer"></div>
+    <button onclick="manExportMissing()">⬇ Export missing summary</button>
     <label class="btn primary">⬆ Upload manifests<input type="file" accept=".pdf,application/pdf" multiple hidden onchange="manUpload(this.files);this.value=''"></label></div>
   <div class="panel">
     <h2>Manifests</h2>
@@ -485,6 +486,32 @@ function manSplit(m){
   if (sp.rem != null && sp.rem < 0 && !sp.reason) sp.reason = 'The glass and typed weights add up to more than the net weight.';
   return sp;
 }
+/* ---------- export: what is still missing on every manifest that isn't complete ---------- */
+function manExportMissing(){
+  if (!window.downloadXlsx) return toast('Excel export didn’t load, reload the page');
+  const list = crsManifests().map(m => ({ m, st: manStatus(m) })).filter(x => x.st.found < x.st.total)
+    .sort((a, b) => String(a.m.date).localeCompare(String(b.m.date)));
+  if (!list.length) return toast('Every manifest is complete, nothing is missing');
+  const sum = [['Missing from manifests, ' + crsD(ymd())], [], ['Date', 'Location', 'Manifest no', 'Collected from', 'Carrier', 'Lines', 'Done', 'Missing', 'Missing numbers', 'To confirm', 'To confirm numbers']];
+  const det = [['Date', 'Location', 'Manifest no', 'Bag / IBC number', 'Material', 'Status']];
+  let miss = 0, conf = 0;
+  list.forEach(({ m, st }) => {
+    const gone = [], pend = [];
+    m.lines.forEach((l, i) => { if (l.done) return; (st.res[i] ? pend : gone).push(l); });
+    miss += gone.length; conf += pend.length;
+    const nums = a => a.map(l => l.a).join(', ');
+    sum.push([{ date: m.date }, m.location || '', manNo(m), m.from || '', m.provider || '', st.total, st.found, gone.length, nums(gone), pend.length, nums(pend)]);
+    gone.forEach(l => det.push([{ date: m.date }, m.location || '', manNo(m), l.a, manMat(l.m) || l.m || '', 'Missing']));
+    pend.forEach(l => det.push([{ date: m.date }, m.location || '', manNo(m), l.a, manMat(l.m) || l.m || '', 'Matched, to confirm']));
+  });
+  sum.push([], ['Total', '', '', '', '', '', '', miss, '', conf, '']);
+  window.downloadXlsx(crsSafe(`Missing from manifests - ${ymd()}.xlsx`), [
+    { name: 'Missing summary', rows: sum, widths: [12, 16, 16, 30, 22, 7, 7, 9, 60, 11, 40], titleRows: [0], boldRows: [2, sum.length - 1] },
+    { name: 'Every missing number', rows: det, widths: [12, 16, 16, 18, 18, 20], boldRows: [0] },
+  ]);
+  toast(`Exported ${miss} missing and ${conf} to confirm across ${list.length} manifest${list.length === 1 ? '' : 's'}`);
+}
+
 /* ---------- ticket numbers: Materials Various weigh-in tickets and Mandalay updates (several of each) ---------- */
 const MAN_TICKETS = [['weighIn', 'Materials Various Weigh-in Ticket No'], ['mandalay', 'Updated in Mandalay Ticket No']];
 function manTicketSet(id, kind, i, v, was){
