@@ -425,9 +425,9 @@ function manCardHtml(m, st){
       ${editing ? manEditHtml(m.id, MAN_DRAFT[m.id]) : `${manWeightsHtml(m)}${m.units && m.lines.length < m.units ? `<p class="man-warn">Only ${m.lines.length} of the ${m.units} units on this manifest could be read, so ${m.units - m.lines.length} ${m.units - m.lines.length === 1 ? 'is' : 'are'} missing from the list. Check the scan.</p>` : ''}
       <div class="tbl-wrap"><table>
         <tr><th>Asset ID</th><th>Material</th><th class="n">Qty</th><th class="n">Manifest wt</th><th class="n">Weight (kg)</th><th>Done</th><th></th><th>Came in on</th></tr>
-        ${m.lines.map((l, i) => { const r = st.res[i], isGlass = crsGroupOf(manMat(l.m)) === 'glass', bx = !isGlass && wsp.ok ? wsp.rows.find(x => x.id === manMat(l.m)) : null, bk = bx ? (seen[bx.id] = (seen[bx.id] || 0) + 1) - 1 : 0; return `<tr class="${r || l.done ? '' : 'miss'}">
+        ${m.lines.map((l, i) => { const r = st.res[i], isGlass = crsGroupOf(manMat(l.m)) === 'glass', bx = !isGlass && wsp.ok ? wsp.rows.find(x => x.id === manMat(l.m)) : null, bk = bx && !(l.aw != null && l.aw !== '') ? (seen[bx.id] = (seen[bx.id] || 0) + 1) - 1 : 0; return `<tr class="${r || l.done ? '' : 'miss'}">
           <td><b>${esc(l.a)}</b></td><td>${esc(l.m)}</td><td class="n">${l.q ?? ''}</td><td class="n">${l.w != null ? kgf(l.w) : ''}</td>
-          <td class="n">${isGlass ? `<input type="number" min="0" step="1" inputmode="decimal" style="width:90px;text-align:right" placeholder="${l.w ?? ''}" value="${l.aw ?? ''}" title="Actual weight of this IBC" onchange="manLineW('${m.id}',${i},this.value)">` : bx && bx.bags && bx.bags[bk] != null ? `<b title="Worked out from the net weight">${bx.bags[bk]} kg</b>` : ''}</td>
+          <td class="n"><input type="number" min="0" step="1" inputmode="decimal" style="width:90px;text-align:right${!isGlass && l.aw != null && l.aw !== '' ? ';font-weight:700' : ''}" placeholder="${isGlass ? (l.w ?? '') : bx && bx.bags && bx.bags[bk] != null ? bx.bags[bk] : ''}" value="${l.aw ?? ''}" title="${isGlass ? 'Actual weight of this IBC' : 'Type a weight if this bag has one (otherwise it is worked out from the net weight)'}" onchange="manLineW('${m.id}',${i},this.value)"></td>
           <td class="c"><input type="checkbox" ${l.done ? 'checked' : ''} title="Done: ticks the load sheet too. Also for bags done before it was recorded here" onchange="manLineDone('${m.id}',${i},this.checked)"></td>
           ${r ? `<td class="ok">✓</td><td><a href="#" title="Tick off / open the load" onclick="manLinkAsk('${m.id}',${i});return false">${crsD(r.s.date)} · ${esc(r.s.carrier)} · ${esc(r.s.rego)}${r.s.location ? ' · ' + esc(r.s.location) : ''}</a>
               <span class="muted">— recorded as ${esc(r.no)}${r.how === 'number' ? ' (same number)' : ''}${r.matDiff ? ` · <b style="color:#b45309">material differs: recorded as ${esc(r.e.material)}</b>` : ''}${r.e.done ? ' · already ticked on the load sheet' : ''}${r.others ? ` · also on ${r.others} other load${r.others > 1 ? 's' : ''}` : ''}</span></td>`
@@ -453,15 +453,24 @@ function manCardHtml(m, st){
    Net weight - glass is shared between the bag materials by bag count x that material's slider.
    Saved on the manifest as net, w (sliders) and, per line, aw (actual weight). */
 function manSplit(m){
-  const e = {};
+  const e = {}; let fixedKg = 0, fixedN = 0, free = 0;
   m.lines.forEach((l, i) => {
-    const mat = manMat(l.m), id = 'l' + i, createdAt = String(i).padStart(6, '0');
+    const mat = manMat(l.m), id = 'l' + i, createdAt = String(i).padStart(6, '0'), typed = l.aw != null && l.aw !== '';
     if (crsGroupOf(mat) === 'glass'){
-      const w = l.aw != null && l.aw !== '' ? Number(l.aw) : l.w;
+      const w = typed ? Number(l.aw) : l.w;
       e[id] = { id, material: mat, ibc: '', weight: w == null ? '' : w, createdAt };
-    } else e[id] = { id, material: mat, bag: '', createdAt };
+    } else if (typed){ fixedKg += Number(l.aw); fixedN++; }        // a bag with a weight typed in: fixed, not shared out
+    else { e[id] = { id, material: mat, bag: '', createdAt }; free++; }
   });
-  const sp = crsSplit({ e, net: m.net == null || m.net === '' ? null : Number(m.net), w: m.w || {} });
+  const net = m.net == null || m.net === '' ? null : Number(m.net);
+  const glassKg = Object.values(e).reduce((t, x) => t + (crsGroupOf(x.material) === 'glass' ? Number(x.weight) || 0 : 0), 0);
+  /* every bag typed in and no net weight: the total is just what was typed */
+  const allTyped = net == null && !free && fixedN;
+  const total = allTyped ? glassKg + fixedKg : net;
+  const sp = crsSplit({ e, net: total == null ? null : total - fixedKg, w: m.w || {} });
+  if (sp.net != null) sp.net = total;                              // show the whole net, not net minus the typed bags
+  sp.fixedKg = fixedKg; sp.fixedN = fixedN; sp.allTyped = !!allTyped;
+  if (sp.rem != null && sp.rem < 0 && !sp.reason) sp.reason = 'The glass and typed weights add up to more than the net weight.';
   sp.manGlass = m.lines.filter(l => crsGroupOf(manMat(l.m)) === 'glass' && (l.aw == null || l.aw === '')).length;   // still on the manifest's weight
   return sp;
 }
@@ -490,17 +499,20 @@ function manWeightsHtml(m){
   const glass = sp.glassN ? `<tr><td><span class="crs-chip crs-glass">Glass</span></td><td class="n">${sp.glassN} IBC${sp.glassN === 1 ? '' : 's'}</td>
       <td class="crs-slcol muted">${sp.manGlass ? `${sp.manGlass} still on the manifest weight` : 'Weighed'}</td>
       <td class="n">${sp.glassN ? (sp.glassKg / sp.glassN).toFixed(1) + ' kg' : '—'}</td><td class="n"><b>${kgf(sp.glassKg)}</b></td></tr>` : '';
+  const typed = sp.fixedN ? `<tr><td><span class="crs-chip">Typed in</span></td><td class="n">${sp.fixedN} bag${sp.fixedN === 1 ? '' : 's'}</td>
+      <td class="crs-slcol muted">Weights you typed on the lines</td><td class="n"></td><td class="n"><b>${kgf(sp.fixedKg)}</b></td></tr>` : '';
   return `<div class="panel crs-weights noprint" style="margin:0 0 10px">
     <h2>Weights (kg)</h2>
-    <p class="muted" style="margin:0 0 10px">Enter the net weight. Type each glass IBC's real weight in the Weight column below (until then it uses the manifest's). What's left is divided between the bags and rounded to the nearest ${CRS_ROUND} kg. Slide a material towards <b>Heavier</b> if its bags weigh more.</p>
+    <p class="muted" style="margin:0 0 10px">Type a weight on any line in the Weight column below when it's already known (glass IBCs, or older manifests with set weights). Glass without one uses the manifest's weight. Enter the net weight and what's left is divided between the other bags, rounded to the nearest ${CRS_ROUND} kg. Slide a material towards <b>Heavier</b> if its bags weigh more.</p>
     <div class="row" style="align-items:flex-end;margin-bottom:10px">
-      <div><label>Net weight (kg)</label><input class="crs-netin" type="number" inputmode="decimal" min="0" step="1" value="${sp.net ?? ''}" placeholder="kg" onchange="manNet('${m.id}',this.value)"></div>
+      <div><label>Net weight (kg)</label><input class="crs-netin" type="number" inputmode="decimal" min="0" step="1" value="${sp.net ?? ''}" placeholder="${sp.allTyped ? sp.net : 'kg'}" onchange="manNet('${m.id}',this.value)"></div>
       ${sp.glassN ? `<div><label>− Glass</label><b style="font-size:18px">${kgf(sp.glassKg)}</b></div>` : ''}
+      ${sp.fixedN ? `<div><label>− Typed in</label><b style="font-size:18px">${kgf(sp.fixedKg)}</b></div>` : ''}
       <div><label>= To divide between bags</label><b style="font-size:18px">${sp.rem != null ? kgf(sp.rem) : '—'}</b></div>
     </div>
     <div class="tbl-wrap"><table>
       <thead><tr><th>Material</th><th class="n">Count</th><th class="crs-slcol">How heavy per bag</th><th class="n">Each bag</th><th class="n">Weight</th></tr></thead>
-      <tbody>${rows}${glass}</tbody>
+      <tbody>${rows}${glass}${typed}</tbody>
       ${sp.ok && sp.rounding ? `<tr><td colspan="4" class="muted">Rounding (bags are rounded to the nearest ${CRS_ROUND} kg)</td><td class="n muted">${sp.rounding > 0 ? '+' : '−'}${Math.abs(sp.rounding)} kg</td></tr>` : ''}
       <tfoot><tr class="tot"><td>Total</td><td></td><td class="crs-slcol"></td><td></td><td class="n">${sp.ok ? kgf(sp.net) : '—'}</td></tr></tfoot>
     </table></div>
