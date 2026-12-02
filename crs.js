@@ -652,19 +652,25 @@ function crsDetails(focus){
         <div><label>Location</label><input id="crs-dl" list="crs-locs2" value="${esc(m.location)}" style="width:100%"></div>
       </div>
       <label>Manifest no <span class="muted">— usually added later</span></label><input id="crs-dm" value="${esc(m.manifest)}" style="width:100%">
-      <label>Ticket no <span class="muted">— goes onto the manifest's Weigh-in tickets when it is ticked off against one (separate several with commas)</span></label><input id="crs-dt" value="${esc(m.ticket || '')}" style="width:100%">
+      <label>Ticket no <span class="muted">— goes onto the manifest's Weigh-in tickets when it is ticked off against one</span></label>
+      <div id="crs-tks">${(String(m.ticket || '').split(/[,;]\s*/).filter(Boolean).concat('')).map(t => `<input class="crs-dt" value="${esc(t)}" style="width:100%;margin-bottom:4px">`).join('')}</div>
+      <button type="button" class="small" onclick="crsTicketAdd()">+ Add another ticket</button>
       <datalist id="crs-carriers2">${crsCarriers().map(v => `<option value="${esc(v)}">`).join('')}</datalist>
       <datalist id="crs-locs2">${crsLocations().map(v => `<option value="${esc(v)}">`).join('')}</datalist>
       <div id="crs-derr" class="neg" style="margin-top:6px"></div>
       <button type="submit" hidden></button>
     </form>`,
     `<button onclick="closeDlg()">Cancel</button><button class="primary" onclick="crsSaveDetails()">Save</button>`);
-  setTimeout(() => $(focus === 'tk' ? '#crs-dt' : focus === 'man' ? '#crs-dm' : '#crs-dc').focus(), 30);
+  setTimeout(() => $(focus === 'tk' ? '.crs-dt:last-child' : focus === 'man' ? '#crs-dm' : '#crs-dc').focus(), 30);
+}
+function crsTicketAdd(){
+  const i = document.createElement('input'); i.className = 'crs-dt'; i.style.cssText = 'width:100%;margin-bottom:4px';
+  $('#crs-tks').appendChild(i); i.focus();
 }
 function crsSaveDetails(){
   const m = crsMeta(), s = crsOpenSheet();
   const nm = { date: m.date, carrier: $('#crs-dc').value.trim(), rego: normRego($('#crs-dr').value), bin: $('#crs-db').value.trim(),
-    location: $('#crs-dl').value.trim(), manifest: $('#crs-dm').value.trim(), ticket: $('#crs-dt').value.trim() };
+    location: $('#crs-dl').value.trim(), manifest: $('#crs-dm').value.trim(), ticket: [...document.querySelectorAll('.crs-dt')].map(i => i.value.trim()).filter(Boolean).join(', ') };
   if (!nm.carrier || !nm.rego){ $('#crs-derr').textContent = 'Carrier and truck rego are required.'; return; }
   const other = crsSheets().find(x => x !== s && crsKey(x) === crsKey(nm));
   if (other){ $('#crs-derr').textContent = `There's already a sheet for ${nm.carrier} ${nm.rego} on ${crsD(nm.date)} with those details. Open that one instead.`; return; }
