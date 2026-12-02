@@ -48,6 +48,9 @@ const crsManifests = () => S.crsManifests || (S.crsManifests = []);
   .man-tk-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
   .man-tk-row input{width:120px;font:inherit;padding:5px 8px;border:1px solid var(--line,#cbd5e1);border-radius:6px}
   .man-miss{display:inline-block;margin-top:3px;background:#fef3c7;color:#92400e;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:700}
+  .man-conf{background:#dbeafe;color:#1e40af}
+  .man-card tr.pend td{background:#eff6ff}
+  .man-card td.pend{color:#1e40af;font-weight:700}
   .man-warn{background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;font-size:13px;font-weight:600}`;
   document.head.appendChild(st);
 })();
@@ -272,9 +275,10 @@ function manNear(line, man){
 function manStatus(man){
   const res = man.lines.map(l => manFind(l, man));
   const matched = res.filter(Boolean).length;
-  const found = man.lines.filter((l, i) => res[i] || l.done).length;   // recorded here, or ticked off by hand
+  /* a line only counts as done once its Done box is ticked (a match alone is not enough) */
+  const found = man.lines.filter(l => l.done).length;
   const loads = [...new Map(res.filter(Boolean).map(r => [r.s.id, r.s])).values()].sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  return { res, found, matched, total: man.lines.length, loads };
+  return { res, found, matched, pending: man.lines.filter((l, i) => res[i] && !l.done).length, total: man.lines.length, loads };
 }
 
 /* ---------- upload ---------- */
@@ -401,11 +405,11 @@ function crsManHtml(){
     </div>
     <div class="summary" style="margin-top:12px">
       <div class="stat"><b>${all.length}</b><span>Manifests</span></div>
-      <div class="stat"><b>${linesFound} / ${linesTot}</b><span>Lines matched</span></div>
-      <div class="stat ${open ? 'warn' : ''}"><b>${open}</b><span>Still waiting on bags</span></div>
+      <div class="stat"><b>${linesFound} / ${linesTot}</b><span>Lines done</span></div>
+      <div class="stat ${open ? 'warn' : ''}"><b>${open}</b><span>Manifests not complete</span></div>
     </div>
     <div class="row noprint" style="align-items:flex-end;margin-top:6px">
-      <div><label>Show</label><select onchange="MAN_FILTER=this.value;render()"><option value="open" ${MAN_FILTER === 'open' ? 'selected' : ''}>Still waiting on bags</option><option value="all" ${MAN_FILTER === 'all' ? 'selected' : ''}>All manifests</option></select></div>
+      <div><label>Show</label><select onchange="MAN_FILTER=this.value;render()"><option value="open" ${MAN_FILTER === 'open' ? 'selected' : ''}>Not complete</option><option value="all" ${MAN_FILTER === 'all' ? 'selected' : ''}>All manifests</option></select></div>
       <div style="flex:1"><label>Search</label><input type="search" value="${esc(MAN_Q)}" placeholder="Asset ID, location, manifest no…" oninput="MAN_Q=this.value;clearTimeout(window._manT);window._manT=setTimeout(()=>{render();const i=document.querySelector('.man-search');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)" class="man-search" style="width:100%"></div>
     </div>
     ${shown.map(m => manCardHtml(m, stats.get(m.id))).join('') || `<p class="muted">${all.length ? (MAN_FILTER === 'open' ? 'Every manifest is fully matched ✓ — choose “All manifests” to see them.' : 'No manifests match the search.') : 'No manifests yet. Upload some above.'}</p>`}
@@ -413,19 +417,20 @@ function crsManHtml(){
 }
 function manCardHtml(m, st){
   const pct = st.total ? Math.round(st.found / st.total * 100) : 0;
-  const pill = st.found === st.total ? `<span class="man-pill ok">all ${st.total} found</span>` : st.found ? `<span class="man-pill part">${st.found} of ${st.total} found</span>` : `<span class="man-pill none">none found yet</span>`;
+  const pill = st.found === st.total ? `<span class="man-pill ok">all ${st.total} done</span>` : st.found ? `<span class="man-pill part">${st.found} of ${st.total} done</span>` : `<span class="man-pill none">none done yet</span>`;
   const isOpen = !!MAN_OPEN[m.id];
   const kg = m.lines.reduce((t, l) => t + (l.w || 0), 0);
   const editing = !!MAN_EDIT[m.id];
   /* what is still missing, by material: lines not found on any load sheet and not ticked off by hand */
-  const missing = {};
-  m.lines.forEach((l, i) => { if (!st.res[i] && !l.done){ const k = manMat(l.m) || l.m || '?'; missing[k] = (missing[k] || 0) + 1; } });
-  const missText = Object.entries(missing).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} × ${k}`).join(', ');
+  const missing = {}, toConfirm = {};
+  m.lines.forEach((l, i) => { if (l.done) return; const k = manMat(l.m) || l.m || '?', into = st.res[i] ? toConfirm : missing; into[k] = (into[k] || 0) + 1; });
+  const tx = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} × ${k}`).join(', ');
+  const missText = tx(missing), confirmText = tx(toConfirm);
   const wsp = isOpen && !editing ? manSplit(m) : { ok: false, rows: [] }, seen = {};
   return `<div class="man-card" id="man-${m.id}">
     <div class="man-head" onclick="MAN_OPEN['${m.id}']=!MAN_OPEN['${m.id}'];render()">
       <b>${crsD(m.date) || '—'}</b>
-      <span class="grow">${esc(m.from || m.location || m.file)}${m.provider ? ` <span class="muted">· ${esc(m.provider)}</span>` : ''}<br>${m.no ? `<b>No. ${esc(m.no)}</b> · ` : ''}${(m.weighIn || []).length ? `<span class="muted">Weigh-in ${esc(m.weighIn.join(', '))}</span> · ` : ''}${(m.mandalay || []).length ? `<span class="muted">Mandalay ${esc(m.mandalay.join(', '))}</span> · ` : ''}<span class="man-id">${esc(m.id)}</span>${missText ? `<br><span class="man-miss">Missing ${esc(missText)}</span>` : ''}</span>
+      <span class="grow">${esc(m.from || m.location || m.file)}${m.provider ? ` <span class="muted">· ${esc(m.provider)}</span>` : ''}<br>${m.no ? `<b>No. ${esc(m.no)}</b> · ` : ''}${(m.weighIn || []).length ? `<span class="muted">Weigh-in ${esc(m.weighIn.join(', '))}</span> · ` : ''}${(m.mandalay || []).length ? `<span class="muted">Mandalay ${esc(m.mandalay.join(', '))}</span> · ` : ''}<span class="man-id">${esc(m.id)}</span>${missText ? `<br><span class="man-miss">Missing ${esc(missText)}</span>` : ''}${confirmText ? `<br><span class="man-miss man-conf">To confirm ${esc(confirmText)}</span>` : ''}</span>
       <span class="muted">${m.lines.length} line${m.lines.length === 1 ? '' : 's'}${(h => h.net != null && h.ok ? ' · ' + kgf(h.net) : '')(manSplit(m))}</span>
       <span class="man-bar"><b style="width:${pct}%"></b></span>${pill}
       <span>${isOpen ? '▾' : '▸'}</span>
@@ -434,11 +439,11 @@ function manCardHtml(m, st){
       ${editing ? manEditHtml(m.id, MAN_DRAFT[m.id]) : `${manTicketsHtml(m)}${manWeightsHtml(m)}${m.units && m.lines.length < m.units ? `<p class="man-warn">Only ${m.lines.length} of the ${m.units} units on this manifest could be read, so ${m.units - m.lines.length} ${m.units - m.lines.length === 1 ? 'is' : 'are'} missing from the list. Check the scan.</p>` : ''}
       <div class="tbl-wrap"><table>
         <tr><th>Asset ID</th><th>Material</th><th class="n">Qty</th><th class="n">Weight (kg)</th><th>Done</th><th></th><th>Came in on</th></tr>
-        ${m.lines.map((l, i) => { const r = st.res[i], isGlass = crsGroupOf(manMat(l.m)) === 'glass', bx = !isGlass && wsp.ok ? wsp.rows.find(x => x.id === manMat(l.m)) : null, bk = bx && !(l.aw != null && l.aw !== '') ? (seen[bx.id] = (seen[bx.id] || 0) + 1) - 1 : 0; return `<tr class="${r || l.done ? '' : 'miss'}">
+        ${m.lines.map((l, i) => { const r = st.res[i], isGlass = crsGroupOf(manMat(l.m)) === 'glass', bx = !isGlass && wsp.ok ? wsp.rows.find(x => x.id === manMat(l.m)) : null, bk = bx && !(l.aw != null && l.aw !== '') ? (seen[bx.id] = (seen[bx.id] || 0) + 1) - 1 : 0; return `<tr class="${l.done ? '' : r ? 'pend' : 'miss'}">
           <td><b>${esc(l.a)}</b></td><td>${esc(l.m)}</td><td class="n">${l.q ?? ''}</td><td class="n"><input type="number" min="0" step="1" inputmode="decimal" style="width:90px;text-align:right${!isGlass && l.aw != null && l.aw !== '' ? ';font-weight:700' : ''}" placeholder="${isGlass ? 'weigh' : bx && bx.bags && bx.bags[bk] != null ? bx.bags[bk] : ''}" value="${l.aw ?? ''}" title="${isGlass ? 'Actual weight of this IBC' : 'Type a weight if this bag has one (otherwise it is worked out from the net weight)'}" onchange="manLineW('${m.id}',${i},this.value)"></td>
           <td class="c"><input type="checkbox" ${l.done ? 'checked' : ''} title="Done: ticks the load sheet too. Also for bags done before it was recorded here" onchange="manLineDone('${m.id}',${i},this.checked)"></td>
-          ${r ? `<td class="ok">✓</td><td><a href="#" title="Tick off / open the load" onclick="manLinkAsk('${m.id}',${i});return false">${crsD(r.s.date)} · ${esc(r.s.carrier)} · ${esc(r.s.rego)}${r.s.location ? ' · ' + esc(r.s.location) : ''}</a>
-              <span class="muted">— recorded as ${esc(r.no)}${r.how === 'number' ? ' (same number)' : ''}${r.matDiff ? ` · <b style="color:#b45309">material differs: recorded as ${esc(r.e.material)}</b>` : ''}${r.e.done ? ' · already ticked on the load sheet' : ''}${r.others ? ` · also on ${r.others} other load${r.others > 1 ? 's' : ''}` : ''}</span></td>`
+          ${r ? `<td class="${l.done ? 'ok' : 'pend'}">${l.done ? '✓' : '●'}</td><td><a href="#" title="Tick off / open the load" onclick="manLinkAsk('${m.id}',${i});return false">${crsD(r.s.date)} · ${esc(r.s.carrier)} · ${esc(r.s.rego)}${r.s.location ? ' · ' + esc(r.s.location) : ''}</a>
+              <span class="muted">— recorded as ${esc(r.no)}${r.how === 'number' ? ' (same number)' : ''}${r.matDiff ? ` · <b style="color:#b45309">material differs: recorded as ${esc(r.e.material)}</b>` : ''}${r.e.done ? ' · already ticked on the load sheet' : ''}${l.done ? '' : ' · <b style="color:#1e40af">click the blue text or tick Done to confirm</b>'}${r.others ? ` · also on ${r.others} other load${r.others > 1 ? 's' : ''}` : ''}</span></td>`
             : l.done ? `<td class="ok">✓</td><td class="muted">ticked off by hand</td>` : `<td class="miss">✗</td><td class="muted">not recorded yet${(n => n ? ` · <span style="color:#b45309">${esc(n.no)} is on the ${crsD(n.s.date)} ${esc(n.s.carrier)}${n.s.location ? ' · ' + esc(n.s.location) : ''} load as ${esc(n.e.material)}, which doesn't match this line (check the material, location and carrier)</span>` : '')(manNear(l, m))}</td>`}
         </tr>`; }).join('')}
       </table></div>`}
