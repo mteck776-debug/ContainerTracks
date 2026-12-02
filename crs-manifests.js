@@ -284,8 +284,8 @@ function manNoNum(line, man){
 function manNnAsk(id, i){
   const m = crsManifests().find(x => x.id === id), l = m && m.lines[i]; if (!m || !l) return;
   const c = manNoNum(l, m);
-  openDlg('Link a no-number bag', `<p style="margin-top:0"><b>${esc(l.a)}</b> (${esc(l.m)}) isn't recorded. These no-number ${esc(manMat(l.m) || l.m)} entries came in around ${crsD(m.date)}. Which one is it?</p>
-    ${c.map((r, k) => `<div><button style="width:100%;text-align:left;margin:3px 0" onclick="manNnYes('${id}',${i},'${r.s.id}','${r.e.id}')">${crsD(r.s.date)} · ${esc(r.s.carrier)} · ${esc(r.s.rego)}${r.s.location ? ' · ' + esc(r.s.location) : ''} · ${esc(r.e.material)}${r.s.ticket ? ' · ticket ' + esc(r.s.ticket) : ''}</button></div>`).join('') || '<p class="muted">None found.</p>'}`,
+  openDlg('Link a no-number bag', `<p style="margin-top:0"><b>${esc(l.a)}</b> (${esc(l.m)}) isn't recorded. These no-number ${esc(manMat(l.m) || l.m)} entries came in around ${crsD(m.date)}. Click one to open its load sheet and have a look. Press “Link this one” only once you're sure.</p>
+    ${c.map(r => `<div class="row" style="align-items:center;margin:3px 0"><button style="flex:1;text-align:left" title="Open that load sheet to look at it" onclick="manOpenLoad('${r.s.id}','${esc(r.e.material)}','')">${crsD(r.s.date)} · ${esc(r.s.carrier)} · ${esc(r.s.rego)}${r.s.location ? ' · ' + esc(r.s.location) : ''} · ${esc(r.e.material)}${r.s.ticket ? ' · ticket ' + esc(r.s.ticket) : ''} ➜</button><button class="small" onclick="manNnYes('${id}',${i},'${r.s.id}','${r.e.id}')">Link this one</button></div>`).join('') || '<p class="muted">None found.</p>'}`,
     `<button onclick="closeDlg()">Cancel</button>`);
 }
 function manNnYes(id, i, sid, eid){
@@ -436,7 +436,7 @@ function manGo(id){
   CRS_OPEN = null; CRS_MAN = true; MAN_OPEN[id] = true; MAN_FILTER = 'all'; MAN_Q = ''; render();
   setTimeout(() => { const el = document.getElementById('man-' + id); if (el) el.scrollIntoView({ block: 'start' }); else scrollTo(0, 0); }, 30);
 }
-function manOpenLoad(sid, mat, no){ CRS_MAN = false; crsOpen(sid, { material: mat, number: crsNum(no) }); }
+function manOpenLoad(sid, mat, no){ if ($('#dlg') && $('#dlg').open) closeDlg(); CRS_MAN = false; crsOpen(sid, { material: mat, number: crsNum(no) }); }
 
 /* ---------- page ---------- */
 function crsManHtml(){
