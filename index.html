@@ -212,6 +212,9 @@
   .ch-end{font-size:12px;font-weight:600;fill:var(--ink)}
   .chart.wide svg polyline, .chart.wide svg circle{pointer-events:none}
   #ch-tip{position:fixed;z-index:60;background:#1c2530;color:#fff;font-size:13px;line-height:1.4;padding:7px 10px;border-radius:8px;pointer-events:none;display:none;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+  .dn-row{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .dn-text{flex:1;min-width:200px;white-space:normal} .dn-done .dn-text{text-decoration:line-through;color:var(--muted)}
+  .dn-span{font-size:12px} .dn-up{margin-top:8px;padding-top:6px;border-top:2px dashed var(--line)} .dn-up>b{display:block;font-size:13px;color:var(--muted)}
   .setup-nav{position:sticky;top:56px;z-index:4;display:flex;flex-wrap:wrap;gap:6px;background:var(--bg);padding:8px 0 10px;margin-bottom:6px}
   .setup-nav a{background:#fff;border:1px solid var(--line);border-radius:999px;padding:5px 12px;color:var(--ink);text-decoration:none;font-size:14px;box-shadow:var(--shadow)}
   .setup-nav a:hover{border-color:var(--accent);color:var(--accent)}
@@ -423,7 +426,7 @@ function migrate(st){
   });
   st.settings = Object.assign({}, BOOKING_DEFAULTS, st.settings || {});
   st.loads = st.loads || []; st.companies = st.companies || []; st.forms = st.forms || {};
-  st.lots = st.lots || []; st.reports = st.reports || []; st.crsSheets = st.crsSheets || []; st.crsBagWeights = st.crsBagWeights || {}; st.crsManifests = st.crsManifests || []; st.crsManMats = st.crsManMats || [];
+  st.lots = st.lots || []; st.dayNotes = st.dayNotes || []; st.reports = st.reports || []; st.crsSheets = st.crsSheets || []; st.crsBagWeights = st.crsBagWeights || {}; st.crsManifests = st.crsManifests || []; st.crsManMats = st.crsManMats || [];
   if (typeof st.runsheet !== 'string') st.runsheet = '';
   if (!st.priceSheets || !st.priceSheets.length) st.priceSheets = [DEFAULT_PRICES()];
   if (!st.deliveryLocations || !st.deliveryLocations.length){   // first run: take them from the materials
@@ -1460,6 +1463,77 @@ function rememberCompany(name){
   if (!S.companies.some(c => c.toLowerCase() === name.toLowerCase())) S.companies.push(name), S.companies.sort((a,b) => a.localeCompare(b));
 }
 
+/* ---------- Day Sheet notes: things to do, problems, reminders ----------
+   {id, text, type:'todo'|'problem'|'note', from:'YYYY-MM-DD', until:'done'|'range', to, done, doneAt, createdAt}
+   'until done' notes stay on every day sheet from their start date until ticked off;
+   range notes show only from..to; a start date in the future shows under Upcoming. */
+const DN_TYPES = { todo: ['To do', '#2563eb'], problem: ['Problem', '#c0392b'], note: ['Note', '#6b7280'] };
+let DN_SHOW_DONE = false;
+const dnActive = (n, day) => !n.done && n.from <= day && (n.until !== 'range' || !n.to || day <= n.to);
+function dnRow(n, day){
+  const [tn_, col] = DN_TYPES[n.type] || DN_TYPES.note;
+  const span = n.until === 'range' ? `${fmtDay(n.from)}${n.to && n.to !== n.from ? ' – ' + fmtDay(n.to) : ''}` : `${n.from > day ? 'from ' : 'since '}${fmtDay(n.from)} · until done`;
+  return `<div class="dn-row ${n.done ? 'dn-done' : ''}"><input type="checkbox" ${n.done ? 'checked' : ''} class="noprint" title="Tick when it's done" onchange="dnDone('${n.id}',this.checked)">
+    <span class="pill" style="background:${col}1a;color:${col}">${tn_}</span>
+    <span class="dn-text">${esc(n.text)}</span><span class="muted dn-span">${span}</span>
+    <span class="noprint"><button class="small" onclick="dnEdit('${n.id}')">Edit</button> <button class="small danger" onclick="dnDel('${n.id}')">✕</button></span></div>`;
+}
+function dnPanel(){
+  const day = DAY, notes = S.dayNotes || [];
+  const sort = (a, b) => a.from.localeCompare(b.from) || String(a.createdAt).localeCompare(String(b.createdAt));
+  const now = notes.filter(n => dnActive(n, day)).sort(sort), up = notes.filter(n => !n.done && n.from > day).sort(sort), done = notes.filter(n => n.done).sort((a, b) => String(b.doneAt).localeCompare(String(a.doneAt)));
+  return `<div class="panel dn-panel">
+    <h2 style="margin-bottom:6px">Notes &amp; to do <span class="muted" style="font-weight:400;font-size:14px">for ${fmtDay(day)}</span></h2>
+    ${now.length ? now.map(n => dnRow(n, day)).join('') : '<p class="muted noprint" style="margin:4px 0">Nothing on the list for this day.</p>'}
+    ${up.length ? `<div class="dn-up"><b>Upcoming</b>${up.map(n => dnRow(n, day)).join('')}</div>` : ''}
+    <div class="noprint">
+      <div class="addload" style="margin-top:8px">
+        <div style="flex:1;min-width:220px"><label>Note</label><input id="dn-text" style="width:100%" placeholder="e.g. Baler 2 hydraulic leak — call the technician" onkeydown="if(event.key==='Enter')dnAdd()"></div>
+        <div><label>Type</label><select id="dn-type">${Object.entries(DN_TYPES).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></div>
+        <div><label>Starts</label><input id="dn-from" type="date" value="${day}" style="width:150px"></div>
+        <div><label>Shows</label><select id="dn-until" onchange="$('#dn-to-w').classList.toggle('hidden',this.value!=='range')"><option value="done">Until it's done</option><option value="range">Only on certain dates</option></select></div>
+        <div id="dn-to-w" class="hidden"><label>To</label><input id="dn-to" type="date" value="${day}" style="width:150px"></div>
+        <div><label>&nbsp;</label><button class="primary" onclick="dnAdd()">Add note</button></div>
+      </div>
+      ${done.length ? `<p style="margin:8px 0 0"><a href="#" onclick="DN_SHOW_DONE=!DN_SHOW_DONE;render();return false">${DN_SHOW_DONE ? 'Hide' : 'Show'} completed (${done.length})</a></p>
+        ${DN_SHOW_DONE ? done.map(n => dnRow(n, day)).join('') : ''}` : ''}
+    </div></div>`;
+}
+function dnAdd(){
+  const text = $('#dn-text').value.trim(); if (!text) return $('#dn-text').focus();
+  const from = $('#dn-from').value || DAY, until = $('#dn-until').value;
+  let to = until === 'range' ? ($('#dn-to').value || from) : '';
+  if (to && to < from) return toast('The To date is before the start date');
+  (S.dayNotes = S.dayNotes || []).push({ id: uid(), text, type: $('#dn-type').value, from, until, to, done: false, createdAt: new Date().toISOString() });
+  save(); render();
+}
+function dnDone(id, on){
+  const n = (S.dayNotes || []).find(x => x.id === id); if (!n) return;
+  n.done = on; if (on) n.doneAt = new Date().toISOString(); else delete n.doneAt;
+  save(); render();
+}
+function dnDel(id){
+  const n = (S.dayNotes || []).find(x => x.id === id);
+  if (n && confirm(`Delete this note?\n\n${n.text}`)){ S.dayNotes = S.dayNotes.filter(x => x !== n); save(); render(); }
+}
+function dnEdit(id){
+  const n = (S.dayNotes || []).find(x => x.id === id); if (!n) return;
+  openDlg('Edit note', `<label>Note</label><textarea id="dne-text" rows="3" style="width:100%">${esc(n.text)}</textarea>
+    <div class="row" style="margin-top:8px">
+      <div><label>Type</label><select id="dne-type">${Object.entries(DN_TYPES).map(([k, v]) => `<option value="${k}" ${n.type === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></div>
+      <div><label>Starts</label><input id="dne-from" type="date" value="${n.from}"></div>
+      <div><label>Shows</label><select id="dne-until" onchange="$('#dne-to-w').classList.toggle('hidden',this.value!=='range')"><option value="done" ${n.until !== 'range' ? 'selected' : ''}>Until it's done</option><option value="range" ${n.until === 'range' ? 'selected' : ''}>Only on certain dates</option></select></div>
+      <div id="dne-to-w" class="${n.until === 'range' ? '' : 'hidden'}"><label>To</label><input id="dne-to" type="date" value="${n.to || n.from}"></div>
+    </div>`, `<button onclick="closeDlg()">Cancel</button><button class="primary" onclick="dnSaveEdit('${id}')">Save</button>`);
+}
+function dnSaveEdit(id){
+  const n = (S.dayNotes || []).find(x => x.id === id); if (!n) return;
+  const text = $('#dne-text').value.trim(); if (!text) return;
+  const from = $('#dne-from').value || n.from, until = $('#dne-until').value, to = until === 'range' ? ($('#dne-to').value || from) : '';
+  if (to && to < from) return toast('The To date is before the start date');
+  Object.assign(n, { text, type: $('#dne-type').value, from, until, to });
+  closeDlg(); save(); render();
+}
 function renderDaySheet(){
   const day = S.loads.filter(l => l.date === DAY).sort((a,b) => (a.order||0) - (b.order||0));
   const today = ymd();
@@ -1472,6 +1546,7 @@ function renderDaySheet(){
   $('#main').innerHTML = `
     <datalist id="dl-companies">${S.companies.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
     <datalist id="dl-regos">${Object.keys(S.trucks).sort().map(r => `<option value="${esc(r)}">`).join('')}</datalist>
+    ${dnPanel()}
     <div class="panel">
       <div class="row noprint" style="justify-content:space-between;align-items:center;margin-bottom:6px">
         <span class="daynav">
@@ -2684,6 +2759,7 @@ function toDocs(st){
   out.settings.set('crs', { lots: st.lots || [], materials: st.crsMaterials || [], bagWeights: st.crsBagWeights || {}, manMats: st.crsManMats || [] });
   out.settings.set('locations', { list: st.deliveryLocations || [] });
   out.settings.set('reports', { list: st.reports || [] });
+  out.settings.set('daynotes', { list: st.dayNotes || [] });
   out.settings.set('prices', { sheets: st.priceSheets || [] });
   if (st.runsheet) out.settings.set('runsheet', { state: st.runsheet });
   (st.crsManifests || []).forEach(m => out.settings.set('crsman-' + m.id, m));     // one doc per CRS manifest
@@ -2709,6 +2785,7 @@ function fromRemote(){
   s.loads = vals('loads');
   s.crsSheets = vals('crsSheets');
   s.reports = sdoc('reports')?.list || [];
+  s.dayNotes = sdoc('daynotes')?.list || [];
   const ps = sdoc('prices')?.sheets; if (ps && ps.length) s.priceSheets = ps;
   const locs = sdoc('locations')?.list; if (locs && locs.length) s.deliveryLocations = locs;
   s.runsheet = (RS_DIRTY && S && S.runsheet) || sdoc('runsheet')?.state || (S && S.runsheet) || '';   // unsaved typing wins
