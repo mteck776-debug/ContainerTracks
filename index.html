@@ -318,6 +318,7 @@
       <button data-v="lots">CRS Lots</button>
       <button data-v="crs">CRS Various</button>
       <button data-v="history">Reports</button>
+      <button data-v="naus">naus</button>
       <button data-v="setup">Setup</button>
     </nav>
     <div class="spacer"></div>
@@ -355,6 +356,7 @@
 <script src="xlsx.js"></script>
 <script src="crs.js?v=6"></script>
 <script src="crs-manifests.js?v=22"></script>
+<script src="naus.js?v=1"></script>
 
 <script>
 /* =========================================================
@@ -604,7 +606,7 @@ function render(){
   document.body.classList.toggle('rs-on', rs);
   rsPost(true);
   if (rs){ rsShow(); saveUI(); return; }
-  ({ yard:renderYard, daysheet:renderDaySheet, lots:renderLots, crs:renderCrs, history:renderHistory, setup:renderSetup })[view]();
+  ({ yard:renderYard, daysheet:renderDaySheet, lots:renderLots, crs:renderCrs, history:renderHistory, naus:renderNaus, setup:renderSetup })[view]();
   if (YARD) yardLock();
   if (PENDING_SCROLL != null){ const y = PENDING_SCROLL; PENDING_SCROLL = null; requestAnimationFrame(() => scrollTo(0, y)); }
   else saveUI();

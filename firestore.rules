@@ -8,11 +8,11 @@ service cloud.firestore {
   match /databases/{database}/documents {
     match /{collection}/{docId} {
       allow read: if request.auth != null
-        && collection in ['bays', 'containers', 'prefixes', 'materials', 'trucks', 'history', 'settings', 'loads', 'crsSheets'];
+        && collection in ['bays', 'containers', 'prefixes', 'materials', 'trucks', 'history', 'settings', 'loads', 'crsSheets', 'nausButtons', 'nausRequests'];
       allow delete: if request.auth != null
-        && collection in ['containers', 'prefixes', 'materials', 'trucks', 'history', 'settings', 'loads', 'crsSheets'];
+        && collection in ['containers', 'prefixes', 'materials', 'trucks', 'history', 'settings', 'loads', 'crsSheets', 'nausButtons', 'nausRequests'];
       allow create, update: if request.auth != null
-        && collection in ['bays', 'containers', 'prefixes', 'materials', 'trucks', 'history', 'settings', 'loads', 'crsSheets']
+        && collection in ['bays', 'containers', 'prefixes', 'materials', 'trucks', 'history', 'settings', 'loads', 'crsSheets', 'nausButtons', 'nausRequests']
         && request.resource.data.size() < 40;
     }
   }
