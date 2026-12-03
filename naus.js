@@ -107,8 +107,10 @@ function nausPcStatus(){
   const hb = NAUS.heartbeat && Date.parse(NAUS.heartbeat.updatedAt);
   if (!hb) return `<span class="pill warn">Report PC not seen yet</span>`;
   const mins = Math.round((Date.now() - hb) / 60000);
+  const hb_ = NAUS.heartbeat || {};
+  const where = hb_.folder ? ` title="${esc(hb_.pc || '')} · ${esc(hb_.folder)} · pid ${esc(hb_.pid)}"` : ' title="Old listener version - update it"';
   return mins <= 5
-    ? `<span class="pill" style="background:#e5f4ea;color:var(--good)">● Report PC online</span>`
+    ? `<span class="pill" style="background:#e5f4ea;color:var(--good)"${where}>● Report PC online${hb_.folder ? '' : ' (old version)'}</span>`
     : `<span class="pill warn" title="Requests wait until it's back">Report PC offline · last seen ${mins < 120 ? mins + ' min' : Math.round(mins / 60) + ' h'} ago</span>`;
 }
 const nausReportName = v => (NAUS_REPORTS.find(r => r.v === v) || { name: v }).name;
