@@ -127,6 +127,8 @@ function renderNaus(){
     running: `<span class="pill" style="background:#e0ecff;color:#1d4ed8">Running…</span>`,
     done:    `<span class="pill" style="background:#e5f4ea;color:var(--good)">Sent ✓</span>`,
     failed:  `<span class="pill" style="background:#fde8e6;color:var(--bad)">Failed</span>`,
+    cancel:  `<span class="pill warn">Stopping…</span>`,
+    cancelled: `<span class="pill">Stopped</span>`,
   }[r.status] || esc(r.status));
 
   $('#main').innerHTML = `
@@ -168,7 +170,9 @@ function renderNaus(){
           <td>${esc(r.email)}</td>
           <td>${st(r)}${r.message ? `<div class="muted" style="white-space:normal;max-width:340px;font-size:12px">${esc(r.message)}</div>` : ''}</td>
           <td>${r.status === 'pending' ? `<button class="small danger" onclick="nausCancel('${r.id}')">Cancel</button>`
-               : r.status !== 'running' ? `<button class="small" onclick="nausAgain('${r.id}')">Run again</button>` : ''}</td></tr>`).join('')}
+               : r.status === 'running' ? `<button class="small danger" onclick="nausStop('${r.id}')">Stop</button>`
+               : r.status === 'cancel' ? `<button class="small" onclick="nausStop('${r.id}')" title="Clear it if the report PC isn't running">Clear</button>`
+               : `<button class="small" onclick="nausAgain('${r.id}')">Run again</button>`}</td></tr>`).join('')}
       </table></div>` : '<p class="muted">Nothing requested yet.</p>'}
     </div>`;
 }
@@ -216,6 +220,19 @@ function nausQueue(r){
   toast('Requested — it will be emailed when ready');
 }
 function nausCancel(id){ if (confirm('Cancel this request?')) nausDel('nausRequests', id); }
+/* running: ask the report PC to stop it. If the PC isn't running, just clear it. */
+function nausPcOnline(){ const hb = NAUS.heartbeat && Date.parse(NAUS.heartbeat.updatedAt); return hb && Date.now() - hb < 5 * 60000; }
+function nausStop(id){
+  const r = NAUS.requests.get(id); if (!r) return;
+  const now = new Date().toISOString();
+  if (!nausPcOnline() || r.status === 'cancel'){
+    if (!confirm("The report PC isn't responding, so this will just mark the request as stopped. Carry on?")) return;
+    return nausSet('nausRequests', id, Object.assign({}, r, { status: 'cancelled', message: 'Cleared in MRF Life', updatedAt: now }));
+  }
+  if (!confirm('Stop this report?')) return;
+  nausSet('nausRequests', id, Object.assign({}, r, { status: 'cancel', updatedAt: now }));
+  toast('Stopping — the report PC will stop it within a few seconds');
+}
 function nausAgain(id){
   const r = NAUS.requests.get(id); if (!r) return;
   nausQueue({ label: r.label, report: r.report, start: r.start, end: r.end, email: r.email });
