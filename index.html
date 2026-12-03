@@ -356,7 +356,7 @@
 <script src="xlsx.js"></script>
 <script src="crs.js?v=6"></script>
 <script src="crs-manifests.js?v=22"></script>
-<script src="naus.js?v=3"></script>
+<script src="naus.js?v=4"></script>
 
 <script>
 /* =========================================================
@@ -696,7 +696,7 @@ addEventListener('resize', () => { if (view === 'runsheet') rsShow(); });
    Tab, scroll position, Day Sheet date (same day only), History view and price-sheet quarter. */
 /* yard screen: index.html?yard (or yard.html) — Day Sheet + Run Sheet to view, Containers to fill */
 const YARD = new URLSearchParams(location.search).has('yard');
-const UI_KEY = YARD ? 'containertracks:ui-yard' : 'containertracks:ui';
+const UI_KEY = YARD ? 'containertracks:ui-yard' : (typeof NAUS_ONLY !== 'undefined' && NAUS_ONLY) ? 'containertracks:ui-naus' : 'containertracks:ui';
 let PENDING_SCROLL = null;
 function saveUI(){
   try { localStorage.setItem(UI_KEY, JSON.stringify({ view, day: DAY, dayOn: ymd(), ps: PS_ID, rpt: RPT_ACTIVE, colsOpen: RPT_COLS_OPEN, lotsShown: LOTS_SHOWN, scroll: Math.round(scrollY) })); } catch(e) {}
@@ -2528,11 +2528,11 @@ function printPrices(){
    SETUP — all the background data in one place
    ========================================================= */
 const SETUP_SECTIONS = [['s-materials','Materials'],['s-locations','Delivery locations'],['s-linfox','Linfox bookings'],
-  ['s-tares','Container tares'],['s-register','Container register'],['s-vehicles','Vehicles'],['s-setups','Truck setups'],['s-companies','Companies'],['s-prices','Prices'],['s-backup','Backup']];
+  ['s-tares','Container tares'],['s-register','Container register'],['s-vehicles','Vehicles'],['s-setups','Truck setups'],['s-companies','Companies'],['s-prices','Prices'],['s-naus','naus sites'],['s-backup','Backup']];
 function renderSetup(){
   $('#main').innerHTML = `
     <div class="setup-nav">${SETUP_SECTIONS.map(([id, t]) => `<a href="#" onclick="jumpTo('${id}');return false">${t}</a>`).join('')}</div>
-    ${secMaterials()}${secLocations()}${secLinfox()}${secContainers()}${secVehicles()}${secSetups()}${secCompanies()}${secPrices()}${secBackup()}`;
+    ${secMaterials()}${secLocations()}${secLinfox()}${secContainers()}${secVehicles()}${secSetups()}${secCompanies()}${secPrices()}${typeof secNausSites === 'function' ? secNausSites() : ''}${secBackup()}`;
 }
 function jumpTo(id){ const el = document.getElementById(id); if (el) window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - 120, behavior: 'smooth' }); }
 function secVehicles(){
@@ -2901,6 +2901,7 @@ function cloudSignOut(){ if (confirm('Sign out?')) CLOUD.A.signOut(CLOUD.auth); 
 
 /* ---------- start ---------- */
 if (YARD) yardSetup();
+if (typeof NAUS_ONLY !== 'undefined' && NAUS_ONLY) nausOnlySetup();
 restoreUI();
 try { localStorage.setItem(SNAP_KEY, JSON.stringify(getSnaps())); } catch(e) {}   // trim old backups to the newest 5
 if (window.FIREBASE_CONFIG){ S = defaults(); $('#main').innerHTML = '<div class="panel">Connecting…</div>'; }

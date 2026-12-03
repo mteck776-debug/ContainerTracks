@@ -6,8 +6,9 @@
    runs the report and emails it, then marks the request done / failed here.
 
    Firestore (not part of the yard data, not touched by cloudPush):
-     nausButtons/<id>   { id, label, report, dates, email, color, order }
-     nausRequests/<id>  { id, label, report, start, end, email, status, message, createdAt, updatedAt }
+     nausButtons/<id>   { id, label, report, dates, email, color, order, sites:[siteId…] }   (no sites = every site)
+     nausSites/<id>     { id, name, order }                       — set up in Setup → naus sites
+     nausRequests/<id>  { id, label, report, start, end, email, site?, status, message, createdAt, updatedAt }
      nausRequests/_heartbeat  { status:'heartbeat', updatedAt }  — written by the report PC
    ========================================================= */
 
@@ -46,7 +47,10 @@ const NAUS_DEFAULT_BUTTONS = [
   { label: 'Weighbridge data per client – last month', report: 'Weighbridge', dates: 'last_month', color: '#0f766e' },
 ];
 
-const NAUS = { buttons: new Map(), requests: new Map(), heartbeat: null, unsubs: null, edit: false };
+const NAUS = { buttons: new Map(), requests: new Map(), sites: new Map(), heartbeat: null, unsubs: null, edit: false, site: null };
+/* naus.html (index.html?naus): the naus page on its own. It asks which site first, shows only that site's
+   reports and their recent requests, and has no editing. */
+const NAUS_ONLY = new URLSearchParams(location.search).has('naus');
 const NAUS_EMAIL_KEY = 'containertracks:naus-email';
 
 /* ---------- dates ---------- */
@@ -76,9 +80,9 @@ function nausListen(){
   if (NAUS.unsubs || !CLOUD || !CLOUD.loaded) return;
   const { F, db } = CLOUD;
   const sub = (col, map, onDoc) => F.onSnapshot(F.collection(db, col), snap => {
-    map.clear();
+    map.clear(); if (col === 'nausSites') NAUS.sitesLoaded = true;
     snap.forEach(d => onDoc ? onDoc(d) : map.set(d.id, d.data()));
-    if (view === 'naus') nausScheduleRender();
+    if (view === 'naus') nausScheduleRender(); else if (view === 'setup') nausSitesRefresh();
   }, err => {
     console.error(col, err);
     NAUS.error = err.code === 'permission-denied'
@@ -88,6 +92,7 @@ function nausListen(){
   });
   NAUS.unsubs = [
     sub('nausButtons', NAUS.buttons),
+    sub('nausSites', NAUS.sites),
     sub('nausRequests', NAUS.requests, d => {
       if (d.id === '_heartbeat') NAUS.heartbeat = d.data();
       else NAUS.requests.set(d.id, d.data());
@@ -122,8 +127,15 @@ function renderNaus(){
     return;
   }
   nausListen();
-  const btns = [...NAUS.buttons.values()].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || String(a.label).localeCompare(b.label));
-  const reqs = [...NAUS.requests.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 25);
+  if (NAUS_ONLY && !NAUS.site) return nausPickSiteHtml();
+  const site = NAUS_ONLY ? NAUS.sites.get(NAUS.site) : null;
+  if (NAUS_ONLY && !site){ NAUS.site = null; return nausPickSiteHtml(); }
+  let btns = [...NAUS.buttons.values()].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || String(a.label).localeCompare(b.label));
+  if (NAUS_ONLY) btns = btns.filter(b => nausOnSite(b, site.id));
+  let reqs = [...NAUS.requests.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  /* the naus-only view lists just the requests for the reports this site has */
+  if (NAUS_ONLY) reqs = reqs.filter(r => r.site ? r.site === site.id : btns.some(b => b.label === r.label && b.report === r.report));
+  reqs = reqs.slice(0, 25);
   const st = r => ({
     pending: `<span class="pill warn">Waiting</span>`,
     running: `<span class="pill" style="background:#e0ecff;color:#1d4ed8">Running…</span>`,
@@ -136,9 +148,10 @@ function renderNaus(){
   $('#main').innerHTML = `
     <div class="panel">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <h2 style="margin:0">naus reports</h2> ${nausPcStatus()}
+        <h2 style="margin:0">naus reports${site ? ' · ' + esc(site.name) : ''}</h2> ${nausPcStatus()}
         <div class="spacer" style="flex:1"></div>
-        <button class="${NAUS.edit ? 'primary' : ''}" onclick="nausToggleEdit()">${NAUS.edit ? 'Done editing' : '✎ Edit buttons'}</button>
+        ${NAUS_ONLY ? `<button onclick="NAUS.site=null;renderNaus()">Change site</button>`
+          : `<button class="${NAUS.edit ? 'primary' : ''}" onclick="nausToggleEdit()">${NAUS.edit ? 'Done editing' : '✎ Edit buttons'}</button>`}
       </div>
       <p class="muted" style="margin:6px 0 14px">Press a report, check the email and dates, and it's generated from naus and emailed — usually within a few minutes (the PTS Payment Summary can take longer).</p>
       ${NAUS.error ? `<p style="color:var(--bad)"><b>${esc(NAUS.error)}</b></p>` : ''}
@@ -148,6 +161,7 @@ function renderNaus(){
             <b style="font-size:16px">${esc(b.label)}</b>
             <span class="muted" style="font-size:13px">${esc(nausReportName(b.report))} · ${esc(nausDateName(b.dates))}</span>
             ${b.email ? `<span class="muted" style="font-size:12px">→ ${esc(b.email)}</span>` : ''}
+            ${!NAUS_ONLY && (b.sites || []).length ? `<span class="muted" style="font-size:12px">Site: ${esc(b.sites.map(id => (NAUS.sites.get(id) || { name: '?' }).name).join(', '))}</span>` : ''}
             <div style="display:flex;gap:6px;margin-top:auto;padding-top:6px">
               ${NAUS.edit
                 ? `<button class="small" onclick="nausEditBtn('${b.id}')">Edit</button>
@@ -158,7 +172,7 @@ function renderNaus(){
             </div>
           </div>`).join('')}
         ${NAUS.edit ? `<button onclick="nausEditBtn()" style="border-style:dashed;min-height:120px;font-size:16px">＋ Add button</button>` : ''}
-      </div>` : `<p class="muted">No report buttons yet.</p>
+      </div>` : NAUS_ONLY ? `<p class="muted">No reports have been set up for ${esc(site.name)} yet.</p>` : `<p class="muted">No report buttons yet.</p>
         <button class="primary" onclick="nausSeed()">Add the standard buttons</button> <button onclick="nausEditBtn()">＋ Add a button</button>`}
     </div>
     <div class="panel">
@@ -172,6 +186,7 @@ function renderNaus(){
           <td>${esc(r.email)}</td>
           <td>${st(r)}${r.message ? `<div class="muted" style="white-space:normal;max-width:340px;font-size:12px">${esc(r.message)}</div>` : ''}</td>
           <td>${r.status === 'pending' ? `<button class="small danger" onclick="nausCancel('${r.id}')">Cancel</button>`
+               : NAUS_ONLY && (r.status === 'running' || r.status === 'cancel') ? ''
                : r.status === 'running' ? `<button class="small danger" onclick="nausStop('${r.id}')">Stop</button>`
                : r.status === 'cancel' ? `<button class="small" onclick="nausStop('${r.id}')" title="Clear it if the report PC isn't running">Clear</button>`
                : `<button class="small" onclick="nausAgain('${r.id}')">Run again</button>`}</td></tr>`).join('')}
@@ -213,7 +228,7 @@ function nausSubmit(id){
   if (s > e) return $('#nz-err').textContent = 'The From date is after the To date.';
   if (e > isoOf(new Date())) return $('#nz-err').textContent = "The To date can't be in the future.";
   try { localStorage.setItem(NAUS_EMAIL_KEY, em.list.join(', ')); } catch(e) {}
-  nausQueue({ label: b.label, report: b.report, start: nDay(fromIso(s)), end: nDay(fromIso(e)), email: em.list.join(', ') });
+  nausQueue(Object.assign({ label: b.label, report: b.report, start: nDay(fromIso(s)), end: nDay(fromIso(e)), email: em.list.join(', ') }, NAUS_ONLY && NAUS.site ? { site: NAUS.site } : {}));
   closeDlg();
 }
 function nausQueue(r){
@@ -237,7 +252,7 @@ function nausStop(id){
 }
 function nausAgain(id){
   const r = NAUS.requests.get(id); if (!r) return;
-  nausQueue({ label: r.label, report: r.report, start: r.start, end: r.end, email: r.email });
+  nausQueue(Object.assign({ label: r.label, report: r.report, start: r.start, end: r.end, email: r.email }, r.site ? { site: r.site } : {}));
 }
 
 /* ---------- edit buttons ---------- */
@@ -253,6 +268,8 @@ function nausEditBtn(id){
     <label style="margin-top:10px">Default email <span class="muted">(optional — people can change it when they press the button)</span></label>
     <input id="nb-email" value="${esc(b.email || '')}" style="width:100%" placeholder="name@${NAUS_EMAIL_DOMAINS[0]}">
     <label style="margin-top:10px">Colour</label><input id="nb-color" type="color" value="${esc(b.color || '#e2701a')}">
+    <label style="margin-top:10px">Sites <span class="muted">(which sites can see this report in the naus-only view; none ticked = every site)</span></label>
+    ${nausSiteList().length ? nausSiteList().map(s => `<label style="display:flex;gap:6px;align-items:center;font-weight:400;margin:2px 0"><input type="checkbox" class="nb-site" value="${esc(s.id)}" ${(b.sites || []).includes(s.id) ? 'checked' : ''} style="width:auto"> ${esc(s.name)}</label>`).join('') : '<p class="muted" style="margin:2px 0">No sites yet — add them in Setup → naus sites.</p>'}
     <p id="nb-err" style="color:var(--bad);margin:8px 0 0"></p>`,
     `<button onclick="closeDlg()">Cancel</button><button class="primary" onclick="nausSaveBtn('${id || ''}')">Save</button>`);
 }
@@ -265,7 +282,7 @@ function nausSaveBtn(id){
   const old = id ? NAUS.buttons.get(id) : null;
   const order = old ? old.order : Math.max(0, ...[...NAUS.buttons.values()].map(x => x.order || 0)) + 1;
   id = id || uid();
-  nausSet('nausButtons', id, { id, label, report: $('#nb-report').value, dates: $('#nb-dates').value, email, color: $('#nb-color').value, order });
+  nausSet('nausButtons', id, { id, label, report: $('#nb-report').value, dates: $('#nb-dates').value, email, color: $('#nb-color').value, order, sites: [...document.querySelectorAll('.nb-site:checked')].map(i => i.value) });
   closeDlg(); toast('Saved');
 }
 function nausDelBtn(id){
@@ -282,6 +299,63 @@ function nausMove(id, dir){
 function nausSeed(){
   NAUS_DEFAULT_BUTTONS.forEach((b, k) => { const id = uid() + k; nausSet('nausButtons', id, Object.assign({ id, email: '', order: k + 1 }, b)); });
   toast('Standard buttons added');
+}
+
+/* ---------- sites ---------- */
+const nausSiteList = () => [...NAUS.sites.values()].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || String(a.name).localeCompare(b.name));
+const nausOnSite = (b, siteId) => !(b.sites || []).length || b.sites.includes(siteId);
+function nausPickSiteHtml(){
+  const sites = nausSiteList();
+  $('#main').innerHTML = `<div class="panel" style="max-width:560px;margin:30px auto;text-align:center">
+    <h2>Which site?</h2>
+    ${NAUS.error ? `<p style="color:var(--bad)"><b>${esc(NAUS.error)}</b></p>` : ''}
+    ${sites.length ? `<div style="display:grid;gap:10px;margin-top:10px">${sites.map(s => `<button class="primary" style="font-size:18px;padding:14px" onclick="NAUS.site='${s.id}';renderNaus()">${esc(s.name)}</button>`).join('')}</div>`
+      : `<p class="muted">${NAUS.sitesLoaded ? 'No sites have been set up yet. Ask the MRF Life admin to add them in Setup → naus sites.' : 'Loading…'}</p>`}
+  </div>`;
+}
+function secNausSites(){
+  nausListen();
+  return `<div class="panel" id="s-naus">${nausSitesInner()}</div>`;
+}
+function nausSitesInner(){
+  const sites = nausSiteList(), n = id => [...NAUS.buttons.values()].filter(b => (b.sites || []).includes(id)).length;
+  return `<h2>naus sites</h2>
+    <p class="muted">The sites people choose from on the naus-only page (<b>naus.html</b>). Add a report to a site by ticking it under <b>✎ Edit buttons</b> on the naus tab. A report with no site ticked shows for every site.</p>
+    <div class="row" style="margin-bottom:12px"><div><label>Site name</label><input id="ns-name" style="width:220px" placeholder="e.g. Portsmith MRF" onkeydown="if(event.key==='Enter')nausSiteAdd()"></div>
+      <div><label>&nbsp;</label><button class="primary" onclick="nausSiteAdd()">Add site</button></div></div>
+    ${sites.length ? `<div class="tbl-wrap"><table><tr><th>Site</th><th class="n">Reports on it</th><th></th></tr>
+      ${sites.map(s => `<tr><td><input value="${esc(s.name)}" style="width:240px" onchange="nausSiteRename('${s.id}',this.value)"></td><td class="n">${n(s.id)}</td>
+        <td><button class="small danger" onclick="nausSiteDel('${s.id}')">Delete</button></td></tr>`).join('')}</table></div>` : '<p class="muted">No sites yet.</p>'}`;
+}
+function nausSitesRefresh(){
+  const el = $('#s-naus'), a = document.activeElement;
+  if (!el || (a && el.contains(a) && a.tagName === 'INPUT')) return;
+  el.innerHTML = nausSitesInner();
+}
+function nausSiteAdd(){
+  const name = $('#ns-name').value.trim(); if (!name) return;
+  if (nausSiteList().some(s => s.name.toLowerCase() === name.toLowerCase())) return toast('That site already exists');
+  const id = uid(), order = Math.max(0, ...nausSiteList().map(s => s.order || 0)) + 1;
+  nausSet('nausSites', id, { id, name, order }); $('#ns-name').value = ''; toast('Site added');
+}
+function nausSiteRename(id, name){
+  const s = NAUS.sites.get(id); name = name.trim(); if (!s || !name) return;
+  nausSet('nausSites', id, Object.assign({}, s, { name }));
+}
+function nausSiteDel(id){
+  const s = NAUS.sites.get(id);
+  if (s && confirm(`Delete the site "${s.name}"? Reports ticked only for it will then show for every site.`)){
+    [...NAUS.buttons.values()].filter(b => (b.sites || []).includes(id)).forEach(b => nausSet('nausButtons', b.id, Object.assign({}, b, { sites: b.sites.filter(x => x !== id) })));
+    nausDel('nausSites', id);
+  }
+}
+/* the naus-only page: just this tab, no editing */
+function nausOnlySetup(){
+  document.body.classList.add('nausmode');
+  document.title = 'MRF Life · naus reports';
+  $('#yard-tag').textContent = 'naus';
+  $('#nav').remove(); $('#btn-swap').remove();
+  view = 'naus';
 }
 
 /* keep the online indicator fresh while the tab is open */
