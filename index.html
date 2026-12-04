@@ -2169,6 +2169,7 @@ const RPT_COLS = [
   ['company',   'Company',         false, false, true ],
   ['container', 'Container out',   false, false, true ],
   ['bay',       'Bay',             false, false, false],
+  ['location',  'Location',        false, false, false],
   ['order',     'Order no.',       false, false, true ],
   ['rego',      'Rego',            false, false, false],
   ['inId',      'Container in',    false, false, false],
@@ -2182,7 +2183,7 @@ const RPT_COLS = [
   ['diff',      'vs bale est.',    true,  true,  false],
 ];
 const RPT_DEFAULT = () => ({ preset: 'all', from: '', to: '', src: [], materials: [], companies: [], weighed: 'all', search: '',
-  sort: { key: 'date', dir: -1 }, group: '', cols: RPT_COLS.filter(c => c[4]).map(c => c[0]), showCharts: true, chartMeasure: 'net' });
+  sort: { key: 'date', dir: -1 }, group: '', crsView: 'bags', cols: RPT_COLS.filter(c => c[4]).map(c => c[0]), showCharts: true, chartMeasure: 'net' });
 const RPT_KEY = 'containertracks:report';
 let RPT = (() => { try { return Object.assign(RPT_DEFAULT(), JSON.parse(localStorage.getItem(RPT_KEY)) || {}); } catch(e){ return RPT_DEFAULT(); } })();
 /* the old 1st / 2nd weigh columns became Gross / Tare (final numbers) */
@@ -2197,7 +2198,7 @@ let RPT_ACTIVE = null;
 let RPT_COLS_OPEN = false;                   // keep the Columns list open while ticking boxes
 function rptSet(patch){ Object.assign(RPT, patch); try { localStorage.setItem(RPT_KEY, JSON.stringify(RPT)); } catch(e) {} render(); }
 
-function reportRows(){
+function reportRows(view = RPT.crsView){
   const rows = S.history.map(x => { const c = hCalc(x); return { id: x.id, kind: 'container', ts: x.date, day: ymd(x.date),
     src: 'Container', material: x.material, company: x.company || '', container: x.outId, bay: x.bay, order: x.orderNo || '', rego: x.rego || '',
     inId: x.inId || '', bales: x.bales, target: x.target ?? null, est: x.estNet,
@@ -2215,12 +2216,20 @@ function reportRows(){
   if (typeof crsSheets === 'function') crsSheets().forEach(s => {
     const es = crsEntries(s); if (!es.length) return;
     const src = /^mam/i.test(String(s.carrier || '').trim()) ? 'MAMS' : 'CRS Various', sp = crsSplit(s), by = {};
+    if (view === 'trucks'){                       // one row per truck: how often it comes in, what it brings and where from
+      const cnt = {}; es.forEach(e => cnt[e.material] = (cnt[e.material] || 0) + 1);
+      const net = s.net === '' || s.net == null ? null : Number(s.net);
+      rows.push({ id: s.id + '|', kind: 'crs', ts: s.date + 'T12:00:00', day: s.date, src, material: Object.entries(cnt).map(([m, n]) => `${m} ${n}`).join(', '), company: s.carrier || '',
+        container: s.bin ? 'Bin ' + s.bin : '', bay: '', location: s.location || '', order: s.manifest || '', rego: s.rego || '', inId: '', bales: es.length, target: null, est: null,
+        gross: null, tare: null, net, perBale: net != null && es.length ? net / es.length : null, diff: null });
+      return;
+    }
     es.forEach(e => { (by[e.material] ||= { n: 0, glassKg: 0, glassW: 0 }); by[e.material].n++; if (crsGroupOf(e.material) === 'glass' && e.weight !== '' && e.weight != null){ by[e.material].glassKg += Number(e.weight); by[e.material].glassW++; } });
     Object.entries(by).forEach(([m, x]) => {
       const glass = crsGroupOf(m) === 'glass', r = sp.rows.find(q => q.id === m);
       const net = glass ? (x.glassW === x.n ? x.glassKg : null) : (sp.ok && r ? r.kg : null);
       rows.push({ id: s.id + '|' + m, kind: 'crs', ts: s.date + 'T12:00:00', day: s.date, src, material: m, company: s.carrier || '',
-        container: s.bin ? 'Bin ' + s.bin : '', bay: '', order: s.manifest || '', rego: s.rego || '', inId: '', bales: x.n, target: null, est: null,
+        container: s.bin ? 'Bin ' + s.bin : '', bay: '', location: s.location || '', order: s.manifest || '', rego: s.rego || '', inId: '', bales: x.n, target: null, est: null,
         gross: null, tare: null, net, perBale: net != null && x.n ? net / x.n : null, diff: null });
     });
   });
@@ -2240,7 +2249,7 @@ function presetRange(p){
 function filteredRows(cfg = RPT){
   const [pf, pt] = cfg.preset === 'custom' ? [cfg.from || null, cfg.to || null] : presetRange(cfg.preset);
   const q = (cfg.search || '').trim().toUpperCase();
-  let rows = reportRows().filter(r =>
+  let rows = reportRows(cfg.crsView).filter(r =>
     (!pf || r.day >= pf) && (!pt || r.day <= pt) &&
     (!cfg.src.length || cfg.src.map(v => v === 'Truck' ? 'MRF lot' : v).includes(r.src)) &&
     (!cfg.materials.length || cfg.materials.includes(r.material)) &&
@@ -2377,7 +2386,7 @@ document.addEventListener('mousemove', e => {
 });
 
 function renderHistory(){
-  const all = reportRows(), rows = filteredRows(), cols = RPT_COLS.filter(c => RPT.cols.includes(c[0]));
+  const all = reportRows(), rows = filteredRows(), cols = RPT_COLS.filter(c => RPT.cols.includes(c[0]) || (c[0] === 'location' && RPT.crsView === 'trucks'));
   const mats = [...new Set(all.map(r => r.material))].sort(), cos = [...new Set(all.map(r => r.company || '(none)'))].sort();
   const srcs = [...new Set(all.map(r => r.src))];
   const chip = (on, label, click, color) => `<button class="fchip ${on?'on':''}" onclick="${click}" ${color ? `style="--mc:${esc(color)}"` : ''}>${color ? '<i></i>' : ''}${esc(label)}</button>`;
@@ -2428,6 +2437,7 @@ function renderHistory(){
             .map(([v, l]) => `<option value="${v}" ${RPT.preset===v?'selected':''}>${l}</option>`).join('')}</select></div>
         ${RPT.preset === 'custom' ? `<div><label>From</label><input type="date" value="${RPT.from||''}" onchange="rptSet({from:this.value})"></div>
           <div><label>To</label><input type="date" value="${RPT.to||''}" onchange="rptSet({to:this.value})"></div>` : ''}
+        <div><label title="How CRS Various / MAMS loads are listed">CRS Various by</label><select onchange="rptSet({crsView:this.value})">${[['bags','Bags (material various)'],['trucks','Trucks (arrivals)']].map(([v,l]) => `<option value="${v}" ${(RPT.crsView||'bags')===v?'selected':''}>${l}</option>`).join('')}</select></div>
         <div><label>Weighed</label><select onchange="rptSet({weighed:this.value})">${[['all','All'],['yes','Weighed only'],['no','Needs 2nd weigh']].map(([v,l]) => `<option value="${v}" ${RPT.weighed===v?'selected':''}>${l}</option>`).join('')}</select></div>
         <div><label>Group by</label><select onchange="rptSet({group:this.value})">${[['','No grouping'],['material','Material'],['company','Company'],['src','Type'],['month','Month'],['week','Week']].map(([v,l]) => `<option value="${v}" ${RPT.group===v?'selected':''}>${l}</option>`).join('')}</select></div>
         <div><label>Search</label><input value="${esc(RPT.search)}" placeholder="container, order, rego…" onchange="rptSet({search:this.value})" style="width:200px"></div>
@@ -2521,7 +2531,7 @@ function delHistRow(id){
 }
 function delHist(id){ if (!confirm('Delete this load from history?')) return; S.history = S.history.filter(h => h.id!==id); save(); closeDlg(); render(); }
 function exportCSV(){
-  const cols = RPT_COLS.filter(c => RPT.cols.includes(c[0])), rows = filteredRows();
+  const cols = RPT_COLS.filter(c => RPT.cols.includes(c[0]) || (c[0] === 'location' && RPT.crsView === 'trucks')), rows = filteredRows();
   const val = (r, k) => ['est','gross','tare','net','diff','perBale'].includes(k) ? (r[k] == null ? '' : (r[k] / 1000).toFixed(3))
     : k === 'date' ? r.day.split('-').reverse().join('/') : (r[k] ?? '');
   const head = cols.map(([k, l]) => ['est','gross','tare','net','diff'].includes(k) ? l + ' (t)' : l);
