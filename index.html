@@ -2207,9 +2207,22 @@ function reportRows(){
     const net = l.tare != null ? l.weighOut - l.tare : null, kgb = anyMat(l.material).baleKg || null;
     const est = l.bales && kgb ? l.bales * kgb : null;
     const lot = l.lotId ? S.lots.find(x => x.id === l.lotId) : null;
-    rows.push({ id: l.id, kind: 'truck', ts: l.date + 'T12:00:00', day: l.date, src: lot ? 'CRS lot' : 'Truck', material: l.material, company: l.company || '',
+    rows.push({ id: l.id, kind: 'truck', ts: l.date + 'T12:00:00', day: l.date, src: lot ? 'CRS lot' : 'MRF lot', material: l.material, company: l.company || '',
       container: '', bay: '', order: lot ? lot.lotNo : '', rego: l.rego || '', inId: '', bales: l.bales ?? null, target: null, est,
       gross: l.weighOut, tare: l.tare ?? null, net, perBale: net != null && l.bales ? net / l.bales : null, diff: net != null && est != null ? net - est : null });
+  });
+  /* CRS Various loads: MAMS carrier loads are their own type; one row per material on the load sheet */
+  if (typeof crsSheets === 'function') crsSheets().forEach(s => {
+    const es = crsEntries(s); if (!es.length) return;
+    const src = /^mam/i.test(String(s.carrier || '').trim()) ? 'MAMS' : 'CRS Various', sp = crsSplit(s), by = {};
+    es.forEach(e => { (by[e.material] ||= { n: 0, glassKg: 0, glassW: 0 }); by[e.material].n++; if (crsGroupOf(e.material) === 'glass' && e.weight !== '' && e.weight != null){ by[e.material].glassKg += Number(e.weight); by[e.material].glassW++; } });
+    Object.entries(by).forEach(([m, x]) => {
+      const glass = crsGroupOf(m) === 'glass', r = sp.rows.find(q => q.id === m);
+      const net = glass ? (x.glassW === x.n ? x.glassKg : null) : (sp.ok && r ? r.kg : null);
+      rows.push({ id: s.id + '|' + m, kind: 'crs', ts: s.date + 'T12:00:00', day: s.date, src, material: m, company: s.carrier || '',
+        container: s.bin ? 'Bin ' + s.bin : '', bay: '', order: s.manifest || '', rego: s.rego || '', inId: '', bales: x.n, target: null, est: null,
+        gross: null, tare: null, net, perBale: net != null && x.n ? net / x.n : null, diff: null });
+    });
   });
   return rows;
 }
@@ -2229,7 +2242,7 @@ function filteredRows(cfg = RPT){
   const q = (cfg.search || '').trim().toUpperCase();
   let rows = reportRows().filter(r =>
     (!pf || r.day >= pf) && (!pt || r.day <= pt) &&
-    (!cfg.src.length || cfg.src.includes(r.src)) &&
+    (!cfg.src.length || cfg.src.map(v => v === 'Truck' ? 'MRF lot' : v).includes(r.src)) &&
     (!cfg.materials.length || cfg.materials.includes(r.material)) &&
     (!cfg.companies.length || cfg.companies.includes(r.company || '(none)')) &&
     (cfg.weighed === 'all' || (cfg.weighed === 'yes' ? r.net != null : r.net == null)) &&
@@ -2374,11 +2387,12 @@ function renderHistory(){
   const head = `<tr>${cols.map(([k, l, n]) => `<th class="${n?'n':''} sortable" onclick="rptSort('${k}')">${l}${RPT.sort.key === k ? (RPT.sort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}<th class="noprint"></th></tr>`;
   const line = r => `<tr>${cols.map(([k, , n]) => k === 'material' ? `<td><span class="chip" style="--mc:${esc(anyMat(r.material).color)}">${esc(r.material)}</span></td>`
       : k === 'company' ? `<td><b>${esc(r.company || '—')}</b></td>` : k === 'container' ? `<td>${r.container ? `<b>${esc(r.container)}</b>` : '—'}</td>`
-      : k === 'net' ? `<td class="n">${r.net != null ? `<b>${kg(r.net)}</b>` : '<span class="warn">needs 2nd weigh</span>'}</td>`
+      : k === 'net' ? `<td class="n">${r.net != null ? `<b>${kg(r.net)}</b>` : r.kind === 'crs' ? '<span class="muted">no weight yet</span>' : '<span class="warn">needs 2nd weigh</span>'}</td>`
       : k === 'diff' ? `<td class="n ${r.diff==null?'':Math.abs(r.diff)>1000?'neg':'pos'}">${cellText(r, k)}</td>`
       : `<td class="${n?'n':''}">${esc(cellText(r, k))}</td>`).join('')}
       <td class="noprint" style="white-space:nowrap">${r.kind === 'container'
         ? `<button class="small" onclick="editHist('${r.id}')">Edit</button> <button class="small danger" onclick="delHistRow('${r.id}')" title="Delete this load">✕</button>`
+        : r.kind === 'crs' ? `<button class="small" onclick="document.querySelector('#nav [data-v=crs]').click();crsOpen('${r.id.split('|')[0]}')">Open load</button>`
         : `<button class="small" onclick="DAY='${r.day}';document.querySelector('#nav [data-v=daysheet]').click()">Open day</button>`}</td></tr>`;
   const totRow = (t, label, cls = '') => `<tr class="${cls}">${cols.map(([k, , n, tot], i) =>
       i === 0 ? `<td><b>${label}</b> <span class="muted">${t.n} load${t.n === 1 ? '' : 's'}</span></td>`
