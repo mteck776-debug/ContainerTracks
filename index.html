@@ -212,6 +212,8 @@
   .ch-end{font-size:12px;font-weight:600;fill:var(--ink)}
   .chart.wide svg polyline, .chart.wide svg circle{pointer-events:none}
   #ch-tip{position:fixed;z-index:60;background:#1c2530;color:#fff;font-size:13px;line-height:1.4;padding:7px 10px;border-radius:8px;pointer-events:none;display:none;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+  .dn-big{font-size:34px;margin:2px 0 0;line-height:1.1}
+  .dn-sech{margin:14px 0 6px;font-size:18px}
   .dn-row{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
   .dn-text{flex:1;min-width:200px;white-space:normal} .dn-done .dn-text{text-decoration:line-through;color:var(--muted)}
   .dn-span{font-size:12px} .dn-up{margin-top:8px;padding-top:6px;border-top:2px dashed var(--line)} .dn-up>b{display:block;font-size:13px;color:var(--muted)}
@@ -1408,6 +1410,7 @@ function doSwap(){
    ========================================================= */
 const ymd = d => { const x = d ? new Date(d) : new Date(); return x.getFullYear() + '-' + String(x.getMonth()+1).padStart(2,'0') + '-' + String(x.getDate()).padStart(2,'0'); };
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return ymd(d); };
+const fmtDayLong = s => new Date(s + 'T12:00:00').toLocaleDateString('en-AU', { weekday:'long', day:'numeric', month:'long', year:'numeric' });
 const fmtDay = s => new Date(s + 'T12:00:00').toLocaleDateString('en-AU', { weekday:'short', day:'numeric', month:'short', year:'numeric' });
 const cfgOf = id => S.truckConfigs.find(c => c.id === id) || S.truckConfigs[0];
 let DAY = ymd();
@@ -1584,8 +1587,7 @@ function renderDaySheet(){
   $('#main').innerHTML = `
     <datalist id="dl-companies">${S.companies.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
     <datalist id="dl-regos">${Object.keys(S.trucks).sort().map(r => `<option value="${esc(r)}">`).join('')}</datalist>
-    ${dnPanel()}
-    <div class="panel">
+    <div class="panel dn-date">
       <div class="row noprint" style="justify-content:space-between;align-items:center;margin-bottom:6px">
         <span class="daynav">
           <button onclick="DAY=addDays(DAY,-1);render()">‹</button>
@@ -1595,8 +1597,12 @@ function renderDaySheet(){
         </span>
         <button onclick="window.print()">Print day sheet</button>
       </div>
-      <h2>Day sheet — ${fmtDay(DAY)}${DAY===today ? ' <span class="muted">(today)</span>' : DAY > today ? ' <span class="muted">(planned)</span>' : ''}</h2>
-
+      <h1 class="dn-big">${fmtDayLong(DAY)}</h1>
+      <div class="muted">${DAY===today ? 'Today' : DAY > today ? 'Planned' : 'Past day'}</div>
+    </div>
+    ${dnPanel()}
+    <div class="panel">
+      <h2>Loads for ${fmtDay(DAY)}</h2>
       <p class="noprint" style="margin:0 0 8px"><button onclick="MRF_DATE=DAY;view='mrflots';document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on',x.dataset.v==='mrflots'));render()">＋ Add a truck in MRF Lots</button></p>
 
       <div class="tbl-wrap"><table class="day">
@@ -1624,12 +1630,12 @@ function renderDaySheet(){
       <p class="muted noprint">Suggested bales = (max gross − tare − ${kg(S.settings.loadBufferKg ?? 500)} buffer) ÷ bale weight. The bale weight comes from previous weighed pickups of that commodity when there are any, otherwise the Materials average. Max gross comes from the truck setup (edit it in Setup). Weighed loads feed the learned bale weights in Setup → Materials.</p>
     </div>
 
-    ${mamsPanel()}
-    ${lotsAwaitingPanel()}
-    ${toFillPanel()}
 
+    ${mamsPanel()}
+    <div class="dn-sec"><h2 class="dn-sech noprint">Upcoming loads</h2>
+    ${lotsAwaitingPanel()}
     <div class="panel noprint">
-      <h2>Upcoming loads</h2>
+      <h2>MRF loads coming up</h2>
       ${upcoming.length ? `<div class="tbl-wrap"><table>
         <tr><th>Date</th><th>Company</th><th>Commodity</th><th class="n">Bales</th><th>Truck</th><th>Notes</th><th></th></tr>
         ${upcoming.map(l => `<tr>
@@ -1640,6 +1646,8 @@ function renderDaySheet(){
           <td><button class="small danger" onclick="delLoad('${l.id}')">✕</button></td></tr>`).join('')}
       </table></div>` : '<p class="muted">Nothing planned yet. Pick a future date above and add loads to it.</p>'}
     </div>
+    </div>
+    ${toFillPanel()}
 `;
 }
 
