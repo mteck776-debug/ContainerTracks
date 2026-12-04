@@ -1606,28 +1606,17 @@ function renderDaySheet(){
       <p class="noprint" style="margin:0 0 8px"><button onclick="MRF_DATE=DAY;view='mrflots';document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on',x.dataset.v==='mrflots'));render()">＋ Add a truck in MRF Lots</button></p>
 
       <div class="tbl-wrap"><table class="day">
-        <tr><th>#</th><th>Company</th><th>Commodity</th><th>Truck</th><th>Rego</th><th class="n">Tare (t)</th>
-<th class="n">Can carry</th><th class="n">Suggested bales</th><th class="n">Bales loaded</th><th class="n">Est. gross</th>
-            <th class="n">Weigh-out (t)</th><th class="n">Net</th><th>Status</th><th class="noprint"></th></tr>
-        ${day.length ? day.map((l, i) => { const c = loadCalc(l); const over = c.estGross != null && c.cfg && c.estGross > c.cfg.maxGross; const overOut = l.weighOut != null && c.cfg && l.weighOut > c.cfg.maxGross; return `<tr>
-          <td>${i+1}</td>
-          <td><input value="${esc(l.company)}" list="dl-companies" onchange="setLoad('${l.id}','company',this.value)" style="width:140px"></td>
-          <td>${l.lotId ? `<span class="chip" style="--mc:${esc(anyMat(l.material).color)}">${esc(l.material)}</span><div>${(() => { const lot = S.lots.find(x => x.id === l.lotId); return lot ? lotNoHTML(lot) : ''; })()}</div>` : `<select onchange="setLoad('${l.id}','material',this.value)"><option></option>${matOpts(l.material)}</select>`}</td>
-          <td><select onchange="setLoad('${l.id}','config',this.value)" style="max-width:140px">${S.truckConfigs.map(x => `<option value="${esc(x.id)}" ${x.id===c.cfg?.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></td>
-          <td><input value="${esc(l.rego||'')}" list="dl-regos" onchange="setLoad('${l.id}','rego',this.value)" style="width:85px" placeholder="—"></td>
-          <td class="n"><input type="number" step="any" value="${tv(l.tare)}" onchange="setLoad('${l.id}','tare',this.value)" style="width:68px" placeholder="—"></td>
-          <td class="n"><b>${c.aim != null ? kg(c.aim) : '—'}</b><div class="muted">${c.payload != null ? `legal ${kg(c.payload)} − ${kg(c.buffer)}` : `max ${c.cfg ? kg(c.cfg.maxGross) : '—'}`}</div></td>
-          ${l.lotId ? `<td class="n"><b class="big-n">${(S.lots.find(x => x.id === l.lotId) || {}).bales ?? '—'}</b><div class="muted">sold lot</div></td>` : `<td class="n" title="${c.aim != null ? `Aim for ${kg(c.aim)} net (${kg(c.payload)} legal − ${kg(c.buffer)} buffer) at ${bt(c.plan.kg)} per bale, ${c.plan.src}` : ''}"><b class="big-n">${c.maxBales ?? '—'}</b>${c.maxBales != null ? `<div class="muted">@ ${bt(c.plan.kg)} · ${esc(c.plan.src)}</div>` : ''}${c.last ? `<div class="muted">last time ${c.last.bales} ${esc(c.last.material)} = ${kg(c.last.weighOut - c.last.tare)}</div>` : ''}</td>`}
-          <td class="n"><input type="number" min="0" value="${l.bales ?? ''}" onchange="setLoad('${l.id}','bales',this.value)" style="width:60px" placeholder="—"></td>
-          <td class="n ${over?'neg':''}">${c.estGross != null ? kg(c.estGross) + (over ? '<div>over limit</div>' : '') : '—'}</td>
-          <td class="n"><input type="number" step="any" value="${tv(l.weighOut)}" onchange="setLoad('${l.id}','weighOut',this.value)" style="width:72px" placeholder="—" class="${overOut?'neg':''}"></td>
-          <td class="n">${c.net != null ? `<b>${kg(c.net)}</b>${c.perBale ? `<div class="muted">${bt(c.perBale)}/bale</div>` : ''}${overOut ? '<div class="neg">over limit</div>' : ''}` : '—'}</td>
-          <td>${pill(c.status)}${l.notes ? `<div class="muted" style="white-space:normal;max-width:180px">${esc(l.notes)}</div>` : ''}</td>
-          <td class="noprint" style="white-space:nowrap"><button class="small" onclick="editLoad('${l.id}')">More</button> <button class="small danger" onclick="delLoad('${l.id}')" title="Delete">✕</button></td>
-        </tr>`; }).join('') : `<tr><td colspan="14" class="muted">No loads ${DAY < today ? 'were recorded' : 'yet'} for this day.</td></tr>`}
-        ${day.some(l => l.weighOut != null) ? `<tr><td colspan="11" class="n"><b>Total net out</b></td><td class="n"><b>${kg(totNet)}</b></td><td colspan="2"></td></tr>` : ''}
+        <tr><th>Lot</th><th>Company</th><th>Commodity</th><th class="n">Bales</th><th>Notes</th><th class="noprint"></th></tr>
+        ${day.length ? day.map(l => { const c = loadCalc(l), lot = l.lotId && S.lots.find(x => x.id === l.lotId); return `<tr>
+          <td>${lot ? lotNoHTML(lot) : '<span class="muted">—</span>'}</td>
+          <td><input value="${esc(l.company)}" list="dl-companies" onchange="setLoad('${l.id}','company',this.value)" style="width:170px"></td>
+          <td>${l.lotId ? `<span class="chip" style="--mc:${esc(anyMat(l.material).color)}">${esc(l.material)}</span>` : `<select onchange="setLoad('${l.id}','material',this.value)"><option></option>${matOpts(l.material)}</select>`}</td>
+          ${lot ? `<td class="n"><b class="big-n">${lot.bales ?? '—'}</b></td>` : `<td class="n"><input type="number" min="0" value="${l.bales ?? ''}" onchange="setLoad('${l.id}','bales',this.value)" style="width:70px" placeholder="${c.maxBales ?? '—'}" title="${c.maxBales != null ? 'Suggested: ' + c.maxBales + ' bales' : ''}"></td>`}
+          <td><input value="${esc(l.notes || '')}" onchange="setLoad('${l.id}','notes',this.value)" style="width:100%;min-width:160px"></td>
+          <td class="noprint" style="white-space:nowrap"><button class="small" onclick="editLoad('${l.id}')" title="Truck, rego, tare, weigh-out, date">More</button> <button class="small danger" onclick="delLoad('${l.id}')" title="Delete">✕</button></td>
+        </tr>`; }).join('') : `<tr><td colspan="6" class="muted">No loads ${DAY < today ? 'were recorded' : 'yet'} for this day.</td></tr>`}
       </table></div>
-      <p class="muted noprint">Suggested bales = (max gross − tare − ${kg(S.settings.loadBufferKg ?? 500)} buffer) ÷ bale weight. The bale weight comes from previous weighed pickups of that commodity when there are any, otherwise the Materials average. Max gross comes from the truck setup (edit it in Setup). Weighed loads feed the learned bale weights in Setup → Materials.</p>
+      <p class="muted noprint">Truck, rego, tare and weigh-out are under <b>More</b>. Suggested bales (grey in the box) = (max gross − tare − ${kg(S.settings.loadBufferKg ?? 500)} buffer) ÷ bale weight. The bale weight comes from previous weighed pickups of that commodity when there are any, otherwise the Materials average. Max gross comes from the truck setup (edit it in Setup). Weighed loads feed the learned bale weights in Setup → Materials.</p>
     </div>
 
 
@@ -1700,7 +1689,7 @@ function addLoad(){
   setTimeout(() => { if ($('#dl-date')) { $('#dl-date').value = date; dlDateLabel(); } $('#dl-co')?.focus(); }, 0);
 }
 function rememberTruck(l){ if (l.rego && l.tare != null) S.trucks[l.rego] = { tare: l.tare, updated: new Date().toISOString(), config: l.config }; }
-function setLoad(id, f, v){
+function setLoad(id, f, v, quiet){
   const l = S.loads.find(x => x.id === id); if (!l) return;
   if (f === 'tare' || f === 'weighOut') l[f] = String(v).trim() === '' ? null : toKg(v);
   else if (f === 'bales') l[f] = String(v).trim() === '' ? null : Math.max(0, Math.round(num(v) ?? 0));
@@ -1712,21 +1701,31 @@ function setLoad(id, f, v){
     if (lot && f === 'weighOut' && l.weighOut != null && lot.status !== 'collected'){ lot.status = 'collected'; lot.collectedOn = l.date; toast(`${lot.lotNo} marked collected`); }
     if (lot && lot.transport && (f === 'company' || f === 'rego')) lot.transport[f] = l[f];
   }
-  save(); render();
+  if (!quiet){ save(); render(); }
 }
 function editLoad(id){
-  const l = S.loads.find(x => x.id === id);
+  const l = S.loads.find(x => x.id === id), c = loadCalc(l);
   openDlg(`${l.company} — ${fmtDay(l.date)}`, `
     <div class="cols">
       <div><label>Date</label><input id="el-date" type="date" value="${l.date}" style="width:100%"></div>
       <div><label>Notes</label><input id="el-notes" value="${esc(l.notes||'')}" style="width:100%"></div>
+      <div><label>Truck</label><select id="el-cfg" style="width:100%">${S.truckConfigs.map(x => `<option value="${esc(x.id)}" ${x.id===c.cfg?.id?'selected':''}>${esc(x.name)} (${tn(x.maxGross)})</option>`).join('')}</select></div>
+      <div><label>Rego</label><input id="el-rego" list="dl-regos" value="${esc(l.rego||'')}" style="width:100%"></div>
+      <div><label>Tare (t)</label><input id="el-tare" type="number" step="any" value="${tv(l.tare)}" style="width:100%"></div>
+      <div><label>Weigh-out (t)</label><input id="el-out" type="number" step="any" value="${tv(l.weighOut)}" style="width:100%"></div>
     </div>
-    <p class="muted">Change the date to move this load to another day.</p>`,
+    <datalist id="dl-regos">${Object.keys(S.trucks).sort().map(r => `<option value="${esc(r)}">`).join('')}</datalist>
+    <p class="muted">${c.aim != null ? `Can carry ${kg(c.aim)} · ` : ''}${c.estGross != null ? `est. gross ${kg(c.estGross)} · ` : ''}${c.net != null ? `net ${kg(c.net)}` : 'no weigh-out yet'}. Change the date to move this load to another day.</p>`,
     `<button onclick="closeDlg()">Cancel</button><button class="primary" onclick="saveLoadMore('${id}')">Save</button>`);
 }
 function saveLoadMore(id){
   const l = S.loads.find(x => x.id === id);
   l.date = $('#el-date').value || l.date; l.notes = $('#el-notes').value.trim();
+  l.config = $('#el-cfg').value;
+  setLoad(id, 'rego', $('#el-rego').value, true);                  // fills tare / truck from a remembered rego
+  if ($('#el-tare').value.trim() !== '') setLoad(id, 'tare', $('#el-tare').value, true);
+  setLoad(id, 'weighOut', $('#el-out').value, true);
+  setLoad(id, 'config', l.config, true);
   const lot = l.lotId && S.lots.find(x => x.id === l.lotId); if (lot && lot.transport) lot.transport.date = l.date;
   save(); closeDlg(); render(); toast('Load updated');
 }
