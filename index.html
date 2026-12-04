@@ -318,6 +318,7 @@
       <button data-v="daysheet" class="on">Day Sheet</button>
       <button data-v="runsheet">Run Sheet</button>
       <button data-v="yard">Containers</button>
+      <button data-v="mrflots">MRF Lots</button>
       <button data-v="lots">CRS Lots</button>
       <button data-v="crs">CRS Various</button>
       <button data-v="history">Reports</button>
@@ -609,7 +610,7 @@ function render(){
   document.body.classList.toggle('rs-on', rs);
   rsPost(true);
   if (rs){ rsShow(); saveUI(); return; }
-  ({ yard:renderYard, daysheet:renderDaySheet, lots:renderLots, crs:renderCrs, history:renderHistory, naus:renderNaus, setup:renderSetup })[view]();
+  ({ yard:renderYard, daysheet:renderDaySheet, lots:renderLots, mrflots:renderMrfLots, crs:renderCrs, history:renderHistory, naus:renderNaus, setup:renderSetup })[view]();
   if (YARD) yardLock();
   if (PENDING_SCROLL != null){ const y = PENDING_SCROLL; PENDING_SCROLL = null; requestAnimationFrame(() => scrollTo(0, y)); }
   else saveUI();
@@ -1534,6 +1535,43 @@ function dnSaveEdit(id){
   Object.assign(n, { text, type: $('#dne-type').value, from, until, to });
   closeDlg(); save(); render();
 }
+/* ---------- MRF Lots: where trucks are set up (they still show on the Day Sheet) ---------- */
+let MRF_DATE = ymd();
+function renderMrfLots(){
+  const today = ymd(), cfgOpts = sel => S.truckConfigs.map(c => `<option value="${esc(c.id)}" ${c.id===sel?'selected':''}>${esc(c.name)} (${tn(c.maxGross)})</option>`).join('');
+  const matOpts = sel => bothOpts(sel);
+  const list = S.loads.filter(l => l.date >= today).sort((a, b) => a.date.localeCompare(b.date) || (a.order || 0) - (b.order || 0));
+  const days = [...new Set(list.map(l => l.date))];
+  $('#main').innerHTML = `
+    <datalist id="dl-companies">${S.companies.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+    <datalist id="dl-regos">${Object.keys(S.trucks).sort().map(r => `<option value="${esc(r)}">`).join('')}</datalist>
+    <div class="panel">
+      <h2>MRF Lots <span class="muted" style="font-weight:400;font-size:14px">— set up trucks here; they show on the Day Sheet for their date</span></h2>
+      <div class="addload noprint">
+        <div><label>Date</label><input id="dl-date" type="date" value="${MRF_DATE}" oninput="dlDateLabel()" style="width:150px"></div>
+        <div><label>Company</label><input id="dl-co" list="dl-companies" placeholder="e.g. Visy" style="width:180px"></div>
+        <div><label>Commodity</label><select id="dl-mat">${matOpts('OCC')}</select></div>
+        <div><label>Truck</label><select id="dl-cfg">${cfgOpts(S.truckConfigs[0]?.id)}</select></div>
+        <div><label>Rego</label><input id="dl-rego" list="dl-regos" placeholder="if here" style="width:110px" oninput="dlRegoFill()"></div>
+        <div><label>Tare (t)</label><input id="dl-tare" type="number" step="any" placeholder="if here" style="width:90px"></div>
+        <div><label>Notes</label><input id="dl-notes" style="width:160px"></div>
+        <div><label>&nbsp;</label><button class="primary" id="dl-add" onclick="addLoad()">${addLabel(MRF_DATE)}</button></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Trucks set up from today</h2>
+      ${list.length ? `<div class="tbl-wrap"><table>
+        <tr><th>Date</th><th>Company</th><th>Commodity</th><th class="n">Bales</th><th>Truck</th><th>Rego</th><th>Notes</th><th></th></tr>
+        ${list.map(l => `<tr>
+          <td><a href="#" title="Open this day on the Day Sheet" onclick="DAY='${l.date}';view='daysheet';document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on',x.dataset.v==='daysheet'));render();return false"><b>${fmtDay(l.date)}</b></a>${l.date === today ? ' <span class="muted">(today)</span>' : ''}</td>
+          <td>${esc(l.company)}</td><td>${l.material ? `<span class="chip" style="--mc:${esc(anyMat(l.material).color)}">${esc(l.material)}</span>` : '—'}</td>
+          <td class="n">${upcomingBales(l)}</td>
+          <td>${esc(cfgOf(l.config)?.name || '')}</td><td>${esc(l.rego || '')}</td><td class="muted">${esc(l.notes || '')}</td>
+          <td style="white-space:nowrap"><button class="small" onclick="editLoad('${l.id}')">More</button> <button class="small danger" onclick="delLoad('${l.id}')">✕</button></td></tr>`).join('')}
+      </table></div>
+      <p class="muted">${list.length} truck${list.length === 1 ? '' : 's'} over ${days.length} day${days.length === 1 ? '' : 's'}. Click a date to open it on the Day Sheet, where bales and weigh-out are filled in.</p>` : '<p class="muted">No trucks set up yet. Add one above.</p>'}
+    </div>`;
+}
 function renderDaySheet(){
   const day = S.loads.filter(l => l.date === DAY).sort((a,b) => (a.order||0) - (b.order||0));
   const today = ymd();
@@ -1559,16 +1597,7 @@ function renderDaySheet(){
       </div>
       <h2>Day sheet — ${fmtDay(DAY)}${DAY===today ? ' <span class="muted">(today)</span>' : DAY > today ? ' <span class="muted">(planned)</span>' : ''}</h2>
 
-      <div class="addload noprint">
-        <div><label>Date</label><input id="dl-date" type="date" value="${DAY}" oninput="dlDateLabel()" style="width:150px"></div>
-        <div><label>Company</label><input id="dl-co" list="dl-companies" placeholder="e.g. Visy" style="width:180px"></div>
-        <div><label>Commodity</label><select id="dl-mat">${matOpts('OCC')}</select></div>
-        <div><label>Truck</label><select id="dl-cfg">${cfgOpts(S.truckConfigs[0]?.id)}</select></div>
-        <div><label>Rego</label><input id="dl-rego" list="dl-regos" placeholder="if here" style="width:110px" oninput="dlRegoFill()"></div>
-        <div><label>Tare (t)</label><input id="dl-tare" type="number" step="any" placeholder="if here" style="width:90px"></div>
-        <div><label>Notes</label><input id="dl-notes" style="width:160px"></div>
-        <div><label>&nbsp;</label><button class="primary" id="dl-add" onclick="addLoad()">${addLabel(DAY)}</button></div>
-      </div>
+      <p class="noprint" style="margin:0 0 8px"><button onclick="MRF_DATE=DAY;view='mrflots';document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on',x.dataset.v==='mrflots'));render()">＋ Add a truck in MRF Lots</button></p>
 
       <div class="tbl-wrap"><table class="day">
         <tr><th>#</th><th>Company</th><th>Commodity</th><th>Truck</th><th>Rego</th><th class="n">Tare (t)</th>
@@ -1658,8 +1687,8 @@ function addLoad(){
   const date = $('#dl-date').value || DAY;
   const l = { id: uid(), date, company, material: $('#dl-mat').value, config: $('#dl-cfg').value,
               rego, tare, bales: null, weighOut: null, notes: $('#dl-notes').value.trim(), order: Date.now() };
-  S.loads.push(l); rememberCompany(company); rememberTruck(l);
-  save(); render(); toast(`${company} added to ${fmtDay(date)}${date !== DAY ? ' (see Upcoming loads)' : ''}`);
+  S.loads.push(l); rememberCompany(company); rememberTruck(l); MRF_DATE = date;
+  save(); render(); toast(`${company} added to ${fmtDay(date)}${date !== DAY ? ' (see MRF Lots)' : ''}`);
   setTimeout(() => { if ($('#dl-date')) { $('#dl-date').value = date; dlDateLabel(); } $('#dl-co')?.focus(); }, 0);
 }
 function rememberTruck(l){ if (l.rego && l.tare != null) S.trucks[l.rego] = { tare: l.tare, updated: new Date().toISOString(), config: l.config }; }
