@@ -1649,14 +1649,9 @@ function toFillPanel(){
   const rows = list.map(b => {
     const m = mat(b.material), tgt = targetOf(b), left = tgt ? tgt - b.bales : null;
     return `<tr>
-      <td><b>Bay ${b.n}</b></td>
-      <td class="cid" style="font-size:14px">${esc(fmtContNo(b.containerId))}</td>
+      <td class="cid" style="font-size:14px"><b>${esc(fmtContNo(b.containerId))}</b></td>
       <td><span class="chip" style="--mc:${esc(m.color)}">${esc(m.code)}</span></td>
-      <td>${b.bales === 0 ? '<span class="pill">Empty</span>' : `<span class="pill in">Part filled</span>`}</td>
-      <td class="n">${b.bales}${tgt ? ` / ${tgt}` : ''}</td>
-      <td class="n"><b>${left != null ? left : '—'}</b></td>
-      <td class="n">${left != null ? kg(left * m.baleKg) : '—'}</td>
-      <td>${b.booking ? `🚚 ${esc(b.booking.orderNo||'booked')}` : ''}</td>
+      <td class="n"><b>${tgt ? tgt : '—'}</b></td>
     </tr>`;
   }).join('');
   const totLeft = list.reduce((s, b) => s + Math.max(0, (targetOf(b) || 0) - b.bales), 0);
@@ -1666,9 +1661,8 @@ function toFillPanel(){
       <button class="noprint" onclick="document.querySelector('#nav [data-v=yard]').click()">Go to Containers</button>
     </div>
     ${list.length ? `<div class="tbl-wrap"><table>
-      <tr><th>Bay</th><th>Container</th><th>Commodity</th><th>State</th><th class="n">Bales / target</th><th class="n">Bales to go</th><th class="n">≈ Tonnes to go</th><th>Booking</th></tr>
+      <tr><th>Container</th><th>Commodity</th><th class="n">Target bales</th></tr>
       ${rows}
-      <tr><td colspan="5" class="n"><b>Total</b></td><td class="n"><b>${totLeft}</b></td><td colspan="2"></td></tr>
     </table></div>`
     : `<p class="muted">${S.bays.some(b => b.containerId) ? 'Every container in the yard is at its target. ✓' : 'No containers in the yard.'}</p>`}
   </div>`;
