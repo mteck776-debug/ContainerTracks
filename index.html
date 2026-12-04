@@ -628,14 +628,15 @@ function rsFrame(){ return $('#rs-frame'); }
 /* yard screen: everything read-only except bale counts and the Filled button */
 function yardLock(){
   const main = $('#main');
-  main.querySelectorAll('.addload').forEach(el => el.remove());
+  main.querySelectorAll('.addload').forEach(el => { if (!el.closest('.dn-panel')) el.remove(); });     // the yard can add notes
   main.querySelectorAll('input, select, textarea').forEach(el => {
-    if (el.closest('.daynav')) return;
+    if (el.closest('.daynav') || el.closest('.dn-panel')) return;
     if (view === 'yard' && el.closest('.bales')) return;      // bale count can be typed
     el.disabled = true;
   });
   main.querySelectorAll('button, a[onclick]').forEach(el => {
     if (el.closest('.daynav')) return;
+    if (el.closest('.dn-panel') && !el.closest('.dn-row')) return;      // Add note / Show completed (Edit and delete stay in the office)
     if (/window\.print/.test(el.getAttribute('onclick') || '')) return;
     if (/^DAY=/.test(el.getAttribute('onclick') || '')) return;          // links that only open another day
     const nv = /data-v=(\w+)/.exec(el.getAttribute('onclick') || ''); if (nv && document.querySelector(`#nav [data-v="${nv[1]}"]`)) return;   // Go to … tabs the yard has
@@ -1479,7 +1480,7 @@ function dnRow(n, day){
   const span = n.until === 'range' ? `${fmtDay(n.from)}${n.to && n.to !== n.from ? ' – ' + fmtDay(n.to) : ''}` : `${n.from > day ? 'from ' : 'since '}${fmtDay(n.from)} · until done`;
   return `<div class="dn-row ${n.done ? 'dn-done' : ''}"><input type="checkbox" ${n.done ? 'checked' : ''} class="noprint" title="Tick when it's done" onchange="dnDone('${n.id}',this.checked)">
     <span class="pill" style="background:${col}1a;color:${col}">${tn_}</span>
-    <span class="dn-text">${esc(n.text)}</span><span class="muted dn-span">${span}</span>
+    <span class="dn-text">${esc(n.text)}${n.by === 'yard' ? ' <span class="muted" style="font-size:12px">(yard)</span>' : ''}</span><span class="muted dn-span">${span}</span>
     <span class="noprint"><button class="small" onclick="dnEdit('${n.id}')">Edit</button> <button class="small danger" onclick="dnDel('${n.id}')">✕</button></span></div>`;
 }
 function dnPanel(){
@@ -1508,7 +1509,7 @@ function dnAdd(){
   const from = $('#dn-from').value || DAY, until = $('#dn-until').value;
   let to = until === 'range' ? ($('#dn-to').value || from) : '';
   if (to && to < from) return toast('The To date is before the start date');
-  (S.dayNotes = S.dayNotes || []).push({ id: uid(), text, type: $('#dn-type').value, from, until, to, done: false, createdAt: new Date().toISOString() });
+  (S.dayNotes = S.dayNotes || []).push({ id: uid(), text, type: $('#dn-type').value, from, until, to, done: false, by: YARD ? 'yard' : '', createdAt: new Date().toISOString() });
   save(); render();
 }
 function dnDone(id, on){
@@ -2833,8 +2834,8 @@ function cloudPush(){
   COLS.forEach(c => {
     if (CLOUD.blocked && CLOUD.blocked.has(c)) return;
     if (SELF_WRITTEN.has(c)) return;
-    if (YARD && c !== 'bays') return;      // the yard screen only ever saves bale counts
-    L[c].forEach((obj, id) => { const j = stable(clean(obj)); if (R[c].get(id) !== j) ops.push(['set', c, id, j]); });
+    if (YARD && c !== 'bays' && c !== 'settings') return;      // the yard screen only saves bale counts and day sheet notes
+    L[c].forEach((obj, id) => { if (YARD && c === 'settings' && id !== 'daynotes') return; const j = stable(clean(obj)); if (R[c].get(id) !== j) ops.push(['set', c, id, j]); });
     if (!YARD) R[c].forEach((_, id) => { if (!L[c].has(id)) ops.push(['del', c, id]); });
   });
   for (let i = 0; i < ops.length; i += 400){
