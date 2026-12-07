@@ -315,6 +315,14 @@ function computeSite(s){
   items.forEach(function(it){if(it.n==='CAGES')return;for(var i=0;i<it.q;i++)pool.push(LET[it.n]||'?');});
   var res=[],t,n=st.trucks.length;
   for(t=0;t<n;t++){res.push({o:parseCell(st.cells[key(s,t)]),letters:[],guess:false});}
+  // cells typed by hand use up their letters, so the automatic cells share what is left
+  for(t=0;t<n;t++){
+    var ovk=st.over[key(s,t)];
+    if(ovk!==undefined&&ovk!==''){
+      ovk.split('').forEach(function(L){var pi=pool.indexOf(L);if(pi>=0)pool.splice(pi,1);});
+      res[t].o={x:0,f:false,b:false};
+    }
+  }
   // flatbed 0 = cages, B = bulka bags
   for(t=0;t<n;t++){
     if(res[t].o.f)res[t].letters.push('C');
@@ -468,6 +476,9 @@ var sheet=$('sheet');
   if(e.target.id==='notes'&&ev==='click')return;
   e.stopPropagation();if(ev!=='keydown')e.preventDefault();
 },true);});
+/* the click that selects a cell does nothing else; only a click on an already-selected cell adds X */
+var wasSel=false;
+sheet.addEventListener('mousedown',function(e){var c=e.target.closest('.cell');wasSel=!!(c&&(c===document.activeElement||c.contains(document.activeElement)));},true);
 sheet.addEventListener('click',function(e){
   var eb=e.target.closest('button.eb');
   if(eb){editCell(eb.closest('.cell'));return;}
@@ -493,6 +504,7 @@ sheet.addEventListener('click',function(e){
     if(ta==='right'&&t<n-1){var c2=st.trucks[t];st.trucks[t]=st.trucks[t+1];st.trucks[t+1]=c2;remapT(function(i){return i===t?t+1:i===t+1?t:i;});}
     save();render();return;}
   var c=e.target.closest('.cell');if(!c)return;
+  if(!wasSel){c.focus();return;}
   var o=parseCell(st.cells[key(+c.dataset.s,+c.dataset.t)]);
   if(e.shiftKey)o.b=!o.b;else o.x=(o.x+1)%3;
   setCell(c,o);c.focus();
