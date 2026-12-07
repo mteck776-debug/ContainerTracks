@@ -643,7 +643,7 @@ function itemLetters(item,site){
   return out;
 }
 function importAllotrac(text){
-  var lines=text.split(/\r?\n/),cur=null,jobs=[],i,m,seenTrucks=0,notOnSheet={},swaps=[],pageDate='';
+  var lines=text.split(/\r?\n/),cur=null,jobs=[],i,m,seenTrucks=0,notOnSheet={},swaps=[],pageDate='',noDrv=[];
   var jobLines=0,strip=/^[\s*••\-]+/,seen=[];
   for(i=0;i<lines.length;i++){
     var raw=lines[i].replace(strip,'').trim();
@@ -655,9 +655,10 @@ function importAllotrac(text){
       jobLines++;
       var item=m[3].trim(),j=i+1;
       if(!item){while(j<lines.length){var tl=lines[j].replace(strip,'').trim();if(tl){item=tl;break;}j++;}}
-      if(cur!==null)jobs.push({t:cur.t,rego:cur.rego,sub:m[2],item:item});
+      if(cur!==null)jobs.push({t:cur.t,rego:cur.rego,sub:m[2],item:item,un:!!cur.un});
       continue;
     }
+    if(/^UNASSIGNED JOBS$/i.test(raw)){cur={t:-1,rego:'',un:true};continue;}   // the fetch tool marks jobs with no truck/driver
     m=raw.match(/^M\d+\b.*\s[-–—]\s*([A-Za-z0-9]+)\s*$/);
     if(m){
       seenTrucks++;
@@ -684,6 +685,8 @@ function importAllotrac(text){
   if(!seenTrucks||!jobs.length)return{ok:false,msg:'<span class="bad">I couldn’t find any jobs in that text (found '+seenTrucks+' trucks and '+jobLines+' job addresses out of '+lines.length+' lines). Make sure you copied the whole Allotrac page. The text started with: '+seen.map(function(x){return esc(x.slice(0,50));}).join(' / ')+'</span>'};
   var imp={},unmatched={},nJobs=0,q=0,s,k;
   jobs.forEach(function(jb){
+    if(jb.un){var L0=itemLetters(jb.item,''),nm={A:'Alum',G:'Glass',P:'PET',B:'Bags',C:'Cages'};
+      noDrv.push(jb.sub.toLowerCase().replace(/\b[a-z]/g,function(c){return c.toUpperCase();})+' – '+(L0.map(function(l){return nm[l]||jb.item;}).join(', ')||jb.item));return;}
     if(jb.t<0){notOnSheet[jb.rego]=(notOnSheet[jb.rego]||0)+1;return;}
     s=matchSite(jb.sub);
     if(s<0){unmatched[jb.sub]=1;return;}
@@ -705,10 +708,15 @@ function importAllotrac(text){
   });
   var off=[];for(var t=0;t<st.trucks.length;t++){if(!usedT[t])off.push(t);}
   st.off[st.date]=off;
+  /* jobs Allotrac has with no driver yet: not on any truck, listed in the Notes as not confirmed */
+  var NCL='NOT CONFIRMED (no driver assigned in Allotrac): ';
+  st.notes=String(st.notes||'').split(/\r?\n/).filter(function(l){return l.indexOf(NCL)!==0;}).join('\n').replace(/\s+$/,'');
+  if(noDrv.length)st.notes=(st.notes?st.notes+'\n':'')+NCL+noDrv.join('; ');
   save();render();
   var msg='<span class="ok">Filled '+nJobs+' jobs across '+Object.keys(siteSet).length+' sites.</span>';
   if(off.length)msg+='<br>Greyed as off (no jobs): '+off.map(function(t){return esc(st.trucks[t].label);}).join(', ')+'.';
   if(q)msg+='<br><span class="bad">'+q+' job(s) shown as “?”: a DBC job where I don’t know if it’s cages or bags. Select that cell and press ✎ to type C or B, or set it under “Edit sites” so it remembers.</span>';
+  if(noDrv.length)msg+='<br>Not confirmed (no driver yet), added to Notes: '+noDrv.map(esc).join('; ')+'.';
   if(swaps.length)msg+='<br>Trucks matched by driver name: '+swaps.map(esc).join('; ')+'.';
   if(pageDate&&pageDate!==st.date)msg+='<br><span class="bad">Careful: this Allotrac page is for '+pageDate.split('-').reverse().join('/')+' but the sheet is dated '+st.date.split('-').reverse().join('/')+'.</span>';
   var um=Object.keys(unmatched);if(um.length)msg+='<br><span class="bad">Not on your sheet (skipped): '+um.map(esc).join(', ')+'. Add the site under “Edit sites” and fill again.</span>';

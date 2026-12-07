@@ -76,6 +76,11 @@ async function readAllotrac(dateISO) {
       await page.waitForLoadState('networkidle').catch(() => {});
       await page.waitForTimeout(1500);
     }
+    /* jobs nobody is driving yet sit in the middle list; label them so the Run Sheet can note them as not confirmed */
+    await page.evaluate(() => {
+      const u = document.querySelector('#jobs_col_mid');
+      if (u && u.querySelector('.jobitem')) { const d = document.createElement('div'); d.textContent = 'UNASSIGNED JOBS'; u.prepend(d); }
+    });
     const text = await page.evaluate(() => document.body.innerText);
     if (!/Reorganizer/i.test(text)) throw new Error('That did not look like the Allotrac Reorganizer page');
     return text;
