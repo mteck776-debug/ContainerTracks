@@ -677,8 +677,8 @@ function importAllotrac(text){
         }
       }
       var tr=findTruck(m[1]),td=findTruckByDriver(drv),use=td>=0?td:tr;
-      if(td>=0&&tr>=0&&td!==tr)swaps.push(drv.split(/\s+/)[0]+' → '+st.trucks[td].label+' (Allotrac has '+m[1]+')');
-      else if(td>=0&&tr<0)swaps.push(drv.split(/\s+/)[0]+' → '+st.trucks[td].label+' (rego '+m[1]+' is not on your sheet)');
+      if(td>=0&&tr>=0&&td!==tr)swaps.push(drv.split(/\s+/)[0]+' is '+st.trucks[td].label+' '+st.trucks[td].rego+' on your sheet, Allotrac has '+m[1]);
+      else if(td>=0&&tr<0)swaps.push(drv.split(/\s+/)[0]+' is '+st.trucks[td].label+' '+st.trucks[td].rego+' on your sheet, Allotrac has '+m[1]+' (not on your sheet)');
       cur={t:use,rego:m[1]+(drv?' ('+drv+')':'')};
     }
   }
@@ -717,7 +717,7 @@ function importAllotrac(text){
   if(off.length)msg+='<br>Greyed as off (no jobs): '+off.map(function(t){return esc(st.trucks[t].label);}).join(', ')+'.';
   if(q)msg+='<br><span class="bad">'+q+' job(s) shown as “?”: a DBC job where I don’t know if it’s cages or bags. Select that cell and press ✎ to type C or B, or set it under “Edit sites” so it remembers.</span>';
   if(noDrv.length)msg+='<br>Not confirmed (no driver yet), added to Notes: '+noDrv.map(esc).join('; ')+'.';
-  if(swaps.length)msg+='<br>Trucks matched by driver name: '+swaps.map(esc).join('; ')+'.';
+  if(swaps.length)msg+='<br><span class="bad">Rego differs from Allotrac (matched by driver, sheet left as typed): '+swaps.map(esc).join('; ')+'.</span>';
   if(pageDate&&pageDate!==st.date)msg+='<br><span class="bad">Careful: this Allotrac page is for '+pageDate.split('-').reverse().join('/')+' but the sheet is dated '+st.date.split('-').reverse().join('/')+'.</span>';
   var um=Object.keys(unmatched);if(um.length)msg+='<br><span class="bad">Not on your sheet (skipped): '+um.map(esc).join(', ')+'. Add the site under “Edit sites” and fill again.</span>';
   var ns=Object.keys(notOnSheet);if(ns.length)msg+='<br><span class="bad">Jobs on trucks that aren’t on the sheet (skipped): '+ns.map(esc).join(', ')+'.</span>';
