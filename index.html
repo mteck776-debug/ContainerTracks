@@ -687,6 +687,7 @@ addEventListener('message', ev => {
     if (!CLOUD || !CLOUD.loaded) return altPost({ type: 'allotrac-status', msg: '<span class="bad">Not connected to the cloud yet. Try again in a moment.</span>' });
     altListen();
     CLOUD.F.setDoc(CLOUD.F.doc(CLOUD.db, 'allotrac', 'request'), { id: String(m.id), date: String(m.date), at: Date.now() })
+      .then(() => altPoll(String(m.id)))
       .catch(e => altPost({ type: 'allotrac-status', msg: '<span class="bad">Could not send the request: ' + esc(e.message || e) + '. (Has the new firestore.rules been published?)</span>' }));
   }
   if (m.type === 'runsheet-save'){
@@ -711,7 +712,24 @@ function altListen(){
       if (ch.doc.id === 'heartbeat') altPost({ type: 'allotrac-hb', at: d.at });
       if (ch.doc.id === 'result') altPost({ type: 'allotrac-result', ...d });
     });
-  }, e => console.warn('allotrac', e));
+  }, e => { console.warn('allotrac', e); ALT_UNSUB = null;
+    altPost({ type: 'allotrac-status', msg: '<span class="bad">Cannot listen for the server\'s answer: ' + esc(e.message || e) + '. (Publish the latest firestore.rules.)</span>' }); });
+}
+/* backup to the listener: after a request, read the result document directly every 2 s until it answers this request */
+let ALT_POLL = null;
+function altPoll(id){
+  clearInterval(ALT_POLL); let n = 0;
+  ALT_POLL = setInterval(async () => {
+    if (++n > 50 || !CLOUD || !CLOUD.loaded){ clearInterval(ALT_POLL); return; }
+    try {
+      const snap = await CLOUD.F.getDoc(CLOUD.F.doc(CLOUD.db, 'allotrac', 'result'), { source: 'server' });
+      const d = snap.exists() ? snap.data() : null;
+      if (d && d.reqId === id){ clearInterval(ALT_POLL); altPost({ type: 'allotrac-result', ...d }); }
+    } catch(e){
+      clearInterval(ALT_POLL);
+      altPost({ type: 'allotrac-status', msg: '<span class="bad">Cannot read the server\'s answer: ' + esc(e.message || e) + '</span>' });
+    }
+  }, 2000);
 }
 function altListenSoon(n = 0){ altListen(); if (!ALT_UNSUB && n < 30) setTimeout(() => altListenSoon(n + 1), 1000); }
 /* Ctrl+P on the Run Sheet tab prints the sheet, not the app */
