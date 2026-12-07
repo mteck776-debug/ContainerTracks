@@ -169,7 +169,7 @@ body.editing .tctl{display:block}
 <body>
 <div id="toolbar" class="noprint">
   <strong>Run Sheet</strong>
-  <input type="date" id="dateIn" title="Date"><button id="btnTom" title="Move the date forward to the next weekday">+1 work day</button>
+  <input type="date" id="dateIn" title="Date"><label id="yardOkL" class="btn" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer" title="Tick this if you are away: the yard screen can then fetch, edit, save and circle this day's sheet"><input type="checkbox" id="yardOk"> Yard can edit this day</label><button id="btnTom" title="Move the date forward to the next weekday">+1 work day</button>
   <button id="btnLast" title="Fill empty commodity boxes with what was used last time for that site">Fill commodities from last time</button>
   <button id="btnEdit">Edit sites &amp; trucks</button>
   <label class="btn">MAMS logo<input type="file" id="logo1In" accept="image/*" hidden></label>
@@ -217,9 +217,14 @@ function load(){var d=defaults();try{var s=JSON.parse(localStorage.getItem(LS)||
 var st=load();
 var EMBED=window.parent!==window,APPLYING=false,SYNCED=!EMBED,VIEWONLY=/[?&]view=1/.test(location.search);
 /* the yard screen is view-only Monday to Friday; on Saturdays (no office) it can fetch, save and circle done letters */
-var YSAT=VIEWONLY&&new Date().getDay()===6,RO=VIEWONLY&&!YSAT;
+function yardEdit(){return VIEWONLY&&(new Date().getDay()===6||!!(st.yardOk&&st.yardOk[todayISO()]));}   // Saturdays, or any day the office ticks "Yard can edit"
+function RO(){return VIEWONLY&&!yardEdit();}
+var YE_LAST=null;
+function yardEditSync(){
+  var on=yardEdit();document.body.classList.toggle('ysat',on);
+  if(YE_LAST!==on){YE_LAST=on;if(EMBED&&VIEWONLY){try{parent.postMessage({type:'yard-edit',on:on},location.origin);}catch(e){}}}
+}
 if(VIEWONLY)document.body.classList.add('viewonly');
-if(YSAT)document.body.classList.add('ysat');
 /* ----- past run sheets: one saved copy per date, the 7 most recent dates ----- */
 var PAST_MAX=7,VIEWING=null;
 var DAYF=['date','sites','trucks','cells','comm','over','off','notes','bins','extra'];
@@ -245,7 +250,7 @@ function recordPast(){
   p.sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:0;});
   st.past=p.slice(0,PAST_MAX);
 }
-function save(){if(VIEWING||RO)return;if(!APPLYING){recordPast();pruneConfirm();try{st.summary=summary();}catch(e){}}try{localStorage.setItem(LS,JSON.stringify(st));}catch(e){}
+function save(){if(VIEWING||RO())return;if(!APPLYING){recordPast();pruneConfirm();try{st.summary=summary();}catch(e){}}try{localStorage.setItem(LS,JSON.stringify(st));}catch(e){}
   /* inside MRF Life: hand every change to the app so it syncs through Firebase */
   if(EMBED&&!APPLYING&&SYNCED){PEND=null;try{parent.postMessage({type:'runsheet-save',state:JSON.stringify(st)},location.origin);}catch(e){}}}
 function $(id){return document.getElementById(id);}
@@ -379,13 +384,13 @@ var YARD_NONE=false;
 function yardToday(){
   if(!VIEWONLY)return;var t=todayISO();
   if(st.date===t){YARD_NONE=!hasContent();return;}
-  if(YSAT&&!VIEWING)recordPast();                 // the office's sheet for another day stays safe in Past run sheets
+  if(yardEdit()&&!VIEWING)recordPast();                 // the office's sheet for another day stays safe in Past run sheets
   var e=(st.past||[]).filter(function(x){return x.date===t;})[0];
   if(e){setDay(e.data);st.date=t;YARD_NONE=false;return;}
   st.date=t;st.cells={};st.over={};st.comm={};st.notes='';st.extra={a:'',b:'',c:''};YARD_NONE=true;
 }
 function render(){
-  yardToday();
+  yardToday();yardEditSync();
   var h='',nT=st.trucks.length;
   var colgroup='<colgroup><col style="width:16%">'+st.trucks.map(function(){return'<col style="width:'+(68/nT)+'%">';}).join('')+'<col style="width:16%"></colgroup>';
   h+='<div class="hd"><img class="lg1" src="'+(st.logo1||LOGO1)+'" alt="MAMS Group"><img class="lg2" src="'+(st.logo2||LOGO2)+'" alt="Containers for Change"></div>';
@@ -408,7 +413,7 @@ function render(){
   h+='</tbody></table><div class="addrow noprint"><button id="btnAddSite">+ Add site</button> <button id="btnAddTruck">+ Add truck / driver</button></div>';
   h+='<div class="notes"><b>Notes:</b><textarea id="notes">'+esc(st.notes)+'</textarea></div>';
   $('sheet').innerHTML=h;
-  $('dateIn').value=st.date;
+  $('dateIn').value=st.date;$('yardOk').checked=!!(st.yardOk&&st.yardOk[st.date]);
   update();updateHint();renderPast();applyLock();applyClean();fit();
   if(VIEWONLY&&YARD_NONE&&!ALT.req&&!$('yardMsg').dataset.keep)$('yardMsg').innerHTML='No run sheet for today ('+fmtD(st.date)+') yet. Press Fetch from Allotrac.';
 }
@@ -444,8 +449,8 @@ function applyLock(){
   var by=$('btnConfirmY');if(by){by.textContent=L?'Edit run sheet':'Confirm run sheet';by.style.background=L?'#b45309':'#16a34a';}
   b.title=L?'Unlock to make changes. Circled items are kept.':'Lock the sheet, then tap letters and commodities as they are done';
   ['dateIn','btnTom','btnLast','btnEdit','btnNew','btnImp','btnClip','btnFetch','impText'].forEach(function(id){if($(id))$(id).disabled=L;});
-  document.querySelectorAll('#sheet input,#sheet select').forEach(function(el){el.disabled=L||RO;});
-  if(RO&&$('notes'))$('notes').readOnly=true;
+  document.querySelectorAll('#sheet input,#sheet select').forEach(function(el){el.disabled=L||RO();});
+  if(RO()&&$('notes'))$('notes').readOnly=true;
   if(L){var n=Object.keys(conf().m||{}).length;
     $('hint').className='noprint locked';
     $('hint').innerHTML='<b>Run sheet confirmed.</b> Tap a letter when it is done to circle it with the time (tap again to undo). The commodity circles itself: for “2 x …” the 2 is circled after the first, the name once both are done. Tapping a commodity circles all its letters. '+n+' done so far. Need to change something? Click <b>Edit run sheet</b>: the circles are kept.';
@@ -485,7 +490,7 @@ function setCell(c,o){
 function move(c,ds,dt){var n=document.querySelector('.cell[data-s="'+(+c.dataset.s+ds)+'"][data-t="'+(+c.dataset.t+dt)+'"]');if(n)n.focus();}
 var sheet=$('sheet');
 ['click','dblclick','contextmenu','keydown','input','change'].forEach(function(ev){sheet.addEventListener(ev,function(e){
-  if(RO){e.stopPropagation();if(ev!=='input'&&ev!=='change')e.preventDefault();return;}
+  if(RO()){e.stopPropagation();if(ev!=='input'&&ev!=='change')e.preventDefault();return;}
   if(ev==='input'||ev==='change')return;
   if(!locked())return;
   if(ev==='click'){var m=e.target.closest('[data-mk]');
@@ -603,6 +608,10 @@ sheet.addEventListener('change',function(e){
 });
 
 /* ----- toolbar ----- */
+$('yardOk').addEventListener('change',function(){
+  st.yardOk=st.yardOk||{};if(this.checked)st.yardOk[st.date]=1;else delete st.yardOk[st.date];
+  var cut=new Date(Date.now()-30*864e5).toISOString().slice(0,10);Object.keys(st.yardOk).forEach(function(d){if(d<cut)delete st.yardOk[d];});
+  save();});
 $('dateIn').addEventListener('change',function(){if(this.value){st.date=this.value;save();render();}});
 $('btnEdit').addEventListener('click',function(){editing=!editing;render();});
 $('btnClean').addEventListener('click',function(){CLEAN=!CLEAN;try{localStorage.setItem('mams-runsheet-clean',CLEAN?'1':'0');}catch(e){}applyClean();fit();});
