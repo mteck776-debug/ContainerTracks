@@ -4,3 +4,5 @@ server/allotrac/node_modules/
 server/allotrac/browser-profile/
 server/allotrac/last-fetch.txt
 server/allotrac/last-fetch.png
+server/allotrac/cleanaway-capture/
+server/allotrac/cleanaway-profile/
