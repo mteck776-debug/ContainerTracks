@@ -55,29 +55,46 @@ async function readAllotrac(dateISO) {
     }
     await page.waitForSelector('#jobsdate', { state: 'attached' });
 
-    /* pick the date the way a person does: Search Filters → date box → calendar */
+    /* pick the date the way a person does: Search Filters → date box → calendar.
+       The jobs must actually redraw for the new day, so each attempt is checked against what the page showed before. */
     const want = dmy(dateISO);
-    if ((await page.inputValue('#jobsdate')) !== want) {
+    const [Y, M, D] = dateISO.split('-').map(Number);
+    const sig = () => page.evaluate(() => document.body.innerText.replace(/\d{1,2}:\d{2}\s*[AP]M/g, '').replace(/\s+/g, ' ').trim());
+    const dayCell = () => page.locator('.Zebra_DatePicker:not(.dp_hidden) .dp_daypicker td:not(.dp_not_in_month):not(.dp_disabled)', { hasText: new RegExp('^' + D + '$') }).first();
+    const openPicker = async () => {
       if (!(await page.locator('#jobsdate').isVisible())) await page.locator('a.link_filters').click();
       await page.locator('#jobsdate').locator('xpath=..').locator('.Zebra_DatePicker_Icon').click();
-      const [Y, M, D] = dateISO.split('-').map(Number);
       for (let i = 0; i < 36; i++) {                               // walk the calendar to the right month
         const cap = (await page.locator('.Zebra_DatePicker:not(.dp_hidden) .dp_caption').first().innerText()).trim();
         const d0 = new Date(cap + ' 1'); const diff = (Y - d0.getFullYear()) * 12 + (M - 1 - d0.getMonth());
         if (!diff) break;
         await page.locator('.Zebra_DatePicker:not(.dp_hidden) ' + (diff < 0 ? '.dp_previous' : '.dp_next')).first().click();
       }
-      await page.locator('.Zebra_DatePicker:not(.dp_hidden) .dp_daypicker td:not(.dp_not_in_month):not(.dp_disabled)', { hasText: new RegExp('^' + D + '$') }).first().click();
-      await page.waitForTimeout(500);
-      if ((await page.inputValue('#jobsdate')) !== want) throw new Error('Could not set the Allotrac date to ' + want);
-      /* make sure the page really acts on the new date (some pages only react to a change event) */
-      await page.evaluate(() => { const el = document.querySelector('#jobsdate'); if (window.jQuery) window.jQuery(el).trigger('change'); else el.dispatchEvent(new Event('change', { bubbles: true })); });
-      await page.waitForLoadState('domcontentloaded').catch(() => {});
-      await page.waitForLoadState('networkidle').catch(() => {});
-      await page.waitForTimeout(6000);                             // let the jobs redraw
-      await page.waitForSelector('#jobsdate', { state: 'attached' });
-      const now = await page.inputValue('#jobsdate');
-      if (now !== want) throw new Error('Allotrac went back to ' + now + ' after picking ' + want);
+    };
+    const settle = async () => { await page.waitForLoadState('domcontentloaded').catch(() => {}); await page.waitForLoadState('networkidle').catch(() => {}); await page.waitForTimeout(6000); };
+    const jobsPageSig = await sig();
+    if ((await page.inputValue('#jobsdate')) !== want) {
+      const attempts = [
+        ['click the day', async () => { await openPicker(); await dayCell().click(); }],
+        ['double-click the day', async () => { await openPicker(); await dayCell().dblclick(); }],
+        ['click the day, then fire change', async () => {
+          await openPicker(); await dayCell().click(); await page.waitForTimeout(500);
+          await page.evaluate(() => { const el = document.querySelector('#jobsdate'); if (window.jQuery) window.jQuery(el).trigger('change'); el.dispatchEvent(new Event('change', { bubbles: true })); });
+        }],
+        ['click the day, then reload the page', async () => { await openPicker(); await dayCell().click(); await page.waitForTimeout(1500); await page.reload({ waitUntil: 'domcontentloaded' }); }]
+      ];
+      let done = false;
+      for (const [name, act] of attempts) {
+        try {
+          if (name !== attempts[0][0]) await page.waitForTimeout(1000);
+          await act(); await settle();
+          const now = await page.inputValue('#jobsdate').catch(() => '');
+          const changed = (await sig()) !== jobsPageSig;
+          log('date attempt:', name, '-> box shows', now, changed ? ', jobs changed' : ', jobs did NOT change');
+          if (now === want && changed) { done = true; break; }
+        } catch (e) { log('date attempt failed:', name, String(e.message || e).slice(0, 120)); }
+      }
+      if (!done) { try { await page.screenshot({ path: path.join(__dirname, 'last-fetch.png') }); } catch (e) {} throw new Error('Could not get Allotrac to show ' + want + ' (the jobs on the page did not change). See last-fetch.png'); }
     } else {
       await page.waitForLoadState('networkidle').catch(() => {});
       await page.waitForTimeout(1500);
