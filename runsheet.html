@@ -59,7 +59,8 @@ body.viewonly #layout{grid-template-columns:1fr}
 body.viewonly #yardBar{display:flex!important;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 10px}
 #yardBar button{background:#7c3aed;color:#fff;border:0;border-radius:6px;padding:7px 14px;font-weight:600;cursor:pointer}
 #yardBar .m{font-size:13px}
-body.ysat #btnConfirmY{display:inline-block!important}
+#btnFetchY{display:none}
+body.ysat #btnConfirmY,body.ysat #btnFetchY{display:inline-block!important}
 body.viewonly.ysat .mk{cursor:pointer!important}
 #past button.del{background:#fff;color:#b91c1c;border:1px solid #fca5a5;margin-left:4px}
 body.viewonly .cell,body.viewonly .cm,body.viewonly .mk{cursor:default!important;outline:none!important;box-shadow:none!important}
@@ -416,7 +417,7 @@ function render(){
   $('sheet').innerHTML=h;
   $('dateIn').value=st.date;$('yardOk').checked=!!(st.yardOk&&st.yardOk[st.date]);
   update();updateHint();renderPast();applyLock();applyClean();fit();
-  if(VIEWONLY&&YARD_NONE&&!ALT.req&&!$('yardMsg').dataset.keep)$('yardMsg').innerHTML='No run sheet for today ('+fmtD(st.date)+') yet. Press Fetch from Allotrac.';
+  if(VIEWONLY&&YARD_NONE&&!ALT.req&&!$('yardMsg').dataset.keep)$('yardMsg').innerHTML='No run sheet for today ('+fmtD(st.date)+') yet.'+(yardEdit()?' Press Fetch from Allotrac.':'');
 }
 function update(){
   var tot={A:0,P:0,G:0,B:0,C:0},off=offList(),s,t;
