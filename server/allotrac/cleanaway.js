@@ -28,21 +28,31 @@ function start(db, E, log, headless) {
 
   async function login() {
     log('Cleanaway: signing in');
-    await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(2000);
-    if (!(await page.locator('input[type=password]:visible').count())) return;      // already signed in
+    await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(3000);
+    const pw = page.locator('input[type=password]:visible');
+    const un = page.locator('input[name*=user i]:visible, input[id*=user i]:visible, input[name*=email i]:visible, input[id*=email i]:visible, input[name*=login i]:visible, input[type=email]:visible');
+    const shot = async () => { try { await page.screenshot({ path: path.join(__dirname, 'cleanaway-login.png') }); } catch (e) {} };
+    if (!(await pw.count()) && !(await un.count())) { log('Cleanaway: no login form on', page.url()); await shot(); return; }   // looks signed in already
     if (!E.CLEANAWAY_USER || !E.CLEANAWAY_PASS) throw new Error('ECHO asked for a login but CLEANAWAY_USER / CLEANAWAY_PASS are not in .env');
-    await page.locator('input[type=text]:visible, input[type=email]:visible, input:not([type]):visible').first().fill(E.CLEANAWAY_USER);
-    await page.locator('input[type=password]:visible').first().fill(E.CLEANAWAY_PASS);
+    if (await un.count()) await un.first().fill(E.CLEANAWAY_USER);
+    else if (await pw.count()) await page.locator('input[type=text]:visible, input:not([type]):visible').first().fill(E.CLEANAWAY_USER);
+    if (!(await pw.count())) {                                       // two-step login: username first, password on the next screen
+      await page.keyboard.press('Enter'); await page.waitForTimeout(2500);
+      await pw.first().waitFor({ state: 'visible', timeout: 12000 }).catch(() => {});
+    }
+    if (!(await pw.count())) { await shot(); throw new Error('ECHO login: could not find the password box (see cleanaway-login.png)'); }
+    await pw.first().fill(E.CLEANAWAY_PASS);
     await page.keyboard.press('Enter');
-    await page.waitForLoadState('domcontentloaded'); await page.waitForTimeout(3000);
-    if (await page.locator('input[type=password]:visible').count()) throw new Error('ECHO login was refused (wrong user/password, or it wants a code?)');
+    await page.waitForLoadState('domcontentloaded').catch(() => {}); await page.waitForTimeout(4000);
+    if (await page.locator('input[type=password]:visible').count()) { await shot(); throw new Error('ECHO login was refused (wrong user/password, or it wants a code? see cleanaway-login.png)'); }
+    log('Cleanaway: signed in, now at', page.url());
   }
   /* ECHO's own call: every truck on the contract */
   async function readOnce() {
     if (!page.url().startsWith(new URL(BASE).origin)) await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
     const u = `${BASE}/map/resources?layerType=resources&contractId=${contract}&fixedLayer=true`;
     return page.evaluate(async url => {
-      const res = await fetch(url, { credentials: 'include', headers: { Accept: 'application/json' } });
+      const res = await fetch(url, { credentials: 'include', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
       const ct = res.headers.get('content-type') || '';
       if (!res.ok || !/json/.test(ct) || res.redirected && /login|signin/i.test(res.url)) return { bad: res.status + ' ' + ct };
       return { j: await res.json() };
