@@ -257,8 +257,9 @@ function $(id){return document.getElementById(id);}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function key(s,t){return st.sites[s]+'|'+t;}
 /* ----- confirm: per date, locked flag + circled items {key: time} ----- */
-function conf(){return (st.confirm||{})[st.date]||{on:false,m:{}};}
-function confW(){st.confirm=st.confirm||{};var c=st.confirm[st.date]=st.confirm[st.date]||{on:false,m:{}};c.m=c.m||{};return c;}
+function defOn(){return VIEWONLY&&yardEdit();}   // the yard opens an editable day already locked for circling; Edit run sheet unlocks it
+function conf(){return (st.confirm||{})[st.date]||{on:defOn(),m:{}};}
+function confW(){st.confirm=st.confirm||{};var c=st.confirm[st.date]=st.confirm[st.date]||{on:defOn(),m:{}};c.m=c.m||{};return c;}
 function locked(){return !!conf().on;}
 function hm(ms){var d=new Date(ms);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
 function mkHtml(k,txt,tag){var t=(conf().m||{})[k];
@@ -609,9 +610,9 @@ sheet.addEventListener('change',function(e){
 
 /* ----- toolbar ----- */
 $('yardOk').addEventListener('change',function(){
-  st.yardOk=st.yardOk||{};if(this.checked)st.yardOk[st.date]=1;else delete st.yardOk[st.date];
+  st.yardOk=st.yardOk||{};if(this.checked){st.yardOk[st.date]=1;if(!(st.confirm&&st.confirm[st.date]))confW().on=true;}else delete st.yardOk[st.date];
   var cut=new Date(Date.now()-30*864e5).toISOString().slice(0,10);Object.keys(st.yardOk).forEach(function(d){if(d<cut)delete st.yardOk[d];});
-  save();});
+  save();render();});
 $('dateIn').addEventListener('change',function(){if(this.value){st.date=this.value;save();render();}});
 $('btnEdit').addEventListener('click',function(){editing=!editing;render();});
 $('btnClean').addEventListener('click',function(){CLEAN=!CLEAN;try{localStorage.setItem('mams-runsheet-clean',CLEAN?'1':'0');}catch(e){}applyClean();fit();});
