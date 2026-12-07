@@ -55,6 +55,11 @@ body.locked .cell{cursor:default}
 /* view-only (yard screen): just the sheet */
 body.viewonly .eb,body.viewonly #toolbar,body.viewonly #hint,body.viewonly #side,body.viewonly #viewBar,body.viewonly .sctl,body.viewonly .tctl,body.viewonly .addrow,body.viewonly button.off,body.viewonly .ctext,body.viewonly .legend{display:none!important}
 body.viewonly #layout{grid-template-columns:1fr}
+#yardBar{display:none}
+body.viewonly #yardBar{display:flex!important;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 10px}
+#yardBar button{background:#7c3aed;color:#fff;border:0;border-radius:6px;padding:7px 14px;font-weight:600;cursor:pointer}
+#yardBar .m{font-size:13px}
+#past button.del{background:#fff;color:#b91c1c;border:1px solid #fca5a5;margin-left:4px}
 body.viewonly .cell,body.viewonly .cm,body.viewonly .mk{cursor:default!important;outline:none!important;box-shadow:none!important}
 body.viewonly .mk:hover,body.viewonly .cm:hover{background:none!important}
 /* office "Sheet only": the yard's clean look, still editable */
@@ -175,6 +180,7 @@ body.editing .tctl{display:block}
   <button id="btnPrint" class="print">Print</button>
 </div>
 <div id="hint" class="noprint"></div>
+<div id="yardBar" class="noprint"><button id="btnFetchY" title="Asks the home server to read today's jobs from Allotrac">☁ Fetch from Allotrac</button><span class="m" id="yardMsg"></span></div>
 <div id="viewBar" class="noprint"></div>
 <div id="layout">
   <div id="side" class="noprint">
@@ -363,7 +369,17 @@ function layout(letters,pre){
 
 /* ----- render ----- */
 var editing=false;
+var YARD_NONE=false;
+/* the yard screen only ever shows today's sheet: the open one if it is today's, else today's saved copy, else a blank one */
+function yardToday(){
+  if(!VIEWONLY)return;var t=todayISO();
+  if(st.date===t){YARD_NONE=!hasContent();return;}
+  var e=(st.past||[]).filter(function(x){return x.date===t;})[0];
+  if(e){setDay(e.data);st.date=t;YARD_NONE=false;return;}
+  st.date=t;st.cells={};st.over={};st.comm={};st.notes='';st.extra={a:'',b:'',c:''};YARD_NONE=true;
+}
 function render(){
+  yardToday();
   var h='',nT=st.trucks.length;
   var colgroup='<colgroup><col style="width:16%">'+st.trucks.map(function(){return'<col style="width:'+(68/nT)+'%">';}).join('')+'<col style="width:16%"></colgroup>';
   h+='<div class="hd"><img class="lg1" src="'+(st.logo1||LOGO1)+'" alt="MAMS Group"><img class="lg2" src="'+(st.logo2||LOGO2)+'" alt="Containers for Change"></div>';
@@ -388,6 +404,7 @@ function render(){
   $('sheet').innerHTML=h;
   $('dateIn').value=st.date;
   update();updateHint();renderPast();applyLock();applyClean();fit();
+  if(VIEWONLY&&YARD_NONE&&!ALT.req&&!$('yardMsg').dataset.keep)$('yardMsg').innerHTML='No run sheet for today ('+fmtD(st.date)+') yet. Press Fetch from Allotrac.';
 }
 function update(){
   var tot={A:0,P:0,G:0,B:0,C:0},off=offList(),s,t;
@@ -731,8 +748,8 @@ function runImport(){
 $('btnImp').addEventListener('click',runImport);
 /* ☁ Fetch from Allotrac: MRF Life passes the request to the home server (through Firebase); the server logs in to Allotrac, reads the day's jobs and sends the text back */
 var ALT={req:null,t:null,hb:0};
-function altMsg(h){$('impMsg').innerHTML=h;}
-$('btnFetch').addEventListener('click',function(){
+function altMsg(h){$('impMsg').innerHTML=h;var y=$('yardMsg');if(y){y.dataset.keep=h?'1':'';y.innerHTML=h;}}
+function doFetch(){
   if(!EMBED)return altMsg('<span class="bad">Open the Run Sheet from MRF Life to fetch from Allotrac.</span>');
   ALT.req='r'+Date.now();
   var off=ALT.hb&&Date.now()-ALT.hb>180000?' <span class="bad">(The home server was last seen '+Math.round((Date.now()-ALT.hb)/60000)+' min ago, it may be off.)</span>':'';
@@ -740,7 +757,10 @@ $('btnFetch').addEventListener('click',function(){
   try{parent.postMessage({type:'allotrac-fetch',id:ALT.req,date:st.date},location.origin);}catch(e){}
   clearTimeout(ALT.t);
   ALT.t=setTimeout(function(){if(ALT.req){ALT.req=null;altMsg('<span class="bad">The home server didn’t answer. Is it switched on and running? You can still copy and paste.</span>');}},90000);
-});
+}
+$('btnFetch').addEventListener('click',doFetch);$('btnFetchY').addEventListener('click',doFetch);
+/* the yard bar shows the same messages as the paste box */
+try{new MutationObserver(function(){var y=$('yardMsg');if(y&&VIEWONLY){y.dataset.keep='1';y.innerHTML=$('impMsg').innerHTML;}}).observe($('impMsg'),{childList:true,subtree:true,characterData:true});}catch(e){}
 window.addEventListener('message',function(ev){
   if(ev.origin!==location.origin||ev.source!==window.parent)return;
   var m=ev.data||{};
@@ -781,7 +801,7 @@ function renderPast(){
     var jobs=Object.keys(Object.assign({},e.data.cells||{},e.data.over||{})).length,cur=VIEWING&&VIEWING.i===i;
     h+='<div class="pr'+(cur?' cur':'')+'"><div class="d"><b>'+fmtD(e.date)+'</b>'+(!VIEWING&&e.date===st.date?' <small>(open now)</small>':'')+
       '<br><small>'+jobs+' cell'+(jobs===1?'':'s')+' filled · saved '+fmtT(e.saved)+'</small></div>'+
-      (cur?'<small>viewing</small>':'<button data-past="'+i+'">View</button>')+'</div>';
+      (cur?'<small>viewing</small>':'<button data-past="'+i+'">View</button><button class="del" data-del="'+i+'" title="Delete this saved sheet">Delete</button>')+'</div>';
   });
   $('pastList').innerHTML=h;
   var b=$('viewBar');
@@ -794,6 +814,16 @@ function renderPast(){
 }
 function setDay(d){DAYF.forEach(function(k){if(d[k]!==undefined)st[k]=JSON.parse(JSON.stringify(d[k]));});}
 $('pastList').addEventListener('click',function(ev){
+  var db=ev.target.closest('button[data-del]');
+  if(db){
+    var di=+db.dataset.del,de=(st.past||[])[di];if(!de||VIEWING)return;
+    var open=de.date===st.date;
+    if(!confirm('Delete the saved run sheet for '+fmtD(de.date)+'?'+(open?'\n\nThis is the sheet that is open now, so it will be cleared too.':'')+'\n\nThis cannot be undone.'))return;
+    if(open){st.cells={};st.over={};st.comm={};st.notes='';st.extra={a:'',b:'',c:''};}
+    st.past=(st.past||[]).filter(function(x){return x.date!==de.date;});
+    if(st.confirm)delete st.confirm[de.date];
+    save();render();return;
+  }
   var b=ev.target.closest('button[data-past]');if(!b)return;
   var i=+b.dataset.past,e=(st.past||[])[i];if(!e)return;
   if(!VIEWING)VIEWING={backup:dayData()};

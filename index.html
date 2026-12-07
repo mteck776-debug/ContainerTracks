@@ -621,7 +621,7 @@ function render(){
 /* ---------- Run Sheet (runsheet.html in a frame) ----------
    The run sheet keeps working on its own; every change it makes is posted up here,
    stored in S.runsheet and synced like everything else (Firestore settings/runsheet). */
-const RS_VER = '17';   // bump when runsheet.html changes
+const RS_VER = '18';   // bump when runsheet.html changes
 let RS_SYNCED = false;   // has the frame been given the shared copy yet?
 let RS_READY = false, RS_LAST = '', RS_DIRTY = false, _rsT = null;
 function rsFrame(){ return $('#rs-frame'); }
@@ -683,7 +683,6 @@ addEventListener('message', ev => {
     rsPost(); altListenSoon();
   }
   if (m.type === 'allotrac-fetch'){          // ☁ Fetch from Allotrac: ask the home server through Firebase
-    if (YARD) return;
     if (!CLOUD || !CLOUD.loaded) return altPost({ type: 'allotrac-status', msg: '<span class="bad">Not connected to the cloud yet. Try again in a moment.</span>' });
     altListen();
     CLOUD.F.setDoc(CLOUD.F.doc(CLOUD.db, 'allotrac', 'request'), { id: String(m.id), date: String(m.date), at: Date.now() })
