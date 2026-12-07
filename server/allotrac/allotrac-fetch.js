@@ -101,6 +101,7 @@ async function runFetch(db, reqId, dateISO, auto) {
   try {
     out.text = (await readAllotrac(dateISO)).slice(0, 900000);
     out.ok = true; log('ok,', out.text.length, 'characters');
+    try { fs.writeFileSync(path.join(__dirname, 'last-fetch.txt'), out.text); } catch (e) {}   // keep the latest page text to look at
   } catch (e) { out.error = String(e.message || e).slice(0, 300); log('FAILED:', out.error); }
   if (db) await db.collection('allotrac').doc('result').set(out);
   return out;
