@@ -5,5 +5,5 @@
   "description": "Home-server helper: logs in to Allotrac, reads a day's Reorganizer page and hands the text to the MRF Life Run Sheet through Firebase",
   "main": "allotrac-fetch.js",
   "scripts": { "start": "node allotrac-fetch.js", "once": "node allotrac-fetch.js --once" },
-  "dependencies": { "firebase-admin": "^12.0.0", "playwright": "^1.45.0" }
+  "dependencies": { "firebase-admin": "^13.0.0", "playwright": "^1.45.0" }
 }

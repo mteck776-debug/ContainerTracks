@@ -106,6 +106,29 @@ async function runFetch(db, reqId, dateISO, auto) {
   return out;
 }
 
+/* step-by-step test of the Firebase key, to see exactly where it fails */
+async function checkFirebase() {
+  const keyPath = path.resolve(__dirname, E.SERVICE_ACCOUNT || './service-account.json');
+  let key; try { key = require(keyPath); } catch (e) { return log('1. cannot read', keyPath, '-', e.message); }
+  log('1. key file read. project:', key.project_id, '| email:', key.client_email || '(MISSING client_email)', '| private_key:', key.private_key ? 'present' : '(MISSING)');
+  const admin = require('firebase-admin');
+  const cred = admin.credential.cert(key);
+  let tok;
+  try { tok = await cred.getAccessToken(); log('2. Google accepted the key (token ok, valid for', tok.expires_in, 's)'); }
+  catch (e) { return log('2. Google REJECTED the key:', e.message, '\n   -> make a new key, or check the PC clock (UTC time must be right)'); }
+  const base = `https://firestore.googleapis.com/v1/projects/${key.project_id}/databases/(default)/documents/allotrac/heartbeat`;
+  try {
+    const r = await fetch(base + '?updateMask.fieldPaths=at', { method: 'PATCH', headers: { Authorization: 'Bearer ' + tok.access_token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { at: { integerValue: String(Date.now()) } } }) });
+    log('3. Firestore over the web (REST):', r.status, r.ok ? 'OK' : (await r.text()).slice(0, 300));
+  } catch (e) { log('3. REST call failed:', e.message); }
+  try {
+    admin.initializeApp({ credential: cred });
+    await admin.firestore().collection('allotrac').doc('heartbeat').set({ at: Date.now() });
+    log('4. Firestore over gRPC (what the helper uses): OK');
+  } catch (e) { log('4. gRPC failed:', e.message); }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args[0] === '--once') {                                      // test run: node allotrac-fetch.js --once [date]
@@ -114,6 +137,7 @@ async function main() {
     if (out.ok) { fs.writeFileSync(path.join(__dirname, 'last-fetch.txt'), out.text); log('saved last-fetch.txt'); }
     process.exit(out.ok ? 0 : 1);
   }
+  if (args[0] === '--check') return checkFirebase();             // diagnose the Firebase key: node allotrac-fetch.js --check
   const db = initFirebase();
   let busy = Promise.resolve(), lastId = null, lastAuto = null;
   const queue = fn => (busy = busy.then(fn).catch(e => log('error', e)));
