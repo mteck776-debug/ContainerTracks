@@ -612,6 +612,18 @@ $('shot').addEventListener('click',function(){this.classList.toggle('zoom');});
 
 /* ----- fill the sheet from the pasted Allotrac page ----- */
 function findTruck(rego){var r=String(rego).toUpperCase().replace(/\s/g,'');for(var i=0;i<st.trucks.length;i++){if(String(st.trucks[i].rego).toUpperCase().replace(/\s/g,'')===r)return i;}return -1;}
+/* the email's driver/rego for a truck can differ from Allotrac's, so trucks are matched by the driver's first name first, rego second */
+var NICK={steve:['stephen','steven'],mike:['michael'],matt:['matthew'],dave:['david'],chris:['christopher'],rob:['robert'],bob:['robert'],jim:['james'],tom:['thomas'],tony:['anthony'],nick:['nicholas'],ben:['benjamin'],dan:['daniel'],andy:['andrew'],will:['william'],greg:['gregory'],pete:['peter'],jon:['jonathan'],alex:['alexander'],josh:['joshua'],sam:['samuel'],ed:['edward']};
+function sameFirst(a,b){
+  a=a.toLowerCase();b=b.toLowerCase();if(!a||!b)return false;if(a===b)return true;
+  if(NICK[a]&&NICK[a].indexOf(b)>=0)return true;if(NICK[b]&&NICK[b].indexOf(a)>=0)return true;
+  return Math.min(a.length,b.length)>=4&&(a.indexOf(b)===0||b.indexOf(a)===0);
+}
+function findTruckByDriver(name){
+  var f=String(name||'').trim().split(/\s+/)[0],hit=-1,n=0;if(!f)return -1;
+  for(var i=0;i<st.trucks.length;i++){var d=String(st.trucks[i].driver||'').trim().split(/\s+/)[0];if(d&&sameFirst(d,f)){hit=i;n++;}}
+  return n===1?hit:-1;
+}
 function matchSite(sub){
   var u=String(sub).toUpperCase().trim(),i,al=(st.alias||{})[u];
   if(al){for(i=0;i<st.sites.length;i++){if(st.sites[i].toUpperCase()===al.toUpperCase())return i;}}
@@ -631,12 +643,13 @@ function itemLetters(item,site){
   return out;
 }
 function importAllotrac(text){
-  var lines=text.split(/\r?\n/),cur=null,jobs=[],i,m,seenTrucks=0,notOnSheet={};
+  var lines=text.split(/\r?\n/),cur=null,jobs=[],i,m,seenTrucks=0,notOnSheet={},swaps=[],pageDate='';
   var jobLines=0,strip=/^[\s*••\-]+/,seen=[];
   for(i=0;i<lines.length;i++){
     var raw=lines[i].replace(strip,'').trim();
     if(!raw)continue;
     if(seen.length<3)seen.push(raw);
+    if(!pageDate&&i<60&&(m=raw.match(/^(\d{2})-(\d{2})-(\d{4})$/)))pageDate=m[3]+'-'+m[2]+'-'+m[1];
     m=raw.match(/^(.*?),\s*([A-Za-z][A-Za-z' .\-]*?),\s*QLD\b(.*)$/i);
     if(m){
       jobLines++;
@@ -646,7 +659,27 @@ function importAllotrac(text){
       continue;
     }
     m=raw.match(/^M\d+\b.*\s[-–—]\s*([A-Za-z0-9]+)\s*$/);
-    if(m){seenTrucks++;cur={t:findTruck(m[1]),rego:m[1]};}
+    if(m){
+      seenTrucks++;
+      var drv='';  // the driver's name sits just after the "Class:" line ("driver" may be stuck on the front)
+      for(var k=i+1;k<lines.length&&k<i+9;k++){
+        var dl=lines[k].replace(strip,'').trim();
+        if(/,\s*[A-Za-z][A-Za-z' .\-]*?,\s*QLD\b/i.test(dl))break;
+        if(/^Class:/i.test(dl)){
+          for(var q2=k+1;q2<lines.length&&q2<k+4;q2++){
+            var nl=lines[q2].replace(strip,'').trim().replace(/^driver\s*/i,'').trim();
+            if(!nl)continue;
+            if(/^n\/a$/i.test(nl)||!/^[A-Za-z][A-Za-z'’ .\-]+$/.test(nl)||/^(driver|truck|logged)\b/i.test(nl))break;
+            drv=nl;break;
+          }
+          break;
+        }
+      }
+      var tr=findTruck(m[1]),td=findTruckByDriver(drv),use=td>=0?td:tr;
+      if(td>=0&&tr>=0&&td!==tr)swaps.push(drv.split(/\s+/)[0]+' → '+st.trucks[td].label+' (Allotrac has '+m[1]+')');
+      else if(td>=0&&tr<0)swaps.push(drv.split(/\s+/)[0]+' → '+st.trucks[td].label+' (rego '+m[1]+' is not on your sheet)');
+      cur={t:use,rego:m[1]+(drv?' ('+drv+')':'')};
+    }
   }
   if(!seenTrucks||!jobs.length)return{ok:false,msg:'<span class="bad">I couldn’t find any jobs in that text (found '+seenTrucks+' trucks and '+jobLines+' job addresses out of '+lines.length+' lines). Make sure you copied the whole Allotrac page. The text started with: '+seen.map(function(x){return esc(x.slice(0,50));}).join(' / ')+'</span>'};
   var imp={},unmatched={},nJobs=0,q=0,s,k;
@@ -676,6 +709,8 @@ function importAllotrac(text){
   var msg='<span class="ok">Filled '+nJobs+' jobs across '+Object.keys(siteSet).length+' sites.</span>';
   if(off.length)msg+='<br>Greyed as off (no jobs): '+off.map(function(t){return esc(st.trucks[t].label);}).join(', ')+'.';
   if(q)msg+='<br><span class="bad">'+q+' job(s) shown as “?”: a DBC job where I don’t know if it’s cages or bags. Select that cell and press ✎ to type C or B, or set it under “Edit sites” so it remembers.</span>';
+  if(swaps.length)msg+='<br>Trucks matched by driver name: '+swaps.map(esc).join('; ')+'.';
+  if(pageDate&&pageDate!==st.date)msg+='<br><span class="bad">Careful: this Allotrac page is for '+pageDate.split('-').reverse().join('/')+' but the sheet is dated '+st.date.split('-').reverse().join('/')+'.</span>';
   var um=Object.keys(unmatched);if(um.length)msg+='<br><span class="bad">Not on your sheet (skipped): '+um.map(esc).join(', ')+'. Add the site under “Edit sites” and fill again.</span>';
   var ns=Object.keys(notOnSheet);if(ns.length)msg+='<br><span class="bad">Jobs on trucks that aren’t on the sheet (skipped): '+ns.map(esc).join(', ')+'.</span>';
   return{ok:true,msg:msg};
