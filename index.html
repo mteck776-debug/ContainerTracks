@@ -621,7 +621,7 @@ function render(){
 /* ---------- Run Sheet (runsheet.html in a frame) ----------
    The run sheet keeps working on its own; every change it makes is posted up here,
    stored in S.runsheet and synced like everything else (Firestore settings/runsheet). */
-const RS_VER = '18';   // bump when runsheet.html changes
+const RS_VER = '19';   // bump when runsheet.html changes
 let RS_SYNCED = false;   // has the frame been given the shared copy yet?
 let RS_READY = false, RS_LAST = '', RS_DIRTY = false, _rsT = null;
 function rsFrame(){ return $('#rs-frame'); }
@@ -690,7 +690,7 @@ addEventListener('message', ev => {
       .catch(e => altPost({ type: 'allotrac-status', msg: '<span class="bad">Could not send the request: ' + esc(e.message || e) + '. (Has the new firestore.rules been published?)</span>' }));
   }
   if (m.type === 'runsheet-save'){
-    if (YARD || !RS_SYNCED) return;
+    if ((YARD && !YARD_SAT) || !RS_SYNCED) return;
     RS_LAST = m.state;
     if (!S || (CLOUD && !CLOUD.loaded) || S.runsheet === m.state) return;
     S.runsheet = m.state;
@@ -743,6 +743,7 @@ addEventListener('resize', () => { if (view === 'runsheet') rsShow(); });
    Tab, scroll position, Day Sheet date (same day only), History view and price-sheet quarter. */
 /* yard screen: index.html?yard (or yard.html) — Day Sheet + Run Sheet to view, Containers to fill */
 const YARD = new URLSearchParams(location.search).has('yard');
+const YARD_SAT = new Date().getDay() === 6;   // on Saturdays the yard screen may also save the run sheet
 const UI_KEY = YARD ? 'containertracks:ui-yard' : (typeof NAUS_ONLY !== 'undefined' && NAUS_ONLY) ? 'containertracks:ui-naus' : 'containertracks:ui';
 let PENDING_SCROLL = null;
 function saveUI(){
@@ -2899,7 +2900,7 @@ function cloudPush(){
     if (CLOUD.blocked && CLOUD.blocked.has(c)) return;
     if (SELF_WRITTEN.has(c)) return;
     if (YARD && c !== 'bays' && c !== 'settings') return;      // the yard screen only saves bale counts and day sheet notes
-    L[c].forEach((obj, id) => { if (YARD && c === 'settings' && id !== 'daynotes') return; const j = stable(clean(obj)); if (R[c].get(id) !== j) ops.push(['set', c, id, j]); });
+    L[c].forEach((obj, id) => { if (YARD && c === 'settings' && id !== 'daynotes' && !(YARD_SAT && id === 'runsheet')) return; const j = stable(clean(obj)); if (R[c].get(id) !== j) ops.push(['set', c, id, j]); });
     if (!YARD) R[c].forEach((_, id) => { if (!L[c].has(id)) ops.push(['del', c, id]); });
   });
   for (let i = 0; i < ops.length; i += 400){
