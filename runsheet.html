@@ -51,7 +51,7 @@ body.locked .cm:hover{background:#e0f2fe;border-radius:6px}
 @media print{.mk.done .ch,.cm>span b.ring{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 body.locked .cell{cursor:default}
 #sheet input:disabled{color:#000;-webkit-text-fill-color:#000;opacity:1;background:transparent}
-@media print{#sheet{zoom:1!important}}
+@media print{#sheet{zoom:var(--pz,1)!important}}
 /* view-only (yard screen): just the sheet */
 body.viewonly .eb,body.viewonly #toolbar,body.viewonly #hint,body.viewonly #side,body.viewonly #viewBar,body.viewonly .sctl,body.viewonly .tctl,body.viewonly .addrow,body.viewonly button.off,body.viewonly .ctext,body.viewonly .legend{display:none!important}
 body.viewonly #layout{grid-template-columns:1fr}
@@ -473,7 +473,22 @@ function fit(){
   if(z<1)sh.style.zoom=Math.max(z,0.4);
 }
 window.addEventListener('resize',fit);
-window.addEventListener('beforeprint',function(){$('sheet').style.zoom='';});
+/* print always fits one A4 page: copy the print rules under body.pm, lay the sheet out that way, measure, and scale it down if needed */
+(function(){var css='';
+  try{Array.prototype.forEach.call(document.styleSheets,function(ss){Array.prototype.forEach.call(ss.cssRules,function(r){
+    if(r.type===4&&/print/.test(r.media.mediaText)){Array.prototype.forEach.call(r.cssRules,function(q){if(q.type!==1)return;
+      css+=q.selectorText.split(',').map(function(x){x=x.trim();return x==='body'?'body.pm':'body.pm '+x;}).join(',')+'{'+q.style.cssText+'}';});}});});}catch(e){}
+  var el=document.createElement('style');el.textContent=css+'body.pm{width:194mm;margin:0}';document.head.appendChild(el);})();
+function printFit(){
+  var d=document.documentElement,sh=$('sheet');if(!sh)return;sh.style.zoom='';d.style.setProperty('--pz','1');
+  document.body.classList.add('pm');
+  var h=sh.offsetHeight,w=sh.scrollWidth,extra=Math.max(0,document.body.offsetHeight-h);
+  document.body.classList.remove('pm');
+  var z=Math.min(1,(1062-extra-6)/h,733/w)*0.98;
+  d.style.setProperty('--pz',String(Math.max(z,0.3).toFixed(4)));
+}
+window.__printFit=printFit;
+window.addEventListener('beforeprint',printFit);
 window.addEventListener('afterprint',fit);window.addEventListener('load',fit);
 function updateHint(){
   $('hint').innerHTML=editing
