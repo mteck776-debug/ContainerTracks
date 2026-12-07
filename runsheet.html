@@ -53,7 +53,7 @@ body.locked .cell{cursor:default}
 #sheet input:disabled{color:#000;-webkit-text-fill-color:#000;opacity:1;background:transparent}
 @media print{#sheet{zoom:1!important}}
 /* view-only (yard screen): just the sheet */
-body.viewonly #toolbar,body.viewonly #hint,body.viewonly #side,body.viewonly #viewBar,body.viewonly .sctl,body.viewonly .tctl,body.viewonly .addrow,body.viewonly button.off,body.viewonly .ctext,body.viewonly .legend{display:none!important}
+body.viewonly .eb,body.viewonly #toolbar,body.viewonly #hint,body.viewonly #side,body.viewonly #viewBar,body.viewonly .sctl,body.viewonly .tctl,body.viewonly .addrow,body.viewonly button.off,body.viewonly .ctext,body.viewonly .legend{display:none!important}
 body.viewonly #layout{grid-template-columns:1fr}
 body.viewonly .cell,body.viewonly .cm,body.viewonly .mk{cursor:default!important;outline:none!important;box-shadow:none!important}
 body.viewonly .mk:hover,body.viewonly .cm:hover{background:none!important}
@@ -107,7 +107,11 @@ td.site .sctl{display:none;margin-top:2px}
 body.editing td.site .sctl{display:block}
 td.site .sctl button{padding:0 5px;font-size:11px;margin-right:2px}
 .cell{position:relative;height:52px;display:flex;align-items:center;justify-content:center;user-select:none;outline:none;cursor:pointer;font-weight:800;font-size:16px}
-.cell:focus{box-shadow:inset 0 0 0 3px #3b82f6}
+.cell:focus,.cell:focus-within{box-shadow:inset 0 0 0 3px #3b82f6}
+.eb{display:none;position:absolute;right:2px;bottom:2px;width:22px;height:22px;padding:0;line-height:20px;font-size:13px;text-align:center;background:#2563eb;color:#fff;border:0;border-radius:5px;cursor:pointer;z-index:1}
+.cell:hover .eb,.cell:focus-within .eb{display:block}
+body.locked .eb{display:none!important}
+input.ce{position:absolute;left:8%;right:8%;top:8px;bottom:8px;z-index:2;font:inherit;font-size:16px;text-align:center;text-transform:uppercase;border:2px solid #2563eb;border-radius:4px;background:#fff;color:#000;padding:0}
 .lt{width:100%;display:flex;flex-direction:column;align-items:center;line-height:1.1}
 .lr{display:flex;justify-content:space-around;width:100%;padding:0 14%}
 .lr:only-child span,.lr:has(span:only-child) span{margin:0 auto}
@@ -135,7 +139,7 @@ body.editing .tctl{display:block}
 @page{size:A4 portrait;margin:8mm}
 @media print{
  body{background:#fff}
- .noprint,#toolbar,#hint,#shotPane,.sctl,.tctl,.addrow,button.off,.tag,.legend{display:none!important}
+ .noprint,#toolbar,#hint,#shotPane,.sctl,.tctl,.addrow,button.off,.tag,.legend,.eb,input.ce{display:none!important}
  #layout{display:block;padding:0}
  #sheetWrap{box-shadow:none;padding:0;overflow:visible;border-radius:0}
  #sheet{min-width:0;font-size:10pt}
@@ -356,7 +360,7 @@ function render(){
   var colgroup='<colgroup><col style="width:16%">'+st.trucks.map(function(){return'<col style="width:'+(68/nT)+'%">';}).join('')+'<col style="width:16%"></colgroup>';
   h+='<div class="hd"><img class="lg1" src="'+(st.logo1||LOGO1)+'" alt="MAMS Group"><img class="lg2" src="'+(st.logo2||LOGO2)+'" alt="Containers for Change"></div>';
   h+='<div class="dtrow"><span class="wd">'+weekday()+'</span><span class="dt">'+dmy()+'</span></div>';
-  h+='<div class="legend">A = Alum &nbsp; P = PET &nbsp; G = Glass &nbsp; B = Bulka bags &nbsp; C = Cages (flatbed 0). Amber cell = a guess, check it. Double-click a cell to type its letters yourself.</div>';
+  h+='<div class="legend">A = Alum &nbsp; P = PET &nbsp; G = Glass &nbsp; B = Bulka bags &nbsp; C = Cages (flatbed 0). Amber cell = a guess, check it. Select a cell and press ✎ to type its letters, or just press a letter (A, P, G, B, C) that is in that site&rsquo;s commodities to add it.</div>';
   var totcols=nT===5?colgroup:'<colgroup><col style="width:16%">'+[1,2,3,4,5].map(function(){return'<col style="width:13.6%">';}).join('')+'<col style="width:16%"></colgroup>';
   h+='<table class="tot">'+totcols+'<tr><td class="pt" rowspan="2">Product<br>totals</td><td class="lb">Aluminium</td><td class="n" id="tA"></td><td class="lb">PET Clear</td><td class="n" id="tP"></td><td class="lb">Glass</td><td class="n" id="tG"></td></tr>';
   h+='<tr><td class="lb">Bulka Bag</td><td class="n" id="tB"></td><td class="lb">Cages</td><td class="n" id="tC"></td><td class="lb">Glass Bins</td><td class="n"><input id="bins" value="'+esc(st.bins)+'"></td></tr>';
@@ -368,7 +372,7 @@ function render(){
   h+='<th class="comm">Commodities</th></tr></thead><tbody>';
   st.sites.forEach(function(name,s){
     h+='<tr data-s="'+s+'"><td class="site"><input class="sname" data-s="'+s+'" value="'+esc(name)+'" '+(editing?'':'readonly tabindex="-1"')+'><div class="sctl"><button data-act="up" data-s="'+s+'">▲</button><button data-act="down" data-s="'+s+'">▼</button><button data-act="del" data-s="'+s+'">✕</button><select data-other="'+s+'"><option value="">DBC job: ask me</option><option value="C"'+(st.other[name]==='C'?' selected':'')+'>DBC job = cages</option><option value="B"'+(st.other[name]==='B'?' selected':'')+'>DBC job = bags</option></select></div></td>';
-    st.trucks.forEach(function(t,ti){h+='<td><div class="cell" tabindex="0" data-s="'+s+'" data-t="'+ti+'"><span class="tag"></span><div class="lt"></div></div></td>';});
+    st.trucks.forEach(function(t,ti){h+='<td><div class="cell" tabindex="0" data-s="'+s+'" data-t="'+ti+'"><span class="tag"></span><div class="lt"></div><button class="eb noprint" tabindex="-1" title="Type the letters for this cell">✎</button></div></td>';});
     h+='<td class="comm"><input class="ctext noprint" data-c="'+s+'" placeholder="e.g. ALUM-PET" value="'+esc(st.comm[name]||'')+'"><div class="clines"></div></td></tr>';
   });
   h+='</tbody></table><div class="addrow noprint"><button id="btnAddSite">+ Add site</button> <button id="btnAddTruck">+ Add truck / driver</button></div>';
@@ -435,7 +439,7 @@ window.addEventListener('afterprint',fit);window.addEventListener('load',fit);
 function updateHint(){
   $('hint').innerHTML=editing
    ?'<b>Edit sites &amp; trucks:</b> rename a site in its name box; ▲ ▼ reorder, ✕ removes. Trucks: type the name, driver and rego in the heading; ◀ ▶ move a truck, ✕ removes it, <b>+ Add truck / driver</b> (under the sheet) adds a column. Click “Edit sites &amp; trucks” again when done.'
-   :'<b>Each day:</b> 1) pick the date, 2) set the driver names in the headings from the email, 3) paste the Allotrac page text on the left, 4) check any amber or “?” cells (double-click a cell to type its letters), then Print. Trucks with no jobs are greyed “off”; click <b>off today</b> to change that. You can still click cells to enter X / XX / 0 by hand.';
+   :'<b>Each day:</b> 1) pick the date, 2) set the driver names in the headings from the email, 3) paste the Allotrac page text on the left, 4) check any amber or “?” cells (select a cell and press ✎ to type its letters, or press A / P / G / B / C to add them), then Print. Trucks with no jobs are greyed “off”; click <b>off today</b> to change that. You can still click cells to enter X / XX / 0 by hand.';
   $('btnEdit').classList.toggle('on',editing);
   document.body.classList.toggle('editing',editing);
 }
@@ -465,6 +469,9 @@ var sheet=$('sheet');
   e.stopPropagation();if(ev!=='keydown')e.preventDefault();
 },true);});
 sheet.addEventListener('click',function(e){
+  var eb=e.target.closest('button.eb');
+  if(eb){editCell(eb.closest('.cell'));return;}
+  if(e.target.closest('input.ce'))return;
   var off=e.target.closest('button.off');
   if(off){var t=+off.dataset.off,a=(st.off[st.date]||[]).slice(),i=a.indexOf(t);if(i>=0)a.splice(i,1);else a.push(t);st.off[st.date]=a;save();update();return;}
   var b=e.target.closest('button[data-act]');
@@ -490,23 +497,46 @@ sheet.addEventListener('click',function(e){
   if(e.shiftKey)o.b=!o.b;else o.x=(o.x+1)%3;
   setCell(c,o);c.focus();
 });
-sheet.addEventListener('dblclick',function(e){
-  var c=e.target.closest('.cell');if(!c)return;
-  var k=key(+c.dataset.s,+c.dataset.t),cur=st.over[k]||'';
-  var v=window.prompt('Type the letters for this cell (A=Alum P=PET G=Glass B=Bags C=Cages). Leave empty to go back to automatic.',cur);
-  if(v===null)return;
-  v=v.toUpperCase().replace(/[^AGPBC]/g,'');
-  if(v)st.over[k]=v;else delete st.over[k];
-  save();update();
-});
+/* type a cell's letters by hand: the pencil on the selected cell (Enter saves, Esc cancels, empty = back to automatic) */
+function editCell(c){
+  if(!c||c.querySelector('input.ce'))return;
+  var s=+c.dataset.s,t=+c.dataset.t,k=key(s,t);
+  var cur=(st.over[k]!==undefined&&st.over[k]!=='')?st.over[k]:computeSite(s)[t].letters.join('').replace(/\?/g,'');
+  var inp=document.createElement('input');inp.className='ce';inp.value=cur;inp.maxLength=8;inp.title='A=Alum P=PET G=Glass B=Bags C=Cages. Empty = automatic';
+  c.appendChild(inp);inp.focus();inp.select();
+  var done=false;
+  function fin(ok){
+    if(done)return;done=true;
+    var v=inp.value.toUpperCase().replace(/[^AGPBC]/g,'');
+    inp.remove();
+    if(ok){if(v)st.over[k]=v;else delete st.over[k];save();update();}
+    c.focus();
+  }
+  inp.addEventListener('keydown',function(ev){ev.stopPropagation();if(ev.key==='Enter'){ev.preventDefault();fin(true);}else if(ev.key==='Escape'){ev.preventDefault();fin(false);}});
+  inp.addEventListener('blur',function(){fin(true);});
+}
+/* letters this site can take (from its commodities) and how many of each */
+function siteLetters(s){
+  var o={};commParse(st.comm[st.sites[s]]).forEach(function(it){var L=LET[it.n];if(L)o[L]=(o[L]||0)+(it.q>1?it.q:1);});
+  return o;
+}
 sheet.addEventListener('contextmenu',function(e){
   var c=e.target.closest('.cell');if(!c)return;
   e.preventDefault();var o=parseCell(st.cells[key(+c.dataset.s,+c.dataset.t)]);o.f=!o.f;setCell(c,o);
 });
 sheet.addEventListener('keydown',function(e){
+  if(e.target.tagName==='INPUT')return;
   var c=e.target.closest('.cell');if(!c)return;
   var k=e.key,kk=key(+c.dataset.s,+c.dataset.t),o=parseCell(st.cells[kk]);
-  if(k==='x'||k==='X'){o.x=(o.x+1)%6;setCell(c,o);e.preventDefault();}
+  var KL=(k.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey)?k.toUpperCase():'';
+  var cap=KL&&KL!=='X'?siteLetters(+c.dataset.s)[KL]:0;
+  if(cap){ /* quick add: a letter that is one of this site's commodities goes straight into the cell */
+    var cu=st.over[kk]||'';
+    if(cu.split(KL).length-1<cap){st.over[kk]=cu+KL;save();update();}
+    e.preventDefault();
+  }
+  else if(k==='Backspace'&&st.over[kk]){st.over[kk]=st.over[kk].slice(0,-1);if(!st.over[kk])delete st.over[kk];save();update();e.preventDefault();}
+  else if(k==='x'||k==='X'){o.x=(o.x+1)%6;setCell(c,o);e.preventDefault();}
   else if(k==='0'){o.f=!o.f;setCell(c,o);e.preventDefault();}
   else if(k==='b'||k==='B'){o.b=!o.b;setCell(c,o);e.preventDefault();}
   else if(k==='Backspace'||k==='Delete'||k==='Escape'){delete st.over[kk];setCell(c,{x:0,f:false,b:false});e.preventDefault();}
@@ -633,7 +663,7 @@ function importAllotrac(text){
   save();render();
   var msg='<span class="ok">Filled '+nJobs+' jobs across '+Object.keys(siteSet).length+' sites.</span>';
   if(off.length)msg+='<br>Greyed as off (no jobs): '+off.map(function(t){return esc(st.trucks[t].label);}).join(', ')+'.';
-  if(q)msg+='<br><span class="bad">'+q+' job(s) shown as “?”: a DBC job where I don’t know if it’s cages or bags. Double-click that cell to type C or B, or set it under “Edit sites” so it remembers.</span>';
+  if(q)msg+='<br><span class="bad">'+q+' job(s) shown as “?”: a DBC job where I don’t know if it’s cages or bags. Select that cell and press ✎ to type C or B, or set it under “Edit sites” so it remembers.</span>';
   var um=Object.keys(unmatched);if(um.length)msg+='<br><span class="bad">Not on your sheet (skipped): '+um.map(esc).join(', ')+'. Add the site under “Edit sites” and fill again.</span>';
   var ns=Object.keys(notOnSheet);if(ns.length)msg+='<br><span class="bad">Jobs on trucks that aren’t on the sheet (skipped): '+ns.map(esc).join(', ')+'.</span>';
   return{ok:true,msg:msg};
