@@ -319,6 +319,7 @@
     <nav id="nav">
       <button data-v="daysheet" class="on">Day Sheet</button>
       <button data-v="runsheet">Run Sheet</button>
+      <button data-v="cleanaway">Cleanaway</button>
       <button data-v="yard">Containers</button>
       <button data-v="mrflots">MRF Lots</button>
       <button data-v="lots">CRS Lots</button>
@@ -363,6 +364,7 @@
 <script src="crs.js?v=6"></script>
 <script src="crs-manifests.js?v=22"></script>
 <script src="naus.js?v=4"></script>
+<script src="cleanaway.js?v=1"></script>
 
 <script>
 /* =========================================================
@@ -612,7 +614,7 @@ function render(){
   document.body.classList.toggle('rs-on', rs);
   rsPost(true);
   if (rs){ rsShow(); saveUI(); return; }
-  ({ yard:renderYard, daysheet:renderDaySheet, lots:renderLots, mrflots:renderMrfLots, crs:renderCrs, history:renderHistory, naus:renderNaus, setup:renderSetup })[view]();
+  ({ yard:renderYard, daysheet:renderDaySheet, lots:renderLots, mrflots:renderMrfLots, crs:renderCrs, history:renderHistory, naus:renderNaus, cleanaway:renderCleanaway, setup:renderSetup })[view]();
   if (YARD) yardLock();
   if (PENDING_SCROLL != null){ const y = PENDING_SCROLL; PENDING_SCROLL = null; requestAnimationFrame(() => scrollTo(0, y)); }
   else saveUI();
@@ -649,7 +651,7 @@ function yardSetup(){
   document.title = 'MRF Life · Yard';
   $('#yard-tag').textContent = 'Yard';
   $('#btn-swap').remove();
-  document.querySelectorAll('#nav button').forEach(b => { if (!['daysheet','runsheet','yard'].includes(b.dataset.v)) b.remove(); });
+  document.querySelectorAll('#nav button').forEach(b => { if (!['daysheet','runsheet','yard','cleanaway'].includes(b.dataset.v)) b.remove(); });
   /* the shortcuts that open office dialogs */
   ['openSwap','openBook','openPlace','openClear'].forEach(f => { window[f] = () => {}; });
 }

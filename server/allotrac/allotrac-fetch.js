@@ -188,5 +188,6 @@ async function main() {
     }
   }, 20000);
   log('Allotrac helper running. Morning run:', E.AUTO_TIME || 'off');
+  if (E.CLEANAWAY_USER) require('./cleanaway').start(db, E, log, HEADLESS);   // optional: Cleanaway truck tracker
 }
 main().catch(e => { log('fatal', e); process.exit(1); });

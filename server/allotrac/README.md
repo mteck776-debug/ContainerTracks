@@ -20,3 +20,17 @@ It also runs by itself each morning (AUTO_TIME) and fills the sheet if it is sti
 7. Run it for real: `node allotrac-fetch.js`. Keep it running with Task Scheduler (Windows, "at log on") or a systemd service (Pi).
 
 The Allotrac password only ever lives in `.env` on the server.
+
+## Cleanaway truck tracker (optional, same helper)
+
+Add to `.env`:
+
+```
+CLEANAWAY_USER=your ECHO username
+CLEANAWAY_PASS=your ECHO password
+```
+
+Restart `node allotrac-fetch.js`. The helper then signs in to https://muni.cleanaway.com.au/web, reads every truck's position about
+once a minute (04:00-19:00 by default) and writes it to Firestore `cleanaway/trucks`. MRF Life's **Cleanaway** tab shows the map.
+Optional settings: `CLEANAWAY_CONTRACT=105` (Cairns), `CLEANAWAY_SECONDS=60`, `CLEANAWAY_FROM=4`, `CLEANAWAY_TO=19`.
+The office picks which trucks to show with **Choose trucks** on the tab. Publish the updated `firestore.rules` (it adds `cleanaway`).
