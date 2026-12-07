@@ -70,8 +70,14 @@ async function readAllotrac(dateISO) {
       await page.locator('.Zebra_DatePicker:not(.dp_hidden) .dp_daypicker td:not(.dp_not_in_month):not(.dp_disabled)', { hasText: new RegExp('^' + D + '$') }).first().click();
       await page.waitForTimeout(500);
       if ((await page.inputValue('#jobsdate')) !== want) throw new Error('Could not set the Allotrac date to ' + want);
+      /* make sure the page really acts on the new date (some pages only react to a change event) */
+      await page.evaluate(() => { const el = document.querySelector('#jobsdate'); if (window.jQuery) window.jQuery(el).trigger('change'); else el.dispatchEvent(new Event('change', { bubbles: true })); });
+      await page.waitForLoadState('domcontentloaded').catch(() => {});
       await page.waitForLoadState('networkidle').catch(() => {});
-      await page.waitForTimeout(3000);                             // let the jobs redraw
+      await page.waitForTimeout(6000);                             // let the jobs redraw
+      await page.waitForSelector('#jobsdate', { state: 'attached' });
+      const now = await page.inputValue('#jobsdate');
+      if (now !== want) throw new Error('Allotrac went back to ' + now + ' after picking ' + want);
     } else {
       await page.waitForLoadState('networkidle').catch(() => {});
       await page.waitForTimeout(1500);
@@ -81,7 +87,10 @@ async function readAllotrac(dateISO) {
       const u = document.querySelector('#jobs_col_mid');
       if (u && u.querySelector('.jobitem')) { const d = document.createElement('div'); d.textContent = 'UNASSIGNED JOBS'; u.prepend(d); }
     });
-    const text = await page.evaluate(() => document.body.innerText);
+    try { await page.screenshot({ path: path.join(__dirname, 'last-fetch.png'), fullPage: false }); } catch (e) {}
+    /* put the date the page is really showing on the first line so the Run Sheet can warn if it differs from the sheet */
+    const shown = await page.inputValue('#jobsdate').catch(() => '');
+    const text = (/^\d{2}-\d{2}-\d{4}$/.test(shown) ? shown + '\n' : '') + await page.evaluate(() => document.body.innerText);
     if (!/Reorganizer/i.test(text)) throw new Error('That did not look like the Allotrac Reorganizer page');
     return text;
   } finally { await ctx.close(); }
