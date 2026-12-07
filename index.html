@@ -334,7 +334,7 @@
   </div>
 </header>
 <main id="main"></main>
-<div id="rs-wrap" class="hidden"><iframe id="rs-frame" title="Daily Run Sheet"></iframe></div>
+<div id="rs-wrap" class="hidden"><iframe id="rs-frame" title="Daily Run Sheet" allow="clipboard-read; clipboard-write"></iframe></div>
 
 <dialog id="dlg">
   <div class="dlg-h"><h2 id="dlg-title"></h2><button type="button" onclick="closeDlg()">✕</button></div>
@@ -621,7 +621,7 @@ function render(){
 /* ---------- Run Sheet (runsheet.html in a frame) ----------
    The run sheet keeps working on its own; every change it makes is posted up here,
    stored in S.runsheet and synced like everything else (Firestore settings/runsheet). */
-const RS_VER = '12';   // bump when runsheet.html changes
+const RS_VER = '13';   // bump when runsheet.html changes
 let RS_SYNCED = false;   // has the frame been given the shared copy yet?
 let RS_READY = false, RS_LAST = '', RS_DIRTY = false, _rsT = null;
 function rsFrame(){ return $('#rs-frame'); }
