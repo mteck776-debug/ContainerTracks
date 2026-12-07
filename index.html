@@ -621,7 +621,7 @@ function render(){
 /* ---------- Run Sheet (runsheet.html in a frame) ----------
    The run sheet keeps working on its own; every change it makes is posted up here,
    stored in S.runsheet and synced like everything else (Firestore settings/runsheet). */
-const RS_VER = '13';   // bump when runsheet.html changes
+const RS_VER = '14';   // bump when runsheet.html changes
 let RS_SYNCED = false;   // has the frame been given the shared copy yet?
 let RS_READY = false, RS_LAST = '', RS_DIRTY = false, _rsT = null;
 function rsFrame(){ return $('#rs-frame'); }
@@ -680,7 +680,14 @@ addEventListener('message', ev => {
   const m = ev.data || {};
   if (m.type === 'runsheet-ready'){
     RS_READY = true; RS_SYNCED = false; RS_LAST = m.state;
-    rsPost();
+    rsPost(); altListenSoon();
+  }
+  if (m.type === 'allotrac-fetch'){          // ☁ Fetch from Allotrac: ask the home server through Firebase
+    if (YARD) return;
+    if (!CLOUD || !CLOUD.loaded) return altPost({ type: 'allotrac-status', msg: '<span class="bad">Not connected to the cloud yet. Try again in a moment.</span>' });
+    altListen();
+    CLOUD.F.setDoc(CLOUD.F.doc(CLOUD.db, 'allotrac', 'request'), { id: String(m.id), date: String(m.date), at: Date.now() })
+      .catch(e => altPost({ type: 'allotrac-status', msg: '<span class="bad">Could not send the request: ' + esc(e.message || e) + '. (Has the new firestore.rules been published?)</span>' }));
   }
   if (m.type === 'runsheet-save'){
     if (YARD || !RS_SYNCED) return;
@@ -691,6 +698,22 @@ addEventListener('message', ev => {
     _rsT = setTimeout(() => { save(); RS_DIRTY = false; }, 600);    // typing → one write, not one per key
   }
 });
+/* home server → Run Sheet: the server writes allotrac/result (and a heartbeat); pass them to the frame */
+let ALT_UNSUB = null;
+const altPost = m => { try { rsFrame().contentWindow.postMessage(m, location.origin); } catch(_){} };
+function altListen(){
+  if (ALT_UNSUB || !CLOUD || !CLOUD.loaded) return;
+  const { F, db } = CLOUD;
+  ALT_UNSUB = F.onSnapshot(F.collection(db, 'allotrac'), snap => {
+    snap.docChanges().forEach(ch => {
+      if (ch.type === 'removed') return;
+      const d = ch.doc.data();
+      if (ch.doc.id === 'heartbeat') altPost({ type: 'allotrac-hb', at: d.at });
+      if (ch.doc.id === 'result') altPost({ type: 'allotrac-result', ...d });
+    });
+  }, e => console.warn('allotrac', e));
+}
+function altListenSoon(n = 0){ altListen(); if (!ALT_UNSUB && n < 30) setTimeout(() => altListenSoon(n + 1), 1000); }
 /* Ctrl+P on the Run Sheet tab prints the sheet, not the app */
 addEventListener('keydown', e => {
   if (view === 'runsheet' && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p'){

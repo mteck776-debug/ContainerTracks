@@ -1,0 +1,5 @@
+server/allotrac/.env
+server/allotrac/service-account*.json
+server/allotrac/node_modules/
+server/allotrac/browser-profile/
+server/allotrac/last-fetch.txt

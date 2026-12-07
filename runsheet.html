@@ -178,7 +178,7 @@ body.editing .tctl{display:block}
 <div id="viewBar" class="noprint"></div>
 <div id="layout">
   <div id="side" class="noprint">
-  <section id="imp"><strong>Paste the Allotrac page here</strong><div class="sm">On the Allotrac jobs page for the day: Ctrl+A, Ctrl+C. Then come back here and press <b>Fill from clipboard</b> (or paste into the box). The sheet fills itself.</div><textarea id="impText" placeholder="Paste here…"></textarea><div class="row"><button id="btnClip" style="background:#2563eb;font-weight:600">📋 Fill from clipboard</button><button id="btnImp">Fill the sheet</button></div><div id="impMsg"></div></section>
+  <section id="imp"><strong>Paste the Allotrac page here</strong><div class="sm">On the Allotrac jobs page for the day: Ctrl+A, Ctrl+C. Then come back here and press <b>Fill from clipboard</b> (or paste into the box). The sheet fills itself.</div><textarea id="impText" placeholder="Paste here…"></textarea><div class="row"><button id="btnFetch" style="background:#7c3aed;font-weight:600" title="Asks the home server to read today's jobs from Allotrac">☁ Fetch from Allotrac</button><button id="btnClip" style="background:#2563eb;font-weight:600">📋 Fill from clipboard</button><button id="btnImp">Fill the sheet</button></div><div id="impMsg"></div></section>
   <aside id="shotPane" tabindex="0">
     <div class="empty"><strong>Paste the email screenshot here</strong><br>Press <b>Ctrl+V</b> (or drop the image on this box)<br><br><label class="btn" style="background:#475569;color:#fff;padding:6px 10px;border-radius:6px;cursor:pointer">…or choose an image<input type="file" id="shotIn" accept="image/*" hidden></label></div>
     <img id="shot" alt="Email screenshot" title="Click to zoom">
@@ -419,7 +419,7 @@ function applyLock(){
   document.body.classList.toggle('locked',L);
   var b=$('btnConfirm');b.textContent=L?'Edit run sheet':'Confirm run sheet';b.classList.toggle('locked',L);
   b.title=L?'Unlock to make changes. Circled items are kept.':'Lock the sheet, then tap letters and commodities as they are done';
-  ['dateIn','btnTom','btnLast','btnEdit','btnNew','btnImp','btnClip','impText'].forEach(function(id){if($(id))$(id).disabled=L;});
+  ['dateIn','btnTom','btnLast','btnEdit','btnNew','btnImp','btnClip','btnFetch','impText'].forEach(function(id){if($(id))$(id).disabled=L;});
   document.querySelectorAll('#sheet input,#sheet select').forEach(function(el){el.disabled=L||VIEWONLY;});
   if(VIEWONLY&&$('notes'))$('notes').readOnly=true;
   if(L){var n=Object.keys(conf().m||{}).length;
@@ -686,6 +686,32 @@ function runImport(){
   var r=importAllotrac(txt);$('impMsg').innerHTML=r.msg;
 }
 $('btnImp').addEventListener('click',runImport);
+/* ☁ Fetch from Allotrac: MRF Life passes the request to the home server (through Firebase); the server logs in to Allotrac, reads the day's jobs and sends the text back */
+var ALT={req:null,t:null,hb:0};
+function altMsg(h){$('impMsg').innerHTML=h;}
+$('btnFetch').addEventListener('click',function(){
+  if(!EMBED)return altMsg('<span class="bad">Open the Run Sheet from MRF Life to fetch from Allotrac.</span>');
+  ALT.req='r'+Date.now();
+  var off=ALT.hb&&Date.now()-ALT.hb>180000?' <span class="bad">(The home server was last seen '+Math.round((Date.now()-ALT.hb)/60000)+' min ago, it may be off.)</span>':'';
+  altMsg('Asking the home server for '+st.date+'… this can take up to a minute.'+off);
+  try{parent.postMessage({type:'allotrac-fetch',id:ALT.req,date:st.date},location.origin);}catch(e){}
+  clearTimeout(ALT.t);
+  ALT.t=setTimeout(function(){if(ALT.req){ALT.req=null;altMsg('<span class="bad">The home server didn’t answer. Is it switched on and running? You can still copy and paste.</span>');}},90000);
+});
+window.addEventListener('message',function(ev){
+  if(ev.origin!==location.origin||ev.source!==window.parent)return;
+  var m=ev.data||{};
+  if(m.type==='allotrac-hb'){ALT.hb=m.at||0;return;}
+  if(m.type==='allotrac-status'){altMsg(m.msg||'');return;}
+  if(m.type!=='allotrac-result')return;
+  var mine=!!ALT.req&&m.reqId===ALT.req;
+  if(mine){clearTimeout(ALT.t);ALT.req=null;}
+  if(!m.ok){if(mine)altMsg('<span class="bad">Allotrac fetch failed: '+esc(m.error||'unknown error')+'</span>');return;}
+  var empty=!Object.keys(st.cells||{}).length&&!Object.keys(st.over||{}).length;
+  /* an answer to my button always fills; the server's morning run only fills an empty sheet for the same day */
+  if(locked()||!m.text)return;
+  if(mine||(m.auto&&m.date===st.date&&empty)){$('impText').value=m.text;runImport();}
+});
 /* one click: read whatever was copied from Allotrac and fill the sheet (the browser asks once for clipboard access) */
 $('btnClip').addEventListener('click',function(){
   var bad=function(m){$('impMsg').innerHTML='<span class="bad">'+m+'</span>';};

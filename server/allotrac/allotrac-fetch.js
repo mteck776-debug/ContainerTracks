@@ -1,0 +1,136 @@
+'use strict';
+/*  Allotrac → Run Sheet helper (runs on the home server).
+ *  - Watches Firestore doc  allotrac/request  (written by the Run Sheet's "☁ Fetch from Allotrac" button)
+ *  - Logs in to Allotrac, opens the Reorganizer for the asked date, copies the page text
+ *  - Writes it to  allotrac/result  (the Run Sheet fills itself from that text, same as a paste)
+ *  - Every morning at AUTO_TIME it does today's date by itself
+ *  - Writes allotrac/heartbeat every minute so the Run Sheet can tell the server is alive
+ *  Run once to test:  node allotrac-fetch.js --once [YYYY-MM-DD]      Run for real:  node allotrac-fetch.js
+ */
+const fs = require('fs'), path = require('path');
+
+/* ---- tiny .env reader (no extra package) ---- */
+try {
+  fs.readFileSync(path.join(__dirname, '.env'), 'utf8').split(/\r?\n/).forEach(l => {
+    const m = l.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/);
+    if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+  });
+} catch (e) { /* no .env: rely on real environment variables */ }
+
+const E = process.env;
+const URL_ = E.ALLOTRAC_URL || 'https://coex.allotrac.com.au/index.php?module=job&controller=item&task=organiser';
+const HEADLESS = (E.HEADLESS || 'true') !== 'false';
+const PROFILE = path.join(__dirname, 'browser-profile');      // keeps the Allotrac login between runs
+const log = (...a) => console.log(new Date().toLocaleString('en-AU'), ...a);
+
+const pad = n => String(n).padStart(2, '0');
+const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const dmy = iso => iso.split('-').reverse().join('-');         // 2026-12-07 → 07-12-2026 (Allotrac's format)
+
+/* ---- read one day from Allotrac ---- */
+async function readAllotrac(dateISO) {
+  const { chromium } = require('playwright');
+  const ctx = await chromium.launchPersistentContext(PROFILE, {
+    headless: HEADLESS, viewport: { width: 1900, height: 1000 },
+    ...(E.CHROME_PATH ? { executablePath: E.CHROME_PATH } : {}), args: ['--no-sandbox']
+  });
+  try {
+    const page = ctx.pages()[0] || await ctx.newPage();
+    page.setDefaultTimeout(30000);
+    await page.goto(URL_, { waitUntil: 'domcontentloaded' });
+
+    /* log in if Allotrac shows its login form */
+    await page.waitForTimeout(1500);
+    if (await page.locator('input[type=password]:visible').count()) {
+      if (!E.ALLOTRAC_USER || !E.ALLOTRAC_PASS) throw new Error('Allotrac asked for a login but ALLOTRAC_USER / ALLOTRAC_PASS are not set in .env');
+      log('logging in to Allotrac');
+      const user = page.locator('input[type=text]:visible, input[type=email]:visible, input:not([type]):visible').first();
+      await user.fill(E.ALLOTRAC_USER);
+      await page.locator('input[type=password]:visible').first().fill(E.ALLOTRAC_PASS);
+      await page.keyboard.press('Enter');
+      await page.waitForLoadState('domcontentloaded');
+      await page.waitForTimeout(2500);
+      if (await page.locator('input[type=password]:visible').count()) throw new Error('Allotrac login was refused (wrong user/password?)');
+      await page.goto(URL_, { waitUntil: 'domcontentloaded' });
+    }
+    await page.waitForSelector('#jobsdate', { state: 'attached' });
+
+    /* pick the date the way a person does: Search Filters → date box → calendar */
+    const want = dmy(dateISO);
+    if ((await page.inputValue('#jobsdate')) !== want) {
+      if (!(await page.locator('#jobsdate').isVisible())) await page.locator('a.link_filters').click();
+      await page.locator('#jobsdate').locator('xpath=..').locator('.Zebra_DatePicker_Icon').click();
+      const [Y, M, D] = dateISO.split('-').map(Number);
+      for (let i = 0; i < 36; i++) {                               // walk the calendar to the right month
+        const cap = (await page.locator('.Zebra_DatePicker:not(.dp_hidden) .dp_caption').first().innerText()).trim();
+        const d0 = new Date(cap + ' 1'); const diff = (Y - d0.getFullYear()) * 12 + (M - 1 - d0.getMonth());
+        if (!diff) break;
+        await page.locator('.Zebra_DatePicker:not(.dp_hidden) ' + (diff < 0 ? '.dp_previous' : '.dp_next')).first().click();
+      }
+      await page.locator('.Zebra_DatePicker:not(.dp_hidden) .dp_daypicker td:not(.dp_not_in_month):not(.dp_disabled)', { hasText: new RegExp('^' + D + '$') }).first().click();
+      await page.waitForTimeout(500);
+      if ((await page.inputValue('#jobsdate')) !== want) throw new Error('Could not set the Allotrac date to ' + want);
+      await page.waitForLoadState('networkidle').catch(() => {});
+      await page.waitForTimeout(3000);                             // let the jobs redraw
+    } else {
+      await page.waitForLoadState('networkidle').catch(() => {});
+      await page.waitForTimeout(1500);
+    }
+    const text = await page.evaluate(() => document.body.innerText);
+    if (!/Reorganizer/i.test(text)) throw new Error('That did not look like the Allotrac Reorganizer page');
+    return text;
+  } finally { await ctx.close(); }
+}
+
+/* ---- Firebase ---- */
+function initFirebase() {
+  const admin = require('firebase-admin');
+  const keyPath = path.resolve(__dirname, E.SERVICE_ACCOUNT || './service-account.json');
+  admin.initializeApp({ credential: admin.credential.cert(require(keyPath)) });
+  return admin.firestore();
+}
+
+async function runFetch(db, reqId, dateISO, auto) {
+  log('fetching', dateISO, auto ? '(morning run)' : '(requested)');
+  const out = { reqId, date: dateISO, at: Date.now(), auto: !!auto, ok: false, text: '', error: '' };
+  try {
+    out.text = (await readAllotrac(dateISO)).slice(0, 900000);
+    out.ok = true; log('ok,', out.text.length, 'characters');
+  } catch (e) { out.error = String(e.message || e).slice(0, 300); log('FAILED:', out.error); }
+  if (db) await db.collection('allotrac').doc('result').set(out);
+  return out;
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  if (args[0] === '--once') {                                      // test run: node allotrac-fetch.js --once [date]
+    const d = args[1] || todayISO();
+    const out = await runFetch(null, 'test', d, false);
+    if (out.ok) { fs.writeFileSync(path.join(__dirname, 'last-fetch.txt'), out.text); log('saved last-fetch.txt'); }
+    process.exit(out.ok ? 0 : 1);
+  }
+  const db = initFirebase();
+  let busy = Promise.resolve(), lastId = null, lastAuto = null;
+  const queue = fn => (busy = busy.then(fn).catch(e => log('error', e)));
+
+  db.collection('allotrac').doc('request').onSnapshot(snap => {
+    const r = snap.data(); if (!r || r.id === lastId) return;
+    if (lastId === null && Date.now() - (r.at || 0) > 5 * 60000) { lastId = r.id; return; }   // ignore an old request left from before we started
+    lastId = r.id;
+    queue(() => runFetch(db, r.id, r.date || todayISO(), false));
+  }, e => log('listen error', e.message));
+
+  const beat = () => db.collection('allotrac').doc('heartbeat').set({ at: Date.now() }).catch(e => log('heartbeat', e.message));
+  beat(); setInterval(beat, 60000);
+
+  setInterval(() => {                                              // morning auto-fill
+    if (!E.AUTO_TIME) return;
+    const n = new Date(), hhmm = pad(n.getHours()) + ':' + pad(n.getMinutes());
+    const days = (E.AUTO_DAYS || '1,2,3,4,5,6').split(',').map(Number);
+    if (hhmm === E.AUTO_TIME && days.includes(n.getDay()) && lastAuto !== todayISO()) {
+      lastAuto = todayISO(); queue(() => runFetch(db, 'auto-' + todayISO(), todayISO(), true));
+    }
+  }, 20000);
+  log('Allotrac helper running. Morning run:', E.AUTO_TIME || 'off');
+}
+main().catch(e => { log('fatal', e); process.exit(1); });
