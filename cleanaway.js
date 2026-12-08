@@ -135,7 +135,7 @@ function cleanawayDrawList(){
     return `<div onclick="cleanawayFocus('${esc(t.name)}')" style="cursor:pointer;padding:8px;border:1px solid ${sel ? '#1d4ed8' : '#e2e8f0'};border-radius:8px;margin-bottom:6px;background:${sel ? '#eff6ff' : '#fff'};opacity:${st.k === 'stale' ? .6 : 1}">
       <div style="display:flex;align-items:center;gap:8px"><i style="width:12px;height:12px;border-radius:50%;background:${st.c};display:inline-block"></i><b>${esc(t.name)}</b>${cleanawayRego(t.name) ? `<span style="font-weight:600;background:#f1f5f9;border-radius:5px;padding:1px 6px">${esc(cleanawayRego(t.name))}</span>` : ''}<small style="color:#64748b">${esc(t.type)}</small><span style="flex:1"></span><small>${cleanawayAgo(st.mins)}</small></div>
       <div style="font-size:13px;margin-top:2px">${st.label}${t.street ? ' · ' + esc(t.street) : ''}</div>
-      ${t.driver ? `<div style="font-size:12px;color:#334155">${esc(t.driver)} <span style="color:${t.loggedOn ? '#16a34a' : '#9ca3af'}">${t.loggedOn ? '● logged on' : '○ logged off'}</span></div>` : ''}
+      ${t.driver ? `<div style="font-size:12px;color:#334155">${esc(t.driver)}${t.loggedOn === undefined ? '' : ` <span style="color:${t.loggedOn ? '#16a34a' : '#9ca3af'}">${t.loggedOn ? '● logged on' : '○ logged off'}</span>`}${t.round ? ` <span style="color:#64748b">· ${esc(t.round)}</span>` : ''}</div>` : ''}
       ${t.job ? `<div style="font-size:12px;color:#64748b">${esc(t.job)}</div>` : ''}
       ${t.total ? `<div style="font-size:12px;color:#64748b">Round ${t.done ?? 0} / ${t.total} jobs</div>` : ''}</div>`;
   }).join('') : `<p style="color:#64748b">${CLEAN.at ? 'No trucks to show.' : 'No positions yet.'}</p>`;

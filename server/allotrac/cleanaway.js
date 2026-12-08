@@ -13,7 +13,7 @@ function start(db, E, log, headless) {
   const every = Math.max(20, +(E.CLEANAWAY_SECONDS || 60)) * 1000;
   const hFrom = +(E.CLEANAWAY_FROM || 4), hTo = +(E.CLEANAWAY_TO || 19);
   const doc = db.collection('cleanaway').doc('trucks');
-  let ctx = null, page = null, busy = false, lastErr = '';
+  let lastDrvErr = '', ctx = null, page = null, busy = false, lastErr = '';
   const countVisits = require('./visits').makeCounter(db, 'visits-');
   const withinHours = () => { const h = new Date().getHours(); return h >= hFrom && h < hTo; };
   async function open() {
@@ -58,6 +58,31 @@ function start(db, E, log, headless) {
       return { j: await res.json() };
     }, u);
   }
+  /* Who is driving what today: each round's Resources tab pairs a Driver with the truck. Cached 15 minutes (one request per round). */
+  let assign = { day: '', at: 0, map: {} };
+  const pad2 = n => String(n).padStart(2, '0');
+  async function drivers() {
+    const d = new Date(), day = d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+    if (assign.day === day && Date.now() - assign.at < 15 * 60000) return assign.map;
+    const out = await page.evaluate(async ([base, contract, day]) => {
+      const h = { credentials: 'include', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } };
+      const get = async u => { const r = await fetch(u, h); if (!r.ok) throw new Error(r.status + ''); return r.json(); };
+      const rounds = await get(base + '/map/round-instances/basic-data?layerType=resources&contractId=' + contract + '&fromDate=' + day + 'T00%3A00%3A00&toDate=' + day + 'T23%3A59%3A00&fixedLayer=true');
+      const map = {};
+      for (const r of rounds) {
+        let res; try { res = await get(base + '/map/round-instances/' + r.roundInstanceId + '/resources?scheduledDate=' + day); } catch (e) { continue; }
+        const ds = res.filter(x => /driver/i.test(x.resourceType || '')).map(x => x.resource);
+        for (const v of res.filter(x => !/driver|loader|offsider|crew|operator/i.test(x.resourceType || ''))) {
+          const a = map[v.id] = map[v.id] || { drivers: [], rounds: [] };
+          ds.forEach(n => { if (n && !a.drivers.includes(n)) a.drivers.push(n); });
+          const rn = ((r.roundGroup || '') + ' ' + (r.round || '')).trim(); if (rn && !a.rounds.includes(rn)) a.rounds.push(rn);
+        }
+      }
+      return map;
+    }, [BASE, contract, day]);
+    assign = { day, at: Date.now(), map: out };
+    return out;
+  }
   const seenMs = s => { if (!s) return 0; const t = /([zZ]|[+-]\d\d:?\d\d)$/.test(s) ? Date.parse(s) : Date.parse(s + '+10:00'); return isNaN(t) ? 0 : t; };   // ECHO gives Brisbane time with no zone
   async function poll() {
     if (busy) return; busy = true;
@@ -66,10 +91,12 @@ function start(db, E, log, headless) {
       let r = await readOnce();
       if (r.bad) { await login(); r = await readOnce(); }
       if (r.bad) throw new Error('ECHO did not return trucks (' + r.bad + ')');
+      let asg = assign.map; try { asg = await drivers(); } catch (e) { if (String(e.message || e) !== lastDrvErr) log('Cleanaway drivers:', String(e.message || e).slice(0, 120)); lastDrvErr = String(e.message || e); }
       const trucks = (r.j.resources || []).filter(x => x.position && x.position.lat != null).map(x => ({
         id: x.id, name: String(x.name || ''), type: String(x.type || ''), lat: +x.position.lat, lon: +x.position.lon,
         speed: Math.round((+x.speed || 0) * 10) / 10, heading: x.heading == null ? '' : String(x.heading), street: String(x.positionDescription || ''),
-        seen: seenMs(x.positionDate), done: x.roundCompletedTasks == null ? null : +x.roundCompletedTasks, total: x.roundTotalTasks == null ? null : +x.roundTotalTasks
+        seen: seenMs(x.positionDate), done: x.roundCompletedTasks == null ? null : +x.roundCompletedTasks, total: x.roundTotalTasks == null ? null : +x.roundTotalTasks,
+        driver: ((asg[x.id] || {}).drivers || []).join(', '), round: ((asg[x.id] || {}).rounds || []).join(', ')
       }));
       await doc.set({ at: Date.now(), checked: Date.now(), ok: true, error: '', trucks });
       await countVisits(trucks).catch(e => log('Cleanaway visits:', String(e.message || e).slice(0, 150)));
