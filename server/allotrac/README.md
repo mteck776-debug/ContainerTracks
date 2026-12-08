@@ -37,3 +37,7 @@ The office picks which trucks to show with **Choose trucks** on the tab. Publish
 
 Recovery Way visits: on the Cleanaway tab press **Set Recovery Way spot** and click the yard on the map (the radius defaults to 200 m and can be changed
 under Choose trucks & regos). The helper then counts each truck's visits every day (stored in Firestore `cleanaway/visits-YYYY-MM-DD`). Copy the new `cleanaway.js` and restart the helper.
+
+## MAMS tracker (Tracker tab → MAMS)
+If `ALLOTRAC_USER` / `ALLOTRAC_PASS` are set, the helper also reads the MAMS (Coex) Tracker page every 60s between 4:00 and 19:00 and writes `cleanaway/mams`.
+Optional in `.env`: `MAMS_SECONDS=60`, `MAMS_FROM=4`, `MAMS_TO=19`, `MAMS_TRACK=off` (turn it off). Visits to Recovery Way are counted for both fleets by `visits.js`.

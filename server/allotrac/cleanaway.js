@@ -14,27 +14,7 @@ function start(db, E, log, headless) {
   const hFrom = +(E.CLEANAWAY_FROM || 4), hTo = +(E.CLEANAWAY_TO || 19);
   const doc = db.collection('cleanaway').doc('trucks');
   let ctx = null, page = null, busy = false, lastErr = '';
-  const settingsDoc = db.collection('cleanaway').doc('settings');
-  const dayKey = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-  const metres = (a, b, c, d) => { const R = 6371000, r = x => x * Math.PI / 180, dl = r(c - a), dg = r(d - b);
-    const h = Math.sin(dl / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(dg / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
-  let vDay = '', vList = null, outCount = {};
-  /* count each truck's visits to the yard spot (office sets it on the Cleanaway tab): in = first fix inside, out = two fixes in a row outside */
-  async function countVisits(trucks) {
-    const set = (await settingsDoc.get()).data(), y = set && set.yard;
-    if (!y || y.lat == null) return;
-    const key = dayKey(), ref = db.collection('cleanaway').doc('visits-' + key);
-    if (vDay !== key) { vDay = key; vList = ((await ref.get()).data() || {}).visits || []; outCount = {}; }
-    let changed = false; const now = Date.now();
-    trucks.forEach(t => {
-      if (!t.seen || now - t.seen > 15 * 60000) return;                      // no recent signal: leave things as they are
-      const inside = metres(t.lat, t.lon, y.lat, y.lon) <= (y.r || 200), open = vList.find(v => v.n === t.name && !v.out);
-      if (inside) { outCount[t.name] = 0; if (!open) { vList.push({ n: t.name, in: now, out: 0 }); changed = true; } }
-      else if (open) { outCount[t.name] = (outCount[t.name] || 0) + 1; if (outCount[t.name] >= 2) { open.out = now; changed = true; } }
-    });
-    if (changed) await ref.set({ date: key, visits: vList, at: now });
-  }
-
+  const countVisits = require('./visits').makeCounter(db, 'visits-');
   const withinHours = () => { const h = new Date().getHours(); return h >= hFrom && h < hTo; };
   async function open() {
     if (ctx) return;

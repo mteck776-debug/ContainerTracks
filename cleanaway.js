@@ -1,7 +1,17 @@
 /* Cleanaway tab: live map + list of the Cleanaway (ECHO) trucks.
    The home helper (server/allotrac) posts positions to Firestore  cleanaway/trucks  about once a minute;
    the office chooses which trucks to show (cleanaway/picks). Leaflet + OpenStreetMap draw the map. */
-const CLEAN = { trucks: [], at: 0, checked: 0, ok: true, error: '', picks: null, unsub: null, map: null, layer: null, markers: {}, fitted: false, panel: false, err: '', sel: null, yard: null, regos: {}, visits: {}, vDay: '', setYard: false, yardCircle: null };
+/* two sources share this tab: 'cleanaway' (ECHO) and 'mams' (Allotrac/Coex). Per-source data sits in SRCDATA; CLEAN.x reads the active one. */
+const CL_PER = ['trucks', 'at', 'checked', 'ok', 'error', 'picks', 'regos', 'visits', 'vDay'];
+const CL_NEW = () => ({ trucks: [], at: 0, checked: 0, ok: true, error: '', picks: null, regos: {}, visits: {}, vDay: '' });
+const SRCDATA = { cleanaway: CL_NEW(), mams: CL_NEW() };
+let CL_SRC = 'cleanaway'; try { if (localStorage.getItem('trk-src') === 'mams') CL_SRC = 'mams'; } catch (e) {}
+const CLEAN = new Proxy({ unsub: null, map: null, layer: null, markers: {}, fitted: false, panel: false, err: '', sel: null, yard: null, setYard: false, yardCircle: null }, {
+  get: (t, k) => CL_PER.includes(k) ? SRCDATA[CL_SRC][k] : t[k],
+  set: (t, k, v) => { if (CL_PER.includes(k)) SRCDATA[CL_SRC][k] = v; else t[k] = v; return true; }
+});
+const CL_LABEL = { cleanaway: 'Cleanaway', mams: 'MAMS' };
+const clDocIds = () => CL_SRC === 'mams' ? { trucks: 'mams', picks: 'picks-mams', visits: 'visits-mams-' } : { trucks: 'trucks', picks: 'picks', visits: 'visits-' };
 
 function cleanawayListen(){
   if (CLEAN.unsub || !CLOUD || !CLOUD.loaded) return;
@@ -10,11 +20,14 @@ function cleanawayListen(){
   const un = F.onSnapshot(F.collection(db, 'cleanaway'), snap => {
     snap.forEach(d => {
       const x = d.data();
-      if (d.id === 'trucks'){ CLEAN.trucks = x.trucks || CLEAN.trucks; CLEAN.at = x.at || CLEAN.at; CLEAN.checked = x.checked || 0; CLEAN.ok = x.ok !== false; CLEAN.error = x.error || ''; }
-      if (d.id === 'picks') CLEAN.picks = Array.isArray(x.names) ? x.names : null;
       if (d.id === 'settings') CLEAN.yard = x.yard && x.yard.lat != null ? x.yard : null;
-      if (d.id === 'regos') CLEAN.regos = x.map || {};
-      if (d.id.startsWith('visits-')) CLEAN.visits[d.id.slice(7)] = x.visits || [];
+      [['cleanaway', 'trucks', 'picks', 'visits-', 'regos'], ['mams', 'mams', 'picks-mams', 'visits-mams-', null]].forEach(([src, tid, pid, vp, rid]) => {
+        const D = SRCDATA[src];
+        if (d.id === tid){ D.trucks = x.trucks || D.trucks; D.at = x.at || D.at; D.checked = x.checked || 0; D.ok = x.ok !== false; D.error = x.error || ''; if (src === 'mams') D.regos = Object.fromEntries((D.trucks || []).filter(t => t.rego).map(t => [t.name, t.rego])); }
+        if (d.id === pid) D.picks = Array.isArray(x.names) ? x.names : null;
+        if (rid && d.id === rid) D.regos = x.map || {};
+        if (d.id.startsWith(vp) && !(src === 'cleanaway' && d.id.startsWith('visits-mams-'))) D.visits[d.id.slice(vp.length)] = x.visits || [];
+      });
     });
     CLEAN.err = '';
     if (view === 'cleanaway') cleanawayRefresh();
@@ -41,7 +54,7 @@ const cleanawayShown = () => {
 function cleanawayState(t){
   const mins = t.seen ? Math.round((Date.now() - t.seen) / 60000) : 99999;
   if (mins > 60) return { k: 'stale', c: '#9ca3af', label: 'No signal ' + (mins < 1440 ? Math.round(mins / 60) + ' h' : Math.round(mins / 1440) + ' d'), mins };
-  if (t.speed > 2) return { k: 'move', c: '#16a34a', label: 'Moving ' + Math.round(t.speed) + ' km/h', mins };
+  if (t.speed > 2) return { k: 'move', c: '#16a34a', label: CL_SRC === 'mams' ? 'Moving' : 'Moving ' + Math.round(t.speed) + ' km/h', mins };
   return { k: 'stop', c: '#d97706', label: 'Stopped', mins };
 }
 const cleanawayToday = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -55,8 +68,10 @@ function renderCleanaway(){
   CLEAN.map = null; CLEAN.markers = {}; CLEAN.fitted = false;
   $('#main').innerHTML = `<div class="panel" style="padding:10px">
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
-      <h2 style="margin:0">Cleanaway trucks</h2><span id="cl-status"></span><span style="flex:1"></span>
-      ${YARD ? '' : '<button id="cl-yardbtn" onclick="cleanawayYardMode()">Set Recovery Way spot</button><button id="cl-pick" onclick="CLEAN.panel=!CLEAN.panel;cleanawayDrawList()">Choose trucks &amp; regos</button>'}
+      <h2 style="margin:0">Trackers</h2>
+      <span style="display:inline-flex;gap:4px;background:#eef1f4;border-radius:10px;padding:3px">${['cleanaway', 'mams'].map(k => `<button onclick="cleanawaySrc('${k}')" style="border:0;border-radius:8px;padding:6px 16px;font-weight:700;cursor:pointer;background:${CL_SRC === k ? '#1d4ed8' : 'transparent'};color:${CL_SRC === k ? '#fff' : '#334155'}">${CL_LABEL[k]}</button>`).join('')}</span>
+      <span id="cl-status"></span><span style="flex:1"></span>
+      ${YARD ? '' : '<button id="cl-yardbtn" onclick="cleanawayYardMode()">Set Recovery Way spot</button><button id="cl-pick" onclick="CLEAN.panel=!CLEAN.panel;cleanawayDrawList()">Choose trucks' + (CL_SRC === 'mams' ? '' : ' &amp; regos') + '</button>'}
     </div>
     <div id="cl-err" class="bad" style="color:#b91c1c;margin:4px 0"></div>
     <div id="cl-pickbox"></div>
@@ -75,6 +90,7 @@ function renderCleanaway(){
   }).catch(e => { const x = document.getElementById('cl-err'); if (x) x.textContent = e.message; cleanawayDrawList(); });
   cleanawayDrawList(); cleanawayDrawVisits();
 }
+function cleanawaySrc(k){ if (k === CL_SRC) return; CL_SRC = k; try { localStorage.setItem('trk-src', k); } catch (e) {} CLEAN.sel = null; CLEAN.panel = false; renderCleanaway(); }
 function cleanawayRefresh(){
   if (!document.getElementById('cl-map')) return renderCleanaway();
   cleanawayDrawList(); cleanawayDrawMap(); cleanawayDrawVisits();
@@ -102,23 +118,25 @@ function cleanawayDrawList(){
   const age = CLEAN.at ? Math.round((Date.now() - CLEAN.at) / 60000) : null, chk = CLEAN.checked ? Math.round((Date.now() - CLEAN.checked) / 60000) : null;
   s.innerHTML = !CLEAN.at ? '<span class="pill warn">Waiting for the first update from the home server</span>'
     : (chk != null && chk > 5) ? `<span class="pill warn" title="Positions below are from the last successful update">Home server not checking · last update ${cleanawayAgo(age)}</span>`
-    : !CLEAN.ok ? `<span class="pill warn" title="${esc(CLEAN.error)}">ECHO problem · last update ${cleanawayAgo(age)}</span>`
+    : !CLEAN.ok ? `<span class="pill warn" title="${esc(CLEAN.error)}">${CL_SRC === 'mams' ? 'Allotrac' : 'ECHO'} problem · last update ${cleanawayAgo(age)}</span>`
     : `<span class="pill" style="background:#e5f4ea;color:var(--good)">● Updated ${cleanawayAgo(age)}</span>`;
-  const e = document.getElementById('cl-err'); if (e) e.textContent = CLEAN.err || (!CLEAN.ok && CLEAN.error ? 'ECHO: ' + CLEAN.error : '');
+  const e = document.getElementById('cl-err'); if (e) e.textContent = CLEAN.err || (!CLEAN.ok && CLEAN.error ? (CL_SRC === 'mams' ? 'Allotrac: ' : 'ECHO: ') + CLEAN.error : '');
   /* office: choose which trucks show */
   const pb = document.getElementById('cl-pickbox');
   if (pb) pb.innerHTML = (CLEAN.panel && !YARD) ? `<div style="border:1px solid #cbd5e1;border-radius:8px;padding:8px;margin-bottom:8px">
-      <div style="margin-bottom:6px"><b>Which trucks should the office and yard see?</b> <small>(type each truck's rego in its box)</small> <small>${CLEAN.picks && CLEAN.picks.length ? CLEAN.picks.length + ' chosen' : 'None chosen yet, so all are shown'}</small>
+      <div style="margin-bottom:6px"><b>Which trucks should the office and yard see?</b>${CL_SRC === 'mams' ? '' : ` <small>(type each truck's rego in its box)</small>`} <small>${CLEAN.picks && CLEAN.picks.length ? CLEAN.picks.length + ' chosen' : 'None chosen yet, so all are shown'}</small>
         <button style="margin-left:8px" onclick="cleanawayPickAll()">Show all</button>
         ${CLEAN.yard ? `<span style="margin-left:16px">Recovery Way radius <input type="number" min="50" max="1000" step="50" value="${CLEAN.yard.r || 200}" onchange="cleanawayRadius(this.value)" style="width:80px"> m</span>` : ''}</div>
       <div style="display:flex;flex-wrap:wrap;gap:4px 14px">${CLEAN.trucks.slice().sort((a, b) => a.name.localeCompare(b.name)).map(t =>
-        `<span style="white-space:nowrap"><label><input type="checkbox" ${CLEAN.picks && CLEAN.picks.includes(t.name) ? 'checked' : ''} onchange="cleanawayPick('${esc(t.name)}',this.checked)"> ${esc(t.name)} <small style="color:#64748b">${esc(t.type)}</small></label> <input value="${esc(cleanawayRego(t.name))}" placeholder="rego" onchange="cleanawayRegoSet('${esc(t.name)}',this.value)" style="width:90px;text-transform:uppercase"></span>`).join('') || '<small>No trucks received yet.</small>'}</div></div>` : '';
+        `<span style="white-space:nowrap"><label><input type="checkbox" ${CLEAN.picks && CLEAN.picks.includes(t.name) ? 'checked' : ''} onchange="cleanawayPick('${esc(t.name)}',this.checked)"> ${esc(t.name)} <small style="color:#64748b">${esc(t.type)}</small></label> ${CL_SRC === 'mams' ? '' : `<input value="${esc(cleanawayRego(t.name))}" placeholder="rego" onchange="cleanawayRegoSet('${esc(t.name)}',this.value)" style="width:90px;text-transform:uppercase">`}</span>`).join('') || '<small>No trucks received yet.</small>'}</div></div>` : '';
   const list = cleanawayShown();
   document.getElementById('cl-list').innerHTML = list.length ? list.map(t => {
     const st = cleanawayState(t), sel = CLEAN.sel === t.name;
     return `<div onclick="cleanawayFocus('${esc(t.name)}')" style="cursor:pointer;padding:8px;border:1px solid ${sel ? '#1d4ed8' : '#e2e8f0'};border-radius:8px;margin-bottom:6px;background:${sel ? '#eff6ff' : '#fff'};opacity:${st.k === 'stale' ? .6 : 1}">
       <div style="display:flex;align-items:center;gap:8px"><i style="width:12px;height:12px;border-radius:50%;background:${st.c};display:inline-block"></i><b>${esc(t.name)}</b>${cleanawayRego(t.name) ? `<span style="font-weight:600;background:#f1f5f9;border-radius:5px;padding:1px 6px">${esc(cleanawayRego(t.name))}</span>` : ''}<small style="color:#64748b">${esc(t.type)}</small><span style="flex:1"></span><small>${cleanawayAgo(st.mins)}</small></div>
       <div style="font-size:13px;margin-top:2px">${st.label}${t.street ? ' · ' + esc(t.street) : ''}</div>
+      ${t.driver ? `<div style="font-size:12px;color:#334155">${esc(t.driver)} <span style="color:${t.loggedOn ? '#16a34a' : '#9ca3af'}">${t.loggedOn ? '● logged on' : '○ logged off'}</span></div>` : ''}
+      ${t.job ? `<div style="font-size:12px;color:#64748b">${esc(t.job)}</div>` : ''}
       ${t.total ? `<div style="font-size:12px;color:#64748b">Round ${t.done ?? 0} / ${t.total} jobs</div>` : ''}</div>`;
   }).join('') : `<p style="color:#64748b">${CLEAN.at ? 'No trucks to show.' : 'No positions yet.'}</p>`;
 }
@@ -156,7 +174,7 @@ function cleanawayFocus(name){
 }
 function cleanawaySavePicks(names){
   CLEAN.picks = names;
-  CLOUD.F.setDoc(CLOUD.F.doc(CLOUD.db, 'cleanaway', 'picks'), { names }).catch(cloudErr);
+  CLOUD.F.setDoc(CLOUD.F.doc(CLOUD.db, 'cleanaway', clDocIds().picks), { names }).catch(cloudErr);
   CLEAN.fitted = false; cleanawayRefresh();
 }
 function cleanawayPick(name, on){ const cur = (CLEAN.picks || []).filter(n => n !== name); if (on) cur.push(name); cleanawaySavePicks(cur); }
