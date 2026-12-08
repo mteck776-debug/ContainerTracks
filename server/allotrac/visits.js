@@ -16,9 +16,10 @@ function makeCounter(db, prefix) {
     trucks.forEach(t => {
       if (!t.seen || now - t.seen > 15 * 60000) return;                      // no recent signal: leave things as they are
       const inside = metres(t.lat, t.lon, y.lat, y.lon) <= (y.r || 200), open = vList.find(v => v.n === t.name && !v.out);
-      if (inside) { outCount[t.name] = 0; if (!open) { vList.push({ n: t.name, in: now, out: 0 }); changed = true; } }
+      if (inside) { outCount[t.name] = 0; if (!open) { vList.push({ n: t.name, in: now, out: 0, ty: t.type || '', d: t.driver || '' }); changed = true; } }
       else if (open) { outCount[t.name] = (outCount[t.name] || 0) + 1; if (outCount[t.name] >= 2) { open.out = now; changed = true; } }
     });
+    trucks.forEach(t => { const o = vList.find(v => v.n === t.name && !v.out); if (o && t.driver && o.d !== t.driver) { o.d = t.driver; changed = true; } });   // driver can be filled in after arrival
     if (changed) await ref.set({ date: key, visits: vList, at: now });
   };
 }

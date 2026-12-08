@@ -144,20 +144,30 @@ function cleanawayDrawList(){
       ${t.total ? `<div style="font-size:12px;color:#64748b">Round ${t.done ?? 0} / ${t.total} jobs</div>` : ''}</div>`;
   }).join('') : `<p style="color:#64748b">${CLEAN.at ? 'No trucks to show.' : 'No positions yet.'}</p>`;
 }
+let CL_VT = 'all';
+const CL_CLASSES = [['all', 'All', null], ['front', 'Front lifts', /front/i], ['side', 'Side lifts', /side/i], ['back', 'Back lifts', /back|rear/i]];
+const cleanawayVType = v => { const t = (CLEAN.trucks || []).find(x => x.name === v.n); return v.ty || (t && t.type) || ''; };
+const cleanawayVDriver = v => v.d || (new Date(v.in).toDateString() === new Date().toDateString() ? ((CLEAN.trucks || []).find(x => x.name === v.n) || {}).driver || '' : '');
+function cleanawayVT(k){ CL_VT = k; cleanawayDrawVisits(); }
 function cleanawayDrawVisits(){
   const box = document.getElementById('cl-visits'); if (!box) return;
   if (!CLEAN.yard){ box.innerHTML = YARD ? '' : '<div style="padding:10px;border:1px dashed #cbd5e1;border-radius:8px;color:#64748b">To count trips to Recovery Way, press <b>Set Recovery Way spot</b> and click the yard on the map. The home server then counts each truck\'s visits every day.</div>'; return; }
   const shown = new Set(cleanawayShown().map(t => t.name)), today = cleanawayToday();
   const days = Object.keys(CLEAN.visits).concat(CLEAN.visits[today] ? [] : [today]).sort().reverse().slice(0, 30);
   const day = days.includes(CLEAN.vDay) ? CLEAN.vDay : today;
-  const list = (CLEAN.visits[day] || []).filter(v => shown.has(v.n)).sort((a, b) => a.in - b.in);
+  const cls = (CL_CLASSES.find(c => c[0] === CL_VT) || CL_CLASSES[0])[2];
+  const ok = v => shown.has(v.n) && (!cls || cls.test(cleanawayVType(v)));
+  const list = (CLEAN.visits[day] || []).filter(ok).sort((a, b) => a.in - b.in);
   const per = {}; list.forEach(v => per[v.n] = (per[v.n] || 0) + 1);
-  const sum = d => (CLEAN.visits[d] || []).filter(v => shown.has(v.n)).length;
+  const sum = d => (CLEAN.visits[d] || []).filter(ok).length;
+  const dayAll = (CLEAN.visits[day] || []).filter(v => shown.has(v.n));
+  const tabs = CL_CLASSES.map(([k, l, re]) => `<button onclick="cleanawayVT('${k}')" style="border:0;border-radius:6px;padding:4px 10px;font-weight:600;cursor:pointer;background:${CL_VT === k ? '#1d4ed8' : '#eef1f4'};color:${CL_VT === k ? '#fff' : '#334155'}">${l} (${re ? dayAll.filter(v => re.test(cleanawayVType(v))).length : dayAll.length})</button>`).join(' ');
   box.innerHTML = `<div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px">
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:16px">Recovery Way visits</b>
       <select onchange="CLEAN.vDay=this.value;cleanawayDrawVisits()">${days.map(d => `<option value="${d}" ${d === day ? 'selected' : ''}>${d === today ? 'Today' : new Date(d + 'T12:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })} (${sum(d)})</option>`).join('')}</select>
       <span style="font-size:20px;font-weight:700">${list.length} visit${list.length === 1 ? '' : 's'}</span><small style="color:#64748b">${Object.keys(per).length} truck${Object.keys(per).length === 1 ? '' : 's'} · within ${CLEAN.yard.r || 200} m of the spot</small></div>
-    ${list.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px;margin-top:8px">${list.map(v => `<div style="padding:6px 8px;background:#f8fafc;border-radius:6px;font-size:13px"><b>${esc(v.n)}</b>${cleanawayRego(v.n) ? ' ' + esc(cleanawayRego(v.n)) : ''}<br>${cleanawayHM(v.in)} – ${v.out ? cleanawayHM(v.out) : '<span style="color:#16a34a">on site</span>'}</div>`).join('')}</div>` : '<p style="color:#64748b;margin:8px 0 0">No visits recorded for this day.</p>'}</div>`;
+    <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:8px">${tabs}</div>
+    ${list.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px;margin-top:8px">${list.map(v => `<div style="padding:6px 8px;background:#f8fafc;border-radius:6px;font-size:13px"><b>${esc(v.n)}</b> ${esc(cleanawayRego(v.n) || 'n/a')}${cleanawayVDriver(v) ? ' <span style="color:#334155">(' + esc(cleanawayVDriver(v)) + ')</span>' : ''}<br><small style="color:#64748b">${esc(cleanawayVType(v) || 'Unknown type')}</small><br>In ${cleanawayHM(v.in)} · Out ${v.out ? cleanawayHM(v.out) : '<span style="color:#16a34a">on site</span>'}</div>`).join('')}</div>` : '<p style="color:#64748b;margin:8px 0 0">No visits recorded for this day.</p>'}</div>`;
 }
 function cleanawayYardMode(){ if (YARD) return; CLEAN.setYard = true; const b = document.getElementById('cl-err'); if (b) { b.style.color = '#1d4ed8'; b.textContent = 'Click the yard on the map to set the Recovery Way spot.'; } if (CLEAN.map) CLEAN.map.getContainer().style.cursor = 'crosshair'; }
 function cleanawaySaveYard(y){ if (YARD) return;
