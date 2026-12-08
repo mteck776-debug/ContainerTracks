@@ -59,6 +59,10 @@ function cleanawayState(t){
 }
 const cleanawayToday = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const cleanawayHM = ms => ms ? new Date(ms).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) : '';
+let CL_LBL = 'fleet'; try { CL_LBL = localStorage.getItem('trk-lbl') || 'fleet'; } catch (e) {}
+const cleanawayLabel = t => CL_LBL === 'rego' ? (cleanawayRego(t.name) || 'n/a') : CL_LBL === 'name' ? (t.driver || t.name) : t.name;
+function cleanawayLbl(k){ CL_LBL = k; try { localStorage.setItem('trk-lbl', k); } catch (e) {} const b = document.getElementById('cl-lblbox'); if (b) b.innerHTML = cleanawayLblBtns(); cleanawayDrawMap(); }
+const cleanawayLblBtns = () => '<small style="color:#64748b">Map labels</small> ' + [['fleet', 'Fleet no.'], ['name', 'Name'], ['rego', 'Rego']].map(([k, l]) => `<button onclick="cleanawayLbl('${k}')" style="border:0;border-radius:6px;padding:4px 10px;font-weight:600;cursor:pointer;background:${CL_LBL === k ? '#1d4ed8' : '#eef1f4'};color:${CL_LBL === k ? '#fff' : '#334155'}">${l}</button>`).join(' ');
 const cleanawayRego = n => CLEAN.regos[n] || '';
 const cleanawayAgo = m => m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago';
 
@@ -70,7 +74,7 @@ function renderCleanaway(){
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
       <h2 style="margin:0">Trackers</h2>
       <span style="display:inline-flex;gap:4px;background:#eef1f4;border-radius:10px;padding:3px">${['cleanaway', 'mams'].map(k => `<button onclick="cleanawaySrc('${k}')" style="border:0;border-radius:8px;padding:6px 16px;font-weight:700;cursor:pointer;background:${CL_SRC === k ? '#1d4ed8' : 'transparent'};color:${CL_SRC === k ? '#fff' : '#334155'}">${CL_LABEL[k]}</button>`).join('')}</span>
-      <span id="cl-status"></span><span style="flex:1"></span>
+      <span id="cl-status"></span><span id="cl-lblbox" style="display:inline-flex;gap:4px;align-items:center">${cleanawayLblBtns()}</span><span style="flex:1"></span>
       ${YARD ? '' : '<button id="cl-yardbtn" onclick="cleanawayYardMode()">Set Recovery Way spot</button><button id="cl-pick" onclick="CLEAN.panel=!CLEAN.panel;cleanawayDrawList()">Choose trucks' + (CL_SRC === 'mams' ? '' : ' &amp; regos') + '</button>'}
     </div>
     <div id="cl-err" class="bad" style="color:#b91c1c;margin:4px 0"></div>
@@ -105,7 +109,7 @@ function cleanawayDrawMap(){
   const pts = [];
   cleanawayShown().forEach(t => {
     const st = cleanawayState(t), sel = CLEAN.sel === t.name;
-    const icon = L.divIcon({ className: '', iconSize: [0, 0], html: `<div style="display:inline-block;transform:translate(-50%,-50%);white-space:nowrap;background:${st.c};color:#fff;font:700 12px/1 system-ui,sans-serif;padding:4px 7px;border-radius:12px;border:${sel ? '3px solid #1d4ed8' : '2px solid #fff'};box-shadow:0 1px 4px #0006">${esc(t.name)}</div>` });
+    const icon = L.divIcon({ className: '', iconSize: [0, 0], html: `<div style="display:inline-block;transform:translate(-50%,-50%);white-space:nowrap;background:${st.c};color:#fff;font:700 12px/1 system-ui,sans-serif;padding:4px 7px;border-radius:12px;border:${sel ? '3px solid #1d4ed8' : '2px solid #fff'};box-shadow:0 1px 4px #0006">${esc(cleanawayLabel(t))}</div>` });
     const m = L.marker([t.lat, t.lon], { icon, zIndexOffset: sel ? 1000 : 0 }).addTo(CLEAN.layer);
     m.bindTooltip(`<b>${esc(t.name)}</b> ${esc(t.type)}${cleanawayRego(t.name) ? '<br>Rego ' + esc(cleanawayRego(t.name)) : ''}<br>${st.label}${t.street ? '<br>' + esc(t.street) : ''}<br>Seen ${cleanawayAgo(st.mins)}`);
     m.on('click', () => { CLEAN.sel = t.name; cleanawayRefresh(); });
