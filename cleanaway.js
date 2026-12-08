@@ -159,15 +159,15 @@ function cleanawayDrawVisits(){
       <span style="font-size:20px;font-weight:700">${list.length} visit${list.length === 1 ? '' : 's'}</span><small style="color:#64748b">${Object.keys(per).length} truck${Object.keys(per).length === 1 ? '' : 's'} · within ${CLEAN.yard.r || 200} m of the spot</small></div>
     ${list.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px;margin-top:8px">${list.map(v => `<div style="padding:6px 8px;background:#f8fafc;border-radius:6px;font-size:13px"><b>${esc(v.n)}</b>${cleanawayRego(v.n) ? ' ' + esc(cleanawayRego(v.n)) : ''}<br>${cleanawayHM(v.in)} – ${v.out ? cleanawayHM(v.out) : '<span style="color:#16a34a">on site</span>'}</div>`).join('')}</div>` : '<p style="color:#64748b;margin:8px 0 0">No visits recorded for this day.</p>'}</div>`;
 }
-function cleanawayYardMode(){ CLEAN.setYard = true; const b = document.getElementById('cl-err'); if (b) { b.style.color = '#1d4ed8'; b.textContent = 'Click the yard on the map to set the Recovery Way spot.'; } if (CLEAN.map) CLEAN.map.getContainer().style.cursor = 'crosshair'; }
-function cleanawaySaveYard(y){
+function cleanawayYardMode(){ if (YARD) return; CLEAN.setYard = true; const b = document.getElementById('cl-err'); if (b) { b.style.color = '#1d4ed8'; b.textContent = 'Click the yard on the map to set the Recovery Way spot.'; } if (CLEAN.map) CLEAN.map.getContainer().style.cursor = 'crosshair'; }
+function cleanawaySaveYard(y){ if (YARD) return;
   if (CLEAN.map) CLEAN.map.getContainer().style.cursor = '';
   CLEAN.yard = y; CLOUD.F.setDoc(CLOUD.F.doc(CLOUD.db, 'cleanaway', 'settings'), { yard: y }, { merge: true }).catch(cloudErr);
   const b = document.getElementById('cl-err'); if (b) b.textContent = '';
   cleanawayRefresh();
 }
-function cleanawayRadius(v){ const r = Math.max(50, Math.min(1000, +v || 200)); if (CLEAN.yard) cleanawaySaveYard({ ...CLEAN.yard, r }); }
-function cleanawayRegoSet(name, v){
+function cleanawayRadius(v){ if (YARD) return; const r = Math.max(50, Math.min(1000, +v || 200)); if (CLEAN.yard) cleanawaySaveYard({ ...CLEAN.yard, r }); }
+function cleanawayRegoSet(name, v){ if (YARD) return;
   const map = { ...CLEAN.regos }; v = String(v).toUpperCase().replace(/\s+/g, ''); if (v) map[name] = v; else delete map[name];
   CLEAN.regos = map; CLOUD.F.setDoc(CLOUD.F.doc(CLOUD.db, 'cleanaway', 'regos'), { map }).catch(cloudErr); cleanawayRefresh();
 }
@@ -176,11 +176,11 @@ function cleanawayFocus(name){
   if (t && CLEAN.map) CLEAN.map.setView([t.lat, t.lon], Math.max(CLEAN.map.getZoom(), 14));
   cleanawayRefresh();
 }
-function cleanawaySavePicks(names){
+function cleanawaySavePicks(names){ if (YARD) return;
   CLEAN.picks = names;
   CLOUD.F.setDoc(CLOUD.F.doc(CLOUD.db, 'cleanaway', clDocIds().picks), { names }).catch(cloudErr);
   CLEAN.fitted = false; cleanawayRefresh();
 }
-function cleanawayPick(name, on){ const cur = (CLEAN.picks || []).filter(n => n !== name); if (on) cur.push(name); cleanawaySavePicks(cur); }
+function cleanawayPick(name, on){ if (YARD) return; const cur = (CLEAN.picks || []).filter(n => n !== name); if (on) cur.push(name); cleanawaySavePicks(cur); }
 function cleanawayPickAll(){ cleanawaySavePicks([]); }
 setInterval(() => { if (view === 'cleanaway' && document.getElementById('cl-status')) cleanawayDrawList(); }, 30000);   // keep the "x min ago" texts fresh
