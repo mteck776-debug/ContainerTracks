@@ -67,6 +67,12 @@ const cleanawayRego = n => CLEAN.regos[n] || '';
 const cleanawayAgo = m => m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago';
 
 function renderCleanaway(){
+  (function(){ if (document.getElementById('cl-css')) return; const st = document.createElement('style'); st.id = 'cl-css'; st.textContent =
+'.cl-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px}.cl-mapbox{height:72vh;min-height:420px}.cl-listbox{max-height:72vh;overflow:auto}' +
+'@media(max-width:800px){.cl-grid{grid-template-columns:1fr}.cl-mapbox{height:62vh;min-height:340px}.cl-listbox{max-height:none;overflow:visible}' +
+'.cl-mapbox .leaflet-control-zoom a{width:40px;height:40px;line-height:40px;font-size:22px}.cl-mapbox div[style*="border-radius:12px"]{font-size:15px!important;padding:6px 10px!important}' +
+'#main .panel{padding:8px!important}#cl-lblbox button,#main .cl-grid~div button,#main select{min-height:36px}}'; document.head.appendChild(st); })();
+
   if (!CLOUD){ $('#main').innerHTML = `<div class="panel"><h2>Cleanaway trucks</h2><p>This needs the shared Firebase database (firebase-config.js).</p></div>`; return; }
   cleanawayListen();
   CLEAN.map = null; CLEAN.markers = {}; CLEAN.fitted = false;
@@ -79,9 +85,9 @@ function renderCleanaway(){
     </div>
     <div id="cl-err" class="bad" style="color:#b91c1c;margin:4px 0"></div>
     <div id="cl-pickbox"></div>
-    <div style="display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px">
-      <div id="cl-map" style="height:72vh;min-height:420px;border-radius:8px;border:1px solid #cbd5e1;background:#e5e7eb"></div>
-      <div id="cl-list" style="max-height:72vh;overflow:auto"></div>
+    <div class="cl-grid">
+      <div id="cl-map" class="cl-mapbox" style="border-radius:8px;border:1px solid #cbd5e1;background:#e5e7eb"></div>
+      <div id="cl-list" class="cl-listbox"></div>
     </div>
     <div id="cl-visits" style="margin-top:12px"></div></div>`;
   cleanawayLoadLeaflet().then(() => {
