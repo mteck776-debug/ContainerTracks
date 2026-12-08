@@ -1,7 +1,7 @@
 /* Cleanaway tab: live map + list of the Cleanaway (ECHO) trucks.
    The home helper (server/allotrac) posts positions to Firestore  cleanaway/trucks  about once a minute;
    the office chooses which trucks to show (cleanaway/picks). Leaflet + OpenStreetMap draw the map. */
-const CLEAN = { trucks: [], at: 0, checked: 0, ok: true, error: '', picks: null, unsub: null, map: null, layer: null, markers: {}, fitted: false, panel: false, err: '', sel: null };
+const CLEAN = { trucks: [], at: 0, checked: 0, ok: true, error: '', picks: null, unsub: null, map: null, layer: null, markers: {}, fitted: false, panel: false, err: '', sel: null, yard: null, regos: {}, visits: {}, vDay: '', setYard: false, yardCircle: null };
 
 function cleanawayListen(){
   if (CLEAN.unsub || !CLOUD || !CLOUD.loaded) return;
@@ -12,6 +12,9 @@ function cleanawayListen(){
       const x = d.data();
       if (d.id === 'trucks'){ CLEAN.trucks = x.trucks || CLEAN.trucks; CLEAN.at = x.at || CLEAN.at; CLEAN.checked = x.checked || 0; CLEAN.ok = x.ok !== false; CLEAN.error = x.error || ''; }
       if (d.id === 'picks') CLEAN.picks = Array.isArray(x.names) ? x.names : null;
+      if (d.id === 'settings') CLEAN.yard = x.yard && x.yard.lat != null ? x.yard : null;
+      if (d.id === 'regos') CLEAN.regos = x.map || {};
+      if (d.id.startsWith('visits-')) CLEAN.visits[d.id.slice(7)] = x.visits || [];
     });
     CLEAN.err = '';
     if (view === 'cleanaway') cleanawayRefresh();
@@ -41,6 +44,9 @@ function cleanawayState(t){
   if (t.speed > 2) return { k: 'move', c: '#16a34a', label: 'Moving ' + Math.round(t.speed) + ' km/h', mins };
   return { k: 'stop', c: '#d97706', label: 'Stopped', mins };
 }
+const cleanawayToday = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const cleanawayHM = ms => ms ? new Date(ms).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) : '';
+const cleanawayRego = n => CLEAN.regos[n] || '';
 const cleanawayAgo = m => m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago';
 
 function renderCleanaway(){
@@ -50,36 +56,42 @@ function renderCleanaway(){
   $('#main').innerHTML = `<div class="panel" style="padding:10px">
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
       <h2 style="margin:0">Cleanaway trucks</h2><span id="cl-status"></span><span style="flex:1"></span>
-      ${YARD ? '' : '<button id="cl-pick" onclick="CLEAN.panel=!CLEAN.panel;cleanawayDrawList()">Choose trucks</button>'}
+      ${YARD ? '' : '<button id="cl-yardbtn" onclick="cleanawayYardMode()">Set Recovery Way spot</button><button id="cl-pick" onclick="CLEAN.panel=!CLEAN.panel;cleanawayDrawList()">Choose trucks &amp; regos</button>'}
     </div>
     <div id="cl-err" class="bad" style="color:#b91c1c;margin:4px 0"></div>
     <div id="cl-pickbox"></div>
     <div style="display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px">
       <div id="cl-map" style="height:72vh;min-height:420px;border-radius:8px;border:1px solid #cbd5e1;background:#e5e7eb"></div>
       <div id="cl-list" style="max-height:72vh;overflow:auto"></div>
-    </div></div>`;
+    </div>
+    <div id="cl-visits" style="margin-top:12px"></div></div>`;
   cleanawayLoadLeaflet().then(() => {
     const el = document.getElementById('cl-map'); if (!el || view !== 'cleanaway') return;
     CLEAN.map = L.map(el).setView([-16.92, 145.77], 10);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(CLEAN.map);
     CLEAN.layer = L.layerGroup().addTo(CLEAN.map);
+    CLEAN.map.on('click', e => { if (!CLEAN.setYard) return; CLEAN.setYard = false; cleanawaySaveYard({ lat: +e.latlng.lat.toFixed(6), lon: +e.latlng.lng.toFixed(6), r: CLEAN.yard ? CLEAN.yard.r : 200 }); });
     cleanawayRefresh();
   }).catch(e => { const x = document.getElementById('cl-err'); if (x) x.textContent = e.message; cleanawayDrawList(); });
-  cleanawayDrawList();
+  cleanawayDrawList(); cleanawayDrawVisits();
 }
 function cleanawayRefresh(){
   if (!document.getElementById('cl-map')) return renderCleanaway();
-  cleanawayDrawList(); cleanawayDrawMap();
+  cleanawayDrawList(); cleanawayDrawMap(); cleanawayDrawVisits();
 }
 function cleanawayDrawMap(){
   if (!CLEAN.map || !CLEAN.layer) return;
   CLEAN.layer.clearLayers();
+  if (CLEAN.yard){
+    L.circle([CLEAN.yard.lat, CLEAN.yard.lon], { radius: CLEAN.yard.r || 200, color: '#1d4ed8', weight: 2, fillOpacity: .08, interactive: false }).addTo(CLEAN.layer);
+    L.marker([CLEAN.yard.lat, CLEAN.yard.lon], { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<div style="display:inline-block;transform:translate(-50%,-130%);background:#1d4ed8;color:#fff;font:700 11px system-ui,sans-serif;padding:3px 6px;border-radius:6px;white-space:nowrap">Recovery Way</div>' }) }).addTo(CLEAN.layer);
+  }
   const pts = [];
   cleanawayShown().forEach(t => {
     const st = cleanawayState(t), sel = CLEAN.sel === t.name;
     const icon = L.divIcon({ className: '', iconSize: [0, 0], html: `<div style="display:inline-block;transform:translate(-50%,-50%);white-space:nowrap;background:${st.c};color:#fff;font:700 12px/1 system-ui,sans-serif;padding:4px 7px;border-radius:12px;border:${sel ? '3px solid #1d4ed8' : '2px solid #fff'};box-shadow:0 1px 4px #0006">${esc(t.name)}</div>` });
     const m = L.marker([t.lat, t.lon], { icon, zIndexOffset: sel ? 1000 : 0 }).addTo(CLEAN.layer);
-    m.bindTooltip(`<b>${esc(t.name)}</b> ${esc(t.type)}<br>${st.label}${t.street ? '<br>' + esc(t.street) : ''}<br>Seen ${cleanawayAgo(st.mins)}`);
+    m.bindTooltip(`<b>${esc(t.name)}</b> ${esc(t.type)}${cleanawayRego(t.name) ? '<br>Rego ' + esc(cleanawayRego(t.name)) : ''}<br>${st.label}${t.street ? '<br>' + esc(t.street) : ''}<br>Seen ${cleanawayAgo(st.mins)}`);
     m.on('click', () => { CLEAN.sel = t.name; cleanawayRefresh(); });
     pts.push([t.lat, t.lon]);
   });
@@ -96,18 +108,46 @@ function cleanawayDrawList(){
   /* office: choose which trucks show */
   const pb = document.getElementById('cl-pickbox');
   if (pb) pb.innerHTML = (CLEAN.panel && !YARD) ? `<div style="border:1px solid #cbd5e1;border-radius:8px;padding:8px;margin-bottom:8px">
-      <div style="margin-bottom:6px"><b>Which trucks should the office and yard see?</b> <small>${CLEAN.picks && CLEAN.picks.length ? CLEAN.picks.length + ' chosen' : 'None chosen yet, so all are shown'}</small>
-        <button style="margin-left:8px" onclick="cleanawayPickAll()">Show all</button></div>
+      <div style="margin-bottom:6px"><b>Which trucks should the office and yard see?</b> <small>(type each truck's rego in its box)</small> <small>${CLEAN.picks && CLEAN.picks.length ? CLEAN.picks.length + ' chosen' : 'None chosen yet, so all are shown'}</small>
+        <button style="margin-left:8px" onclick="cleanawayPickAll()">Show all</button>
+        ${CLEAN.yard ? `<span style="margin-left:16px">Recovery Way radius <input type="number" min="50" max="1000" step="50" value="${CLEAN.yard.r || 200}" onchange="cleanawayRadius(this.value)" style="width:80px"> m</span>` : ''}</div>
       <div style="display:flex;flex-wrap:wrap;gap:4px 14px">${CLEAN.trucks.slice().sort((a, b) => a.name.localeCompare(b.name)).map(t =>
-        `<label style="white-space:nowrap"><input type="checkbox" ${CLEAN.picks && CLEAN.picks.includes(t.name) ? 'checked' : ''} onchange="cleanawayPick('${esc(t.name)}',this.checked)"> ${esc(t.name)} <small style="color:#64748b">${esc(t.type)}</small></label>`).join('') || '<small>No trucks received yet.</small>'}</div></div>` : '';
+        `<span style="white-space:nowrap"><label><input type="checkbox" ${CLEAN.picks && CLEAN.picks.includes(t.name) ? 'checked' : ''} onchange="cleanawayPick('${esc(t.name)}',this.checked)"> ${esc(t.name)} <small style="color:#64748b">${esc(t.type)}</small></label> <input value="${esc(cleanawayRego(t.name))}" placeholder="rego" onchange="cleanawayRegoSet('${esc(t.name)}',this.value)" style="width:90px;text-transform:uppercase"></span>`).join('') || '<small>No trucks received yet.</small>'}</div></div>` : '';
   const list = cleanawayShown();
   document.getElementById('cl-list').innerHTML = list.length ? list.map(t => {
     const st = cleanawayState(t), sel = CLEAN.sel === t.name;
     return `<div onclick="cleanawayFocus('${esc(t.name)}')" style="cursor:pointer;padding:8px;border:1px solid ${sel ? '#1d4ed8' : '#e2e8f0'};border-radius:8px;margin-bottom:6px;background:${sel ? '#eff6ff' : '#fff'};opacity:${st.k === 'stale' ? .6 : 1}">
-      <div style="display:flex;align-items:center;gap:8px"><i style="width:12px;height:12px;border-radius:50%;background:${st.c};display:inline-block"></i><b>${esc(t.name)}</b><small style="color:#64748b">${esc(t.type)}</small><span style="flex:1"></span><small>${cleanawayAgo(st.mins)}</small></div>
+      <div style="display:flex;align-items:center;gap:8px"><i style="width:12px;height:12px;border-radius:50%;background:${st.c};display:inline-block"></i><b>${esc(t.name)}</b>${cleanawayRego(t.name) ? `<span style="font-weight:600;background:#f1f5f9;border-radius:5px;padding:1px 6px">${esc(cleanawayRego(t.name))}</span>` : ''}<small style="color:#64748b">${esc(t.type)}</small><span style="flex:1"></span><small>${cleanawayAgo(st.mins)}</small></div>
       <div style="font-size:13px;margin-top:2px">${st.label}${t.street ? ' · ' + esc(t.street) : ''}</div>
       ${t.total ? `<div style="font-size:12px;color:#64748b">Round ${t.done ?? 0} / ${t.total} jobs</div>` : ''}</div>`;
   }).join('') : `<p style="color:#64748b">${CLEAN.at ? 'No trucks to show.' : 'No positions yet.'}</p>`;
+}
+function cleanawayDrawVisits(){
+  const box = document.getElementById('cl-visits'); if (!box) return;
+  if (!CLEAN.yard){ box.innerHTML = YARD ? '' : '<div style="padding:10px;border:1px dashed #cbd5e1;border-radius:8px;color:#64748b">To count trips to Recovery Way, press <b>Set Recovery Way spot</b> and click the yard on the map. The home server then counts each truck\'s visits every day.</div>'; return; }
+  const shown = new Set(cleanawayShown().map(t => t.name)), today = cleanawayToday();
+  const days = Object.keys(CLEAN.visits).concat(CLEAN.visits[today] ? [] : [today]).sort().reverse().slice(0, 30);
+  const day = days.includes(CLEAN.vDay) ? CLEAN.vDay : today;
+  const list = (CLEAN.visits[day] || []).filter(v => shown.has(v.n)).sort((a, b) => a.in - b.in);
+  const per = {}; list.forEach(v => per[v.n] = (per[v.n] || 0) + 1);
+  const sum = d => (CLEAN.visits[d] || []).filter(v => shown.has(v.n)).length;
+  box.innerHTML = `<div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:16px">Recovery Way visits</b>
+      <select onchange="CLEAN.vDay=this.value;cleanawayDrawVisits()">${days.map(d => `<option value="${d}" ${d === day ? 'selected' : ''}>${d === today ? 'Today' : new Date(d + 'T12:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })} (${sum(d)})</option>`).join('')}</select>
+      <span style="font-size:20px;font-weight:700">${list.length} visit${list.length === 1 ? '' : 's'}</span><small style="color:#64748b">${Object.keys(per).length} truck${Object.keys(per).length === 1 ? '' : 's'} · within ${CLEAN.yard.r || 200} m of the spot</small></div>
+    ${list.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px;margin-top:8px">${list.map(v => `<div style="padding:6px 8px;background:#f8fafc;border-radius:6px;font-size:13px"><b>${esc(v.n)}</b>${cleanawayRego(v.n) ? ' ' + esc(cleanawayRego(v.n)) : ''}<br>${cleanawayHM(v.in)} – ${v.out ? cleanawayHM(v.out) : '<span style="color:#16a34a">on site</span>'}</div>`).join('')}</div>` : '<p style="color:#64748b;margin:8px 0 0">No visits recorded for this day.</p>'}</div>`;
+}
+function cleanawayYardMode(){ CLEAN.setYard = true; const b = document.getElementById('cl-err'); if (b) { b.style.color = '#1d4ed8'; b.textContent = 'Click the yard on the map to set the Recovery Way spot.'; } if (CLEAN.map) CLEAN.map.getContainer().style.cursor = 'crosshair'; }
+function cleanawaySaveYard(y){
+  if (CLEAN.map) CLEAN.map.getContainer().style.cursor = '';
+  CLEAN.yard = y; CLOUD.F.setDoc(CLOUD.F.doc(CLOUD.db, 'cleanaway', 'settings'), { yard: y }, { merge: true }).catch(cloudErr);
+  const b = document.getElementById('cl-err'); if (b) b.textContent = '';
+  cleanawayRefresh();
+}
+function cleanawayRadius(v){ const r = Math.max(50, Math.min(1000, +v || 200)); if (CLEAN.yard) cleanawaySaveYard({ ...CLEAN.yard, r }); }
+function cleanawayRegoSet(name, v){
+  const map = { ...CLEAN.regos }; v = String(v).toUpperCase().replace(/\s+/g, ''); if (v) map[name] = v; else delete map[name];
+  CLEAN.regos = map; CLOUD.F.setDoc(CLOUD.F.doc(CLOUD.db, 'cleanaway', 'regos'), { map }).catch(cloudErr); cleanawayRefresh();
 }
 function cleanawayFocus(name){
   CLEAN.sel = name; const t = CLEAN.trucks.find(x => x.name === name);

@@ -34,3 +34,6 @@ Restart `node allotrac-fetch.js`. The helper then signs in to https://muni.clean
 once a minute (04:00-19:00 by default) and writes it to Firestore `cleanaway/trucks`. MRF Life's **Cleanaway** tab shows the map.
 Optional settings: `CLEANAWAY_CONTRACT=105` (Cairns), `CLEANAWAY_SECONDS=60`, `CLEANAWAY_FROM=4`, `CLEANAWAY_TO=19`.
 The office picks which trucks to show with **Choose trucks** on the tab. Publish the updated `firestore.rules` (it adds `cleanaway`).
+
+Recovery Way visits: on the Cleanaway tab press **Set Recovery Way spot** and click the yard on the map (the radius defaults to 200 m and can be changed
+under Choose trucks & regos). The helper then counts each truck's visits every day (stored in Firestore `cleanaway/visits-YYYY-MM-DD`). Copy the new `cleanaway.js` and restart the helper.
