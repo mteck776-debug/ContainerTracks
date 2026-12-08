@@ -2106,7 +2106,8 @@ function matRows(g){
   const list = grpList(g);
   return list.map((m,i) => { const l = learned(m.code), G = g === 'crs' ? ",'crs'" : ''; return `<tr>
           <td><input type="color" value="${esc(m.color)}" onchange="setMatField(${i},'color',this.value${G})" style="width:44px;padding:2px"></td>
-          <td><span class="chip" style="--mc:${esc(m.color)}">${esc(m.code)}</span></td>
+          <td>${g === 'crs' ? `<span class="chip" style="--mc:${esc(m.color)}">${esc(m.code)}</span>`
+            : `<input value="${esc(m.code)}" onchange="renameMat(${i},this.value)" title="Edit the code. Past loads, bays and reports are updated to the new code." style="width:96px;font-weight:700;text-transform:uppercase;border-left:8px solid ${esc(m.color)}">`}</td>
           <td><input class="wide" value="${esc(m.name)}" onchange="setMatField(${i},'name',this.value${G})" style="width:150px"></td>
           <td class="n"><input type="number" step="0.005" value="${m.baleKg ? tv(m.baleKg,3) : ''}" placeholder="set" onchange="setMatField(${i},'baleKg',this.value${G})" style="width:90px"></td>
           <td class="n"><input type="number" value="${m.typical||''}" onchange="setMatField(${i},'typical',this.value${G})" style="width:80px"></td>
@@ -2196,6 +2197,23 @@ function addMat(g){
   const palette = g === 'crs' ? ['#0e7490','#7c3aed','#be185d','#15803d','#b45309','#475569'] : ['#8e44ad','#c0392b','#16a085','#d35400','#2c3e50','#7f8c8d'];
   list.push({ code, name:$(`#${p}-name`).value.trim() || code, baleKg:kgv || 0, typical:num($(`#${p}-typ`).value)||0, color:palette[list.length % palette.length], orderPrefix:'', orderDigits:3, orderLast:0, deliveryTo: $(`#${p}-loc`)?.value ?? (S.deliveryLocations[0]?.name || ''), deliveryInstr:'' });
   save(); render(); toast(`${code} added`);
+}
+/* change an MRF material's code and carry it through bays, history, loads, price sheets and saved reports */
+function renameMat(i, v){
+  const m = S.materials[i], old = m.code, code = String(v).trim().toUpperCase();
+  if (!code || code === old) return render();
+  if ([...S.materials, ...S.crsMaterials].some(x => x !== m && x.code.toLowerCase() === code.toLowerCase())){ toast('That code is already used'); return render(); }
+  const hit = [];
+  S.bays.forEach(b => b.material === old && hit.push(b));
+  S.history.forEach(h => h.material === old && hit.push(h));
+  (S.loads || []).forEach(l => l.material === old && hit.push(l));
+  S.priceSheets.forEach(sh => sh.rows.forEach(r => r.material === old && hit.push(r)));
+  if (!confirm(`Change code ${old} to ${code}?\n\n${hit.length} bay/load/price record${hit.length === 1 ? '' : 's'} using ${old} will be updated to match, and saved reports too.`)){ return render(); }
+  hit.forEach(x => x.material = code);
+  S.reports.forEach(r => { const a = r.cfg && r.cfg.materials; if (a) r.cfg.materials = a.map(c => c === old ? code : c); });
+  if (typeof RPT !== 'undefined' && RPT.materials) RPT.materials = RPT.materials.map(c => c === old ? code : c);
+  m.code = code;
+  save(); render(); toast(`${old} is now ${code}`);
 }
 function delMat(i){ if (!confirm(`Delete ${S.materials[i].code}? Reports keep its records.`)) return; S.materials.splice(i,1); save(); render(); }
 
