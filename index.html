@@ -364,7 +364,7 @@
 <script src="crs.js?v=6"></script>
 <script src="crs-manifests.js?v=22"></script>
 <script src="naus.js?v=4"></script>
-<script src="cleanaway.js?v=7"></script>
+<script src="cleanaway.js?v=8"></script>
 <script>/* stale-page guard: if a newer index.html is on the server (kiosk/yard screens stay open for days), reload once to pick it up */
 (function(){ function chk(){ try { fetch(location.pathname, { cache: 'no-store' }).then(r => r.text()).then(t => {
   const m = t.match(/cleanaway\.js\?v=(\d+)/), mine = (document.querySelector('script[src^="cleanaway.js"]') || {}).src || '';
@@ -636,6 +636,7 @@ function rsFrame(){ return $('#rs-frame'); }
 /* yard screen: everything read-only except bale counts and the Filled button */
 function yardLock(){
   const main = $('#main');
+  if (view === 'cleanaway') return;      // Tracker: viewing controls stay usable; editing is blocked inside cleanaway.js
   main.querySelectorAll('.addload').forEach(el => { if (!el.closest('.dn-panel')) el.remove(); });     // the yard can add notes
   main.querySelectorAll('input, select, textarea').forEach(el => {
     if (el.closest('.daynav') || el.closest('.dn-panel')) return;
