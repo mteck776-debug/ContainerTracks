@@ -2,8 +2,8 @@
    The home helper (server/allotrac) posts positions to Firestore  cleanaway/trucks  about once a minute;
    the office chooses which trucks to show (cleanaway/picks). Leaflet + OpenStreetMap draw the map. */
 /* two sources share this tab: 'cleanaway' (ECHO) and 'mams' (Allotrac/Coex). Per-source data sits in SRCDATA; CLEAN.x reads the active one. */
-const CL_PER = ['trucks', 'at', 'checked', 'ok', 'error', 'picks', 'regos', 'visits', 'vDay'];
-const CL_NEW = () => ({ trucks: [], at: 0, checked: 0, ok: true, error: '', picks: null, regos: {}, visits: {}, vDay: '' });
+const CL_PER = ['trucks', 'at', 'checked', 'ok', 'error', 'picks', 'sched', 'regos', 'visits', 'vDay'];
+const CL_NEW = () => ({ trucks: [], at: 0, checked: 0, ok: true, error: '', picks: null, sched: {}, regos: {}, visits: {}, vDay: '' });
 const SRCDATA = { cleanaway: CL_NEW(), mams: CL_NEW() };
 let CL_SRC = 'cleanaway'; try { if (localStorage.getItem('trk-src') === 'mams') CL_SRC = 'mams'; } catch (e) {}
 const CLEAN = new Proxy({ unsub: null, map: null, layer: null, markers: {}, fitted: false, panel: false, err: '', sel: null, yard: null, setYard: false, yardCircle: null }, {
@@ -24,7 +24,7 @@ function cleanawayListen(){
       [['cleanaway', 'trucks', 'picks', 'visits-', 'regos'], ['mams', 'mams', 'picks-mams', 'visits-mams-', null]].forEach(([src, tid, pid, vp, rid]) => {
         const D = SRCDATA[src];
         if (d.id === tid){ D.trucks = x.trucks || D.trucks; D.at = x.at || D.at; D.checked = x.checked || 0; D.ok = x.ok !== false; D.error = x.error || ''; if (src === 'mams') D.regos = Object.fromEntries((D.trucks || []).filter(t => t.rego).map(t => [t.name, t.rego])); }
-        if (d.id === pid) D.picks = Array.isArray(x.names) ? x.names : null;
+        if (d.id === pid){ D.picks = Array.isArray(x.names) ? x.names : null; D.sched = x.days && typeof x.days === 'object' ? x.days : {}; }
         if (rid && d.id === rid) D.regos = x.map || {};
         if (d.id.startsWith(vp) && !(src === 'cleanaway' && d.id.startsWith('visits-mams-'))) D.visits[d.id.slice(vp.length)] = x.visits || [];
       });
@@ -47,9 +47,12 @@ function cleanawayLoadLeaflet(){
     js.onload = ok; js.onerror = () => { CLEAN._ll = null; no(new Error('Could not load the map library (are you online?)')); }; document.head.appendChild(js);
   });
 }
+/* which trucks show on a weekday (0 = Sunday): that day's own list if the office made one, else the default list, else all */
+const CL_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const cleanawayNamesFor = dow => { const d = CLEAN.sched && CLEAN.sched[dow]; if (Array.isArray(d) && d.length) return d; return CLEAN.picks && CLEAN.picks.length ? CLEAN.picks : null; };
 const cleanawayShown = () => {
-  const all = CLEAN.trucks.slice().sort((a, b) => a.name.localeCompare(b.name));
-  return CLEAN.picks && CLEAN.picks.length ? all.filter(t => CLEAN.picks.includes(t.name)) : all;
+  const all = CLEAN.trucks.slice().sort((a, b) => a.name.localeCompare(b.name)), names = cleanawayNamesFor(new Date().getDay());
+  return names ? all.filter(t => names.includes(t.name)) : all;
 };
 function cleanawayState(t){
   const mins = t.seen ? Math.round((Date.now() - t.seen) / 60000) : 99999;
@@ -134,11 +137,12 @@ function cleanawayDrawList(){
   /* office: choose which trucks show */
   const pb = document.getElementById('cl-pickbox');
   if (pb) pb.innerHTML = (CLEAN.panel && !YARD) ? `<div style="border:1px solid #cbd5e1;border-radius:8px;padding:8px;margin-bottom:8px">
-      <div style="margin-bottom:6px"><b>Which trucks should the office and yard see?</b>${CL_SRC === 'mams' ? '' : ` <small>(type each truck's rego in its box)</small>`} <small>${CLEAN.picks && CLEAN.picks.length ? CLEAN.picks.length + ' chosen' : 'None chosen yet, so all are shown'}</small>
-        <button style="margin-left:8px" onclick="cleanawayPickAll()">Show all</button>
+      <div style="margin-bottom:6px"><b>Which trucks should the office and yard see?</b>${CL_SRC === 'mams' ? '' : ` <small>(type each truck's rego in its box)</small>`} <small>${cleanawayEdList().length ? cleanawayEdList().length + ' chosen' : (CL_ED === 'all' ? 'None chosen yet, so all are shown' : 'None chosen, so this day uses the default list')}</small>
+        <button style="margin-left:8px" onclick="cleanawayPickAll()">${CL_ED === 'all' ? 'Show all' : 'Use default list'}</button>
         ${CLEAN.yard ? `<span style="margin-left:16px">Recovery Way radius <input type="number" min="50" max="1000" step="50" value="${CLEAN.yard.r || 200}" onchange="cleanawayRadius(this.value)" style="width:80px"> m</span>` : ''}</div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><small style="color:#64748b">Edit the list for</small>${[['all', 'Default (every day)']].concat([1, 2, 3, 4, 5, 6, 0].map(d => [String(d), CL_DOW[d] + ((CLEAN.sched[d] || []).length ? ' (' + CLEAN.sched[d].length + ')' : '')])).map(([k, l]) => `<button onclick="cleanawayEdDay('${k}')" style="border:0;border-radius:6px;padding:4px 10px;font-weight:600;cursor:pointer;background:${CL_ED === k ? '#1d4ed8' : '#eef1f4'};color:${CL_ED === k ? '#fff' : '#334155'}">${l}</button>`).join(' ')}<small style="color:#64748b">A day with trucks ticked shows only those; other days use the default list.</small></div>
       <div style="display:flex;flex-wrap:wrap;gap:4px 14px">${CLEAN.trucks.slice().sort((a, b) => a.name.localeCompare(b.name)).map(t =>
-        `<span style="white-space:nowrap"><label><input type="checkbox" ${CLEAN.picks && CLEAN.picks.includes(t.name) ? 'checked' : ''} onchange="cleanawayPick('${esc(t.name)}',this.checked)"> ${esc(t.name)} <small style="color:#64748b">${esc(t.type)}</small></label> ${CL_SRC === 'mams' ? '' : `<input value="${esc(cleanawayRego(t.name))}" placeholder="rego" onchange="cleanawayRegoSet('${esc(t.name)}',this.value)" style="width:90px;text-transform:uppercase">`}</span>`).join('') || '<small>No trucks received yet.</small>'}</div></div>` : '';
+        `<span style="white-space:nowrap"><label><input type="checkbox" ${cleanawayEdList().includes(t.name) ? 'checked' : ''} onchange="cleanawayPick('${esc(t.name)}',this.checked)"> ${esc(t.name)} <small style="color:#64748b">${esc(t.type)}</small></label> ${CL_SRC === 'mams' ? '' : `<input value="${esc(cleanawayRego(t.name))}" placeholder="rego" onchange="cleanawayRegoSet('${esc(t.name)}',this.value)" style="width:90px;text-transform:uppercase">`}</span>`).join('') || '<small>No trucks received yet.</small>'}</div></div>` : '';
   const list = cleanawayShown();
   document.getElementById('cl-list').innerHTML = list.length ? list.map(t => {
     const st = cleanawayState(t), sel = CLEAN.sel === t.name;
@@ -158,14 +162,16 @@ function cleanawayVT(k){ CL_VT = k; cleanawayDrawVisits(); }
 function cleanawayDrawVisits(){
   const box = document.getElementById('cl-visits'); if (!box) return;
   if (!CLEAN.yard){ box.innerHTML = YARD ? '' : '<div style="padding:10px;border:1px dashed #cbd5e1;border-radius:8px;color:#64748b">To count trips to Recovery Way, press <b>Set Recovery Way spot</b> and click the yard on the map. The home server then counts each truck\'s visits every day.</div>'; return; }
-  const shown = new Set(cleanawayShown().map(t => t.name)), today = cleanawayToday();
+  const today = cleanawayToday();
   const days = Object.keys(CLEAN.visits).concat(CLEAN.visits[today] ? [] : [today]).sort().reverse().slice(0, 30);
   const day = days.includes(CLEAN.vDay) ? CLEAN.vDay : today;
+  const shownFor = d => { const nm = cleanawayNamesFor(new Date(d + 'T12:00').getDay()); return { has: n => !nm || nm.includes(n) }; };
+  const shown = shownFor(day);
   const cls = (CL_CLASSES.find(c => c[0] === CL_VT) || CL_CLASSES[0])[2];
   const ok = v => shown.has(v.n) && (!cls || cls.test(cleanawayVType(v)));
   const list = (CLEAN.visits[day] || []).filter(ok).sort((a, b) => a.in - b.in);
   const per = {}; list.forEach(v => per[v.n] = (per[v.n] || 0) + 1);
-  const sum = d => (CLEAN.visits[d] || []).filter(ok).length;
+  const sum = d => { const sh = shownFor(d); return (CLEAN.visits[d] || []).filter(v => sh.has(v.n) && (!cls || cls.test(cleanawayVType(v)))).length; };
   const dayAll = (CLEAN.visits[day] || []).filter(v => shown.has(v.n));
   const tabs = CL_CLASSES.map(([k, l, re]) => `<button onclick="cleanawayVT('${k}')" style="border:0;border-radius:6px;padding:4px 10px;font-weight:600;cursor:pointer;background:${CL_VT === k ? '#1d4ed8' : '#eef1f4'};color:${CL_VT === k ? '#fff' : '#334155'}">${l} (${re ? dayAll.filter(v => re.test(cleanawayVType(v))).length : dayAll.length})</button>`).join(' ');
   box.innerHTML = `<div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px">
@@ -192,11 +198,15 @@ function cleanawayFocus(name){
   if (t && CLEAN.map) CLEAN.map.setView([t.lat, t.lon], Math.max(CLEAN.map.getZoom(), 14));
   cleanawayRefresh();
 }
+let CL_ED = 'all';    // which list the office is editing: 'all' = the default list, or a weekday number
+const cleanawayEdList = () => CL_ED === 'all' ? (CLEAN.picks || []) : ((CLEAN.sched || {})[CL_ED] || []);
+function cleanawayEdDay(k){ CL_ED = k; cleanawayDrawList(); }
 function cleanawaySavePicks(names){ if (YARD) return;
-  CLEAN.picks = names;
-  CLOUD.F.setDoc(CLOUD.F.doc(CLOUD.db, 'cleanaway', clDocIds().picks), { names }).catch(cloudErr);
+  const ref = CLOUD.F.doc(CLOUD.db, 'cleanaway', clDocIds().picks);
+  if (CL_ED === 'all'){ CLEAN.picks = names; CLOUD.F.setDoc(ref, { names }, { merge: true }).catch(cloudErr); }
+  else { const days = Object.assign({}, CLEAN.sched || {}); if (names.length) days[CL_ED] = names; else delete days[CL_ED]; CLEAN.sched = days; CLOUD.F.setDoc(ref, { days }, { merge: true }).catch(cloudErr); }
   CLEAN.fitted = false; cleanawayRefresh();
 }
-function cleanawayPick(name, on){ if (YARD) return; const cur = (CLEAN.picks || []).filter(n => n !== name); if (on) cur.push(name); cleanawaySavePicks(cur); }
+function cleanawayPick(name, on){ if (YARD) return; const cur = cleanawayEdList().filter(n => n !== name); if (on) cur.push(name); cleanawaySavePicks(cur); }
 function cleanawayPickAll(){ cleanawaySavePicks([]); }
 setInterval(() => { if (view === 'cleanaway' && document.getElementById('cl-status')) cleanawayDrawList(); }, 30000);   // keep the "x min ago" texts fresh
