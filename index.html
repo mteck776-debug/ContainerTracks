@@ -1160,7 +1160,7 @@ function openClear(n){
     <p class="muted">Use this to fix mistakes. Nothing here is recorded as a load going out — use <b>Truck swap</b> for that.</p>
     <div class="clear-opts">
       <button onclick="doClear(${n},'bales')"><b>Reset bales to 0</b><small>Keeps the container in the bay. Also clears the booking and any saved weigh-in.</small></button>
-      <button onclick="doClear(${n},'remove')"><b>Take the container out of the bay</b><small>Bay becomes empty. ${esc(c.id)} stays in the container register.</small></button>
+      <button onclick="doClear(${n},'remove')"><b>Take the container out of the bay</b><small>Bay becomes empty. ${esc(c.id)} is not kept (only containers in a bay are stored).</small></button>
       <button class="danger" onclick="doClear(${n},'delete')"><b>Remove and delete ${esc(c.id)}</b><small>Bay becomes empty and the container is deleted from the register. Past loads in Reports are kept.</small></button>
     </div>`,
     `<button class="primary" onclick="closeDlg()">Cancel</button>`);
@@ -1170,7 +1170,7 @@ function doClear(n, how){
   if (how === 'delete' && !confirm(`Delete ${id} completely?`)) return;
   b.bales = 0; b.startedAt = null; b.log = []; b.booking = null; b.visit = null; b.target = null;
   if (how !== 'bales') b.containerId = null;
-  if (how === 'delete') S.containers = S.containers.filter(c => c.id !== id);
+  if (how !== 'bales') S.containers = S.containers.filter(c => c.id !== id);
   save(); closeDlg(); render();
   toast(how === 'bales' ? `Bay ${n} reset to 0 bales` : `Bay ${n} cleared`);
 }
@@ -1444,7 +1444,8 @@ function doSwap(){
   });
   if (r.rego && r.weighIn!=null && r.truckTare!=null) S.trucks[r.rego] = Object.assign({}, S.trucks[r.rego], { tare: r.truckTare, updated: now });
   rememberCompany(r.company);
-  r.c.outSince = now;
+  /* the loaded container is gone: the load stays in History (id + tare), the container itself is not kept in the register */
+  S.containers = S.containers.filter(c => c.id !== r.c.id);
   if (r.inId){
     const ic = r.isNew ? commitNewCont(r.newRec) : cont(r.inId);
     delete ic.outSince;
@@ -2037,7 +2038,7 @@ function secContainers(){
     </div>
     <div class="panel" id="s-register">
       <h2>Container register</h2>
-      <p class="muted">Containers are added here automatically when they come into a bay. Leave a container's tare blank to use its prefix tare, or type one in to override it for that container only.</p>
+      <p class="muted">Only containers that are in a bay (or waiting on a weigh-in) are kept: once a loaded container goes out it is dropped from here, and the load stays in Reports with its number and tare. ${list.some(c => !bayOf(c.id) && !S.bays.some(b => b.visit && b.visit.inId === c.id)) ? '<button class="small danger" onclick="pruneContainers()">Remove all containers not in a bay</button> ' : ''}Containers are added here automatically when they come into a bay. Leave a container's tare blank to use its prefix tare, or type one in to override it for that container only.</p>
       <div class="row" style="margin-bottom:14px;align-items:flex-start">
         <div style="width:260px">${newContFields('c')}</div>
         <div><label>Notes</label><input id="c-notes" placeholder="optional" style="width:220px"></div>
@@ -2088,6 +2089,12 @@ function delPrefix(pre){
   S.prefixes = S.prefixes.filter(p => p.prefix !== pre); save(); render();
 }
 function setNotes(id, v){ cont(id).notes = v.trim(); save(); }
+function pruneContainers(){
+  const keep = c => bayOf(c.id) || S.bays.some(b => b.visit && b.visit.inId === c.id);
+  const n = S.containers.filter(c => !keep(c)).length;
+  if (!n || !confirm(`Remove ${n} container${n === 1 ? '' : 's'} that are not in a bay?\n\nPast loads in Reports are kept.`)) return;
+  S.containers = S.containers.filter(keep); save(); render(); toast(`${n} removed`);
+}
 function delContainer(id){
   const b = bayOf(id);
   if (!confirm(`Delete ${id} from the register?${b ? `\n\nIt's in Bay ${b.n} with ${b.bales} bales — the bay will be emptied.` : ''}\n\nPast loads in Reports are kept.`)) return;
