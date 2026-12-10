@@ -179,7 +179,7 @@ body.editing .tctl{display:block}
   <button id="btnClean" title="Hide the paste boxes, past sheets and hints so just the sheet shows. Still editable.">Sheet only</button>
   <button id="btnFit" title="Shrink the sheet so it fits on the screen without scrolling">Fit to screen</button>
   <button id="btnConfirm" class="confirm" title="Lock the sheet, then tap letters and commodities as they are done">Confirm run sheet</button>
-  <button id="btnNew">New day</button>
+  <button id="btnNew" title="Clear everything on the sheet for the day you are on (the date stays the same)">Clear sheet</button>
   <button id="btnPrint" class="print">Print</button>
 </div>
 <div id="hint" class="noprint"></div>
@@ -640,9 +640,12 @@ $('btnLast').addEventListener('click',function(){st.sites.forEach(function(n){if
 var armNew=false;
 $('btnNew').addEventListener('click',function(){
   var b=this;
-  if(!armNew){armNew=true;b.textContent='Click again to clear';b.classList.add('on');setTimeout(function(){armNew=false;b.textContent='New day';b.classList.remove('on');},4000);return;}
-  armNew=false;b.textContent='New day';b.classList.remove('on');
-  st.cells={};st.comm={};st.over={};st.notes='';st.bins='0';st.extra={a:'',b:'',c:''};st.date=todayISO();save();render();
+  if(!armNew){armNew=true;b.textContent='Click again to clear';b.classList.add('on');setTimeout(function(){armNew=false;b.textContent='Clear sheet';b.classList.remove('on');},4000);return;}
+  armNew=false;b.textContent='Clear sheet';b.classList.remove('on');
+  if(VIEWONLY)return;      // office only
+  st.cells={};st.comm={};st.over={};st.notes='';st.bins='0';st.extra={a:'',b:'',c:''};   // the day (date) stays as it is
+  if(st.off)st.off[st.date]=[];if(st.confirm)delete st.confirm[st.date];
+  save();render();
   $('shotPane').classList.remove('has');$('shot').removeAttribute('src');
 });
 function logoLoader(id,field){$(id).addEventListener('change',function(){var f=this.files[0];if(!f)return;var r=new FileReader();r.onload=function(){st[field]=r.result;save();render();};r.readAsDataURL(f);});}
