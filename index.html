@@ -619,13 +619,56 @@ function render(){
   $('#main').classList.toggle('hidden', rs); $('#rs-wrap').classList.toggle('hidden', !rs);
   document.body.classList.toggle('rs-on', rs);
   rsPost(true);
-  if (rs){ rsShow(); saveUI(); return; }
+  if (rs){ rsShow(); saveUI(); dsCheck(); return; }
   ({ yard:renderYard, daysheet:renderDaySheet, lots:renderLots, mrflots:renderMrfLots, crs:renderCrs, history:renderHistory, naus:renderNaus, cleanaway:renderCleanaway, setup:renderSetup })[view]();
   if (YARD) yardLock();
+  dsCheck();
   if (PENDING_SCROLL != null){ const y = PENDING_SCROLL; PENDING_SCROLL = null; requestAnimationFrame(() => scrollTo(0, y)); }
   else saveUI();
 }
 
+
+/* ---------- "new on the day sheet" notice, per browser ----------
+   Each browser remembers which loads/notes it has already seen (localStorage). Unseen ones show a count on the Day Sheet tab,
+   a NEW tag on the row, a toast when they arrive while someone is on another tab, and a number in the browser tab title. */
+const DS_KEY = 'ds-seen-' + (new URLSearchParams(location.search).has('yard') ? 'yard' : 'office');
+let DS_SEEN = null, DS_PREV = null, DS_TIMER = null;
+function dsItems(){
+  const today = ymd();
+  return (S.loads || []).filter(l => l.date >= today).map(l => ({ id: l.id, label: (l.company || 'A load') + ' (' + fmtDay(l.date).replace(/ \d{4}$/, '') + ')' }))
+    .concat((S.dayNotes || []).filter(n => !n.done).map(n => ({ id: n.id, label: 'Note: ' + String(n.text || '').slice(0, 40) })));
+}
+function dsSave(){ try { localStorage.setItem(DS_KEY, JSON.stringify([...DS_SEEN].slice(-800))); } catch (e) {} }
+function dsMarkSeen(ids){ if (!DS_SEEN) return; ids.forEach(i => DS_SEEN.add(i)); dsSave(); dsBadge(); }
+const dsNew = id => DS_SEEN && !DS_SEEN.has(id) ? '<span class="pill" style="background:#dc2626;color:#fff;margin-right:4px">NEW</span>' : '';
+function dsBadge(){
+  const n = DS_SEEN ? dsItems().filter(i => !DS_SEEN.has(i.id)).length : 0;
+  const b = document.querySelector('#nav [data-v="daysheet"]'); if (b) b.innerHTML = 'Day Sheet' + (n ? ` <span style="background:#dc2626;color:#fff;border-radius:10px;padding:1px 7px;font-size:12px;font-weight:700">${n}</span>` : '');
+  document.title = (n ? '(' + n + ') ' : '') + (YARD ? 'MRF Life · Yard' : 'MRF Life');
+}
+function dsCheck(){
+  if (typeof S === 'undefined' || !S || (CLOUD && !CLOUD.loaded)) return;
+  const items = dsItems();
+  if (!DS_SEEN){
+    let raw = null; try { raw = JSON.parse(localStorage.getItem(DS_KEY) || 'null'); } catch (e) {}
+    DS_SEEN = new Set(Array.isArray(raw) ? raw : items.map(i => i.id));       // first visit on this browser: everything already there counts as seen
+    dsSave();
+  }
+  const unseen = items.filter(i => !DS_SEEN.has(i.id)), ids = new Set(unseen.map(i => i.id));
+  if (DS_PREV){
+    const fresh = unseen.filter(i => !DS_PREV.has(i.id));
+    if (fresh.length && !(view === 'daysheet' && !document.hidden)) toast('New on the day sheet: ' + fresh[0].label + (fresh.length > 1 ? ' + ' + (fresh.length - 1) + ' more' : ''));
+  }
+  DS_PREV = ids;
+  dsBadge();
+  /* looking at the Day Sheet: let the NEW tags show for a few seconds, then count that day's entries as seen */
+  clearTimeout(DS_TIMER);
+  if (view === 'daysheet' && !document.hidden && unseen.length){
+    DS_TIMER = setTimeout(() => { if (view !== 'daysheet' || document.hidden) return;
+      dsMarkSeen(S.loads.filter(l => l.date === DAY).map(l => l.id).concat((S.dayNotes || []).map(n => n.id))); DS_PREV = new Set(); }, 6000);
+  }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) dsCheck(); });
 /* ---------- Run Sheet (runsheet.html in a frame) ----------
    The run sheet keeps working on its own; every change it makes is posted up here,
    stored in S.runsheet and synced like everything else (Firestore settings/runsheet). */
@@ -1561,7 +1604,7 @@ function dnAdd(){
   const from = $('#dn-from').value || DAY, until = $('#dn-until').value;
   let to = until === 'range' ? ($('#dn-to').value || from) : '';
   if (to && to < from) return toast('The To date is before the start date');
-  (S.dayNotes = S.dayNotes || []).push({ id: uid(), text, type: $('#dn-type').value, from, until, to, done: false, by: YARD ? 'yard' : '', createdAt: new Date().toISOString() });
+  (S.dayNotes = S.dayNotes || []).push({ id: (window._dsNid = uid()), text, type: $('#dn-type').value, from, until, to, done: false, by: YARD ? 'yard' : '', createdAt: new Date().toISOString() }); dsMarkSeen([window._dsNid]);
   save(); render();
 }
 function dnDone(id, on){
@@ -1620,7 +1663,7 @@ function renderMrfLots(){
         <tr><th>Date</th><th>Company</th><th>Commodity</th><th class="n">Bales</th><th>Truck</th><th>Rego</th><th>Notes</th><th></th></tr>
         ${list.map(l => `<tr>
           <td><a href="#" title="Open this day on the Day Sheet" onclick="DAY='${l.date}';view='daysheet';document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on',x.dataset.v==='daysheet'));render();return false"><b>${fmtDay(l.date)}</b></a>${l.date === today ? ' <span class="muted">(today)</span>' : ''}</td>
-          <td>${esc(l.company)}</td><td>${l.material ? `<span class="chip" style="--mc:${esc(anyMat(l.material).color)}">${esc(l.material)}</span>` : '—'}</td>
+          <td>${dsNew(l.id)}${esc(l.company)}</td><td>${l.material ? `<span class="chip" style="--mc:${esc(anyMat(l.material).color)}">${esc(l.material)}</span>` : '—'}</td>
           <td class="n">${upcomingBales(l)}</td>
           <td>${esc(cfgOf(l.config)?.name || '')}</td><td>${esc(l.rego || '')}</td><td class="muted">${esc(l.notes || '')}</td>
           <td style="white-space:nowrap"><button class="small" onclick="editLoad('${l.id}')">More</button> <button class="small danger" onclick="delLoad('${l.id}')">✕</button></td></tr>`).join('')}
@@ -1661,7 +1704,7 @@ function renderDaySheet(){
       <div class="tbl-wrap"><table class="day">
         <tr><th>Lot</th><th>Company</th><th>Commodity</th><th class="n">Bales</th><th>Notes</th><th class="noprint"></th></tr>
         ${day.length ? day.map(l => { const c = loadCalc(l), lot = l.lotId && S.lots.find(x => x.id === l.lotId); return `<tr>
-          <td>${lot ? lotNoHTML(lot) : '<span class="muted">—</span>'}</td>
+          <td>${dsNew(l.id)}${lot ? lotNoHTML(lot) : '<span class="muted">—</span>'}</td>
           <td><input value="${esc(l.company)}" list="dl-companies" onchange="setLoad('${l.id}','company',this.value)" style="width:170px"></td>
           <td>${l.lotId ? `<span class="chip" style="--mc:${esc(anyMat(l.material).color)}">${esc(l.material)}</span>` : `<select onchange="setLoad('${l.id}','material',this.value)"><option></option>${matOpts(l.material)}</select>`}</td>
           ${lot ? `<td class="n"><b class="big-n">${lot.bales ?? '—'}</b></td>` : `<td class="n"><input type="number" min="0" value="${l.bales ?? ''}" onchange="setLoad('${l.id}','bales',this.value)" style="width:70px" placeholder="${c.maxBales ?? '—'}" title="${c.maxBales != null ? 'Suggested: ' + c.maxBales + ' bales' : ''}"></td>`}
@@ -1731,7 +1774,7 @@ function addLoad(){
   const date = $('#dl-date').value || DAY;
   const l = { id: uid(), date, company, material: $('#dl-mat').value, config: $('#dl-cfg').value,
               rego, tare, bales: null, weighOut: null, notes: $('#dl-notes').value.trim(), order: Date.now() };
-  S.loads.push(l); rememberCompany(company); rememberTruck(l); MRF_DATE = date;
+  S.loads.push(l); dsMarkSeen([l.id]); rememberCompany(company); rememberTruck(l); MRF_DATE = date;
   save(); render(); toast(`${company} added to ${fmtDay(date)}${date !== DAY ? ' (see MRF Lots)' : ''}`);
   setTimeout(() => { if ($('#dl-date')) { $('#dl-date').value = date; dlDateLabel(); } $('#dl-co')?.focus(); }, 0);
 }
