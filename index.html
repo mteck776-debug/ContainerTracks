@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>try{if(localStorage.getItem('mrf-ui')==='new')document.documentElement.classList.add('ui2');var _a=localStorage.getItem('mrf-accent');if(_a)document.documentElement.style.setProperty('--accent',_a)}catch(e){}</script>
+<script>try{var _u=localStorage.getItem('mrf-ui');if(_u==='new'||_u==='glass')document.documentElement.classList.add('ui2');if(_u==='glass')document.documentElement.classList.add('ui3');var _a=localStorage.getItem('mrf-accent');if(_a)document.documentElement.style.setProperty('--accent',_a)}catch(e){}</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MRF Life</title>
@@ -374,6 +374,44 @@
     .ui2 .dlg-b{max-height:78vh}
     .ui2 .setup-nav,.ui2 .crs-toolbar{top:56px}
   }
+  /* ---- Glass look: soft white/purple gradient, frosted-glass cards, dark floating sidebar, glowing accents (layered on Modern) ---- */
+  .ui3{--accent:#7c3aed;--bg:#f3f0ff;--ink:#1e1b3a;--muted:#6b6a8f;--line:rgba(124,106,220,.16);--shadow:0 8px 32px rgba(99,70,200,.10);--glass:rgba(255,255,255,.62);--tint:color-mix(in srgb,var(--accent) 12%,#fff)}
+  .ui3 body{background:radial-gradient(900px 600px at 12% 8%,#e4dcff 0,transparent 60%),radial-gradient(800px 600px at 92% 4%,#d6e6ff 0,transparent 55%),radial-gradient(900px 700px at 80% 100%,#f1ddff 0,transparent 60%),#f6f4ff;background-attachment:fixed;color:var(--ink)}
+  .ui3 .panel,.ui3 .stat,.ui3 .bay{background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);border:1px solid rgba(255,255,255,.75);border-radius:20px;box-shadow:var(--shadow)}
+  .ui3 .panel{padding:22px 24px}
+  .ui3 .stat b{background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 55%,#3b82f6));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .ui3 .addload,.ui3 .target,.ui3 .calc{background:rgba(255,255,255,.5);border-radius:14px}
+  .ui3 input,.ui3 select,.ui3 textarea{background:rgba(255,255,255,.7);border:1px solid rgba(124,106,220,.22);border-radius:12px}
+  .ui3 button{background:rgba(255,255,255,.7);border-color:rgba(124,106,220,.2);border-radius:12px}
+  .ui3 button:hover{background:#fff;border-color:rgba(124,106,220,.4)}
+  .ui3 button.primary{background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 60%,#a78bfa));border-color:transparent;color:#fff;box-shadow:0 6px 18px color-mix(in srgb,var(--accent) 38%,transparent)}
+  .ui3 button.primary:hover{background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 60%,#a78bfa));filter:brightness(1.08)}
+  .ui3 th{color:var(--muted)}
+  .ui3 table tr:hover td{background:rgba(124,106,220,.05)}
+  .ui3 dialog{background:rgba(255,255,255,.86);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);border:1px solid rgba(255,255,255,.8);border-radius:22px;box-shadow:0 24px 70px rgba(60,40,140,.28)}
+  .ui3 dialog::backdrop{background:rgba(30,20,70,.35);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+  .ui3 #login{background:var(--bg)}
+  .ui3 nav button.on,.ui3 nav button.on:hover{background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 55%,#8b5cf6));color:#fff;box-shadow:0 6px 20px color-mix(in srgb,var(--accent) 50%,transparent)}
+  .ui3 header{background:linear-gradient(180deg,#1f1b4a 0,#14122f 100%);color:#e9e7ff}
+  .ui3 .brand{color:#fff}
+  .ui3 nav button{color:#b8b6e0;background:transparent;border-color:transparent}
+  .ui3 nav button:hover{background:rgba(255,255,255,.1);border-color:transparent;color:#fff}
+  .ui3 #sync,.ui3 #who{color:#a9a7d2}
+  .ui3 #who button,.ui3 #btn-ui{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#fff}
+  .ui3 #who button:hover,.ui3 #btn-ui:hover{background:rgba(255,255,255,.16)}
+  @media (min-width:861px){
+    .ui3 header{left:14px;top:14px;bottom:14px;width:calc(var(--ui2-side) - 28px);border:0;border-radius:24px;box-shadow:0 12px 40px rgba(40,25,110,.35)}
+    .ui3 main{margin-left:calc(var(--ui2-side) + 4px);padding-top:30px}
+    .ui3 #rs-wrap{margin-left:calc(var(--ui2-side) - 14px)}
+  }
+  @media (max-width:860px){
+    .ui3 header{background:rgba(255,255,255,.92);color:var(--ink);border-bottom:1px solid rgba(255,255,255,.8)}
+    .ui3 .brand{color:var(--ink)}
+    .ui3 #sync,.ui3 #who{color:var(--muted)}
+    .ui3 #who button,.ui3 #btn-ui{background:rgba(255,255,255,.8);border:1px solid var(--line);color:#344054}
+    .ui3 nav{background:rgba(26,22,64,.92);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-top:0;border-radius:20px 20px 0 0}
+    .ui3 .panel{padding:16px 14px;border-radius:18px}
+  }
   @media print{ .ui2 header{display:none !important} .ui2 main,.ui2 #rs-wrap{margin-left:0 !important;padding:0 !important} }
 </style>
 </head>
@@ -678,7 +716,7 @@ const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { ret
 const ACCENTS = ['#2563eb', '#0ea5e9', '#14b8a6', '#16a34a', '#e2701a', '#ef4444', '#db2777', '#7c3aed', '#334155'];
 const EMOJIS = ['♻️', '🏭', '📦', '🚛', '🌿', '🔧', '⚙️', '🌏'];
 function uiRefreshHdr(){ document.documentElement.style.setProperty('--hdr', document.querySelector('header').offsetHeight + 'px'); }
-function setLook(modern){ document.documentElement.classList.toggle('ui2', modern); LS.set('mrf-ui', modern ? 'new' : 'classic'); uiRefreshHdr(); }
+function setLook(mode){ const h = document.documentElement.classList; if (mode === true) mode = 'new'; if (mode === false) mode = 'classic'; h.toggle('ui2', mode !== 'classic'); h.toggle('ui3', mode === 'glass'); LS.set('mrf-ui', mode); uiRefreshHdr(); }
 function setAccent(c){ if (c){ document.documentElement.style.setProperty('--accent', c); LS.set('mrf-accent', c); } else { document.documentElement.style.removeProperty('--accent'); LS.set('mrf-accent', null); } }
 function applyBrand(){
   const e = document.getElementById('brand-emb'), n = document.getElementById('brand-name'); if (!e || !n) return;
@@ -699,10 +737,10 @@ function emblemFile(inp){
   r.readAsDataURL(f);
 }
 function openCustomise(){
-  const modern = document.documentElement.classList.contains('ui2'), cur = LS.get('mrf-accent') || (modern ? '#2563eb' : '#e2701a');
+  const modern = document.documentElement.classList.contains('ui2'), glass = document.documentElement.classList.contains('ui3'), cur = LS.get('mrf-accent') || (glass ? '#7c3aed' : modern ? '#2563eb' : '#e2701a');
   openDlg('Customise', `
     <label>Look</label>
-    <div style="display:flex;gap:8px"><button class="${modern ? 'primary' : ''}" onclick="setLook(true);openCustomise()">Modern</button><button class="${modern ? '' : 'primary'}" onclick="setLook(false);openCustomise()">Classic</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="${glass ? 'primary' : ''}" onclick="setLook('glass');openCustomise()">Glass</button><button class="${modern && !glass ? 'primary' : ''}" onclick="setLook('new');openCustomise()">Modern</button><button class="${modern ? '' : 'primary'}" onclick="setLook('classic');openCustomise()">Classic</button></div>
     <label>Accent colour</label>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       ${ACCENTS.map(c => `<button onclick="setAccent('${c}');openCustomise()" title="${c}" style="width:34px;height:34px;padding:0;border-radius:50%;background:${c};border:3px solid ${c.toLowerCase() === cur.toLowerCase() ? '#101828' : '#fff'};box-shadow:0 0 0 1px #d0d5dd"></button>`).join('')}
