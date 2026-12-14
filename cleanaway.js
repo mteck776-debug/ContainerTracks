@@ -92,7 +92,7 @@ function renderCleanaway(){
       <div id="cl-map" class="cl-mapbox" style="border-radius:8px;border:1px solid #cbd5e1;background:#e5e7eb"></div>
       <div id="cl-list" class="cl-listbox"></div>
     </div>
-    <div id="cl-visits" style="margin-top:12px"></div></div>`;
+    <div id="cl-visits" style="margin-top:12px"></div><div id="cl-stats"></div></div>`;
   cleanawayLoadLeaflet().then(() => {
     const el = document.getElementById('cl-map'); if (!el || view !== 'cleanaway') return;
     CLEAN.map = L.map(el).setView([-16.92, 145.77], 10);
@@ -180,6 +180,45 @@ function cleanawayDrawVisits(){
       <span style="font-size:20px;font-weight:700">${list.length} visit${list.length === 1 ? '' : 's'}</span><small style="color:#64748b">${Object.keys(per).length} truck${Object.keys(per).length === 1 ? '' : 's'} · within ${CLEAN.yard.r || 200} m of the spot</small></div>
     <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:8px">${tabs}</div>
     ${list.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px;margin-top:8px">${list.map(v => `<div style="padding:6px 8px;background:#f8fafc;border-radius:6px;font-size:13px"><b>${esc(v.n)}</b> ${esc(cleanawayRego(v.n) || 'n/a')}${cleanawayVDriver(v) ? ' <span style="color:#334155">(' + esc(cleanawayVDriver(v)) + ')</span>' : ''}<br><small style="color:#64748b">${esc(cleanawayVType(v) || 'Unknown type')}</small><br>In ${cleanawayHM(v.in)} · Out ${v.out ? cleanawayHM(v.out) : '<span style="color:#16a34a">on site</span>'}</div>`).join('')}</div>` : '<p style="color:#64748b;margin:8px 0 0">No visits recorded for this day.</p>'}</div>`;
+  cleanawayDrawStats();
+}
+/* ---- Visit history: how often drivers / trucks come to Recovery Way, by weekday and by day of the month ---- */
+let CL_ST = { open: false, range: 90, month: '' };
+function cleanawayStat(k, v){ CL_ST[k] = v; cleanawayDrawStats(); }
+function cleanawayDrawStats(){
+  const box = document.getElementById('cl-stats'); if (!box) return;
+  if (!CLEAN.yard){ box.innerHTML = ''; return; }
+  const head = `<div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;margin-top:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:16px">Visit history &amp; forecast</b><button onclick="cleanawayStat('open',${!CL_ST.open})" style="border:0;border-radius:6px;padding:4px 10px;font-weight:600;cursor:pointer;background:#eef1f4;color:#334155">${CL_ST.open ? 'Hide' : 'Show'}</button>`;
+  if (!CL_ST.open){ box.innerHTML = head + '</div></div>'; return; }
+  const cls = (CL_CLASSES.find(c => c[0] === CL_VT) || CL_CLASSES[0])[2], today = cleanawayToday();
+  const all = Object.keys(CLEAN.visits).sort(), cut = CL_ST.range ? new Date(Date.now() - CL_ST.range * 864e5).toISOString().slice(0, 10) : '';
+  const days = all.filter(d => d >= cut && d <= today);
+  const vis = d => (CLEAN.visits[d] || []).filter(v => !cls || cls.test(cleanawayVType(v)));
+  const dow = d => new Date(d + 'T12:00').getDay();
+  // per weekday
+  const wd = CL_DOW.map(() => ({ n: 0, tot: 0, min: 1e9, max: 0 }));
+  days.forEach(d => { const c = vis(d).length, w = wd[dow(d)]; if (d === today && !c) return; w.n++; w.tot += c; w.min = Math.min(w.min, c); w.max = Math.max(w.max, c); });
+  const top = Math.max(1, ...wd.map(w => w.n ? w.tot / w.n : 0));
+  const avg = w => w.n ? w.tot / w.n : 0, f1 = x => (Math.round(x * 10) / 10).toString();
+  const tw = wd[new Date().getDay()], tmw = wd[(new Date().getDay() + 1) % 7];
+  const wdHtml = `<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:8px">${CL_DOW.map((n, i) => { const w = wd[i], a = avg(w); return `<div style="text-align:center;padding:6px 2px;border-radius:8px;background:${i === new Date().getDay() ? '#dbeafe' : '#f8fafc'}"><b>${n}</b><div style="height:60px;display:flex;align-items:flex-end;justify-content:center"><div style="width:60%;background:#2563eb;border-radius:4px 4px 0 0;height:${Math.round(a / top * 100)}%;min-height:${a ? 3 : 0}px"></div></div><div style="font-size:18px;font-weight:700">${w.n ? f1(a) : '–'}</div><small style="color:#64748b">${w.n ? w.min + '–' + w.max + ' · ' + w.n + ' day' + (w.n === 1 ? '' : 's') : 'no data'}</small></div>`; }).join('')}</div>`;
+  // per driver (falls back to truck name when no driver was recorded)
+  const dr = {}, wdDays = CL_DOW.map(() => days.filter(() => false));
+  days.forEach(d => wdDays[dow(d)].push(d));
+  days.forEach(d => vis(d).forEach(v => { const k = v.d || v.n, o = dr[k] || (dr[k] = { k, trucks: new Set(), visits: 0, seen: CL_DOW.map(() => new Set()), all: new Set() }); o.trucks.add(v.n); o.visits++; o.seen[dow(d)].add(d); o.all.add(d); }));
+  const rows = Object.values(dr).sort((a, b) => b.visits - a.visits);
+  const drHtml = rows.length ? `<div style="overflow-x:auto;margin-top:8px"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;color:#64748b"><th style="padding:4px 6px">Driver / truck</th><th>Days</th><th>Visits</th><th>Per day</th>${CL_DOW.map(n => `<th style="text-align:center">${n}</th>`).join('')}</tr></thead><tbody>${rows.map(o => `<tr style="border-top:1px solid #e2e8f0"><td style="padding:4px 6px"><b>${esc(o.k)}</b>${o.k !== [...o.trucks][0] || o.trucks.size > 1 ? `<br><small style="color:#64748b">${esc([...o.trucks].join(', '))}</small>` : ''}</td><td>${o.all.size}</td><td>${o.visits}</td><td>${f1(o.visits / o.all.size)}</td>${CL_DOW.map((n, i) => { const t = wdDays[i].length, p = t ? o.seen[i].size / t : 0; return `<td style="text-align:center;background:rgba(37,99,235,${(p * .55).toFixed(2)});color:${p > .6 ? '#fff' : '#0f172a'}" title="${n}: came on ${o.seen[i].size} of ${t} days">${t ? Math.round(p * 100) + '%' : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div><small style="color:#64748b">Weekday columns = how often they came on that weekday (% of recorded days).</small>` : '<p style="color:#64748b">No visits recorded in this range.</p>';
+  // month calendar
+  const months = [...new Set(all.map(d => d.slice(0, 7)).concat(today.slice(0, 7)))].sort(), mo = months.includes(CL_ST.month) ? CL_ST.month : today.slice(0, 7);
+  const [my, mm] = mo.split('-').map(Number), first = new Date(my, mm - 1, 1).getDay(), dim = new Date(my, mm, 0).getDate();
+  const cnt = d => vis(d).length, mx = Math.max(1, ...Array.from({ length: dim }, (_, i) => cnt(mo + '-' + String(i + 1).padStart(2, '0'))));
+  let cells = ''; for (let i = 0; i < first; i++) cells += '<div></div>';
+  for (let i = 1; i <= dim; i++) { const d = mo + '-' + String(i).padStart(2, '0'), has = CLEAN.visits[d], c = has ? cnt(d) : null, fut = d > today;
+    cells += `<div style="border-radius:6px;padding:3px 2px;text-align:center;min-height:40px;border:${d === today ? '2px solid #1d4ed8' : '1px solid #e2e8f0'};background:${c == null ? (fut ? '#fff' : '#f8fafc') : `rgba(37,99,235,${(.08 + .6 * c / mx).toFixed(2)})`};color:${c != null && c / mx > .6 ? '#fff' : '#0f172a'}"><small style="opacity:.7">${i}</small><div style="font-weight:700">${c == null ? '' : c}</div></div>`; }
+  const calHtml = `<div style="display:flex;align-items:center;gap:8px;margin-top:12px"><b>By day of the month</b><select onchange="cleanawayStat('month',this.value)">${months.map(m => `<option value="${m}" ${m === mo ? 'selected' : ''}>${new Date(m + '-01T12:00').toLocaleDateString('en-AU', { month: 'long', year: 'numeric' })}</option>`).join('')}</select></div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:6px;max-width:560px">${CL_DOW.map(n => `<div style="text-align:center;font-size:11px;color:#64748b">${n}</div>`).join('')}${cells}</div>`;
+  box.innerHTML = head + `<select onchange="cleanawayStat('range',+this.value)">${[[30, 'Last 30 days'], [90, 'Last 90 days'], [365, 'Last year'], [0, 'All recorded']].map(([v, l]) => `<option value="${v}" ${CL_ST.range === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div style="margin-top:8px;font-size:15px">${tw.n ? `A typical <b>${CL_DOW[new Date().getDay()]}</b> sees about <b>${f1(avg(tw))}</b> visits (range ${tw.min}–${tw.max}).` : 'Not enough days recorded yet to forecast today.'}${tmw.n ? ` Tomorrow (${CL_DOW[(new Date().getDay() + 1) % 7]}) usually about <b>${f1(avg(tmw))}</b>.` : ''}</div>
+    <small style="color:#64748b">Average visits per day by weekday, from ${days.length} recorded day${days.length === 1 ? '' : 's'} (follows the truck-type filter above). Days start counting from when the home server began recording.</small>${wdHtml}${drHtml}${calHtml}</div>`;
 }
 function cleanawayYardMode(){ if (YARD) return; CLEAN.setYard = true; const b = document.getElementById('cl-err'); if (b) { b.style.color = '#1d4ed8'; b.textContent = 'Click the yard on the map to set the Recovery Way spot.'; } if (CLEAN.map) CLEAN.map.getContainer().style.cursor = 'crosshair'; }
 function cleanawaySaveYard(y){ if (YARD) return;
