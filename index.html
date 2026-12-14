@@ -364,7 +364,7 @@
 <script src="crs.js?v=6"></script>
 <script src="crs-manifests.js?v=22"></script>
 <script src="naus.js?v=4"></script>
-<script src="cleanaway.js?v=11"></script>
+<script src="cleanaway.js?v=12"></script>
 <script>/* stale-page guard: if a newer index.html is on the server (kiosk/yard screens stay open for days), reload once to pick it up */
 (function(){ function chk(){ try { fetch(location.pathname, { cache: 'no-store' }).then(r => r.text()).then(t => {
   const m = t.match(/cleanaway\.js\?v=(\d+)/), mine = (document.querySelector('script[src^="cleanaway.js"]') || {}).src || '';
@@ -1506,8 +1506,8 @@ function doSwap(){
    ========================================================= */
 const ymd = d => { const x = d ? new Date(d) : new Date(); return x.getFullYear() + '-' + String(x.getMonth()+1).padStart(2,'0') + '-' + String(x.getDate()).padStart(2,'0'); };
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return ymd(d); };
-const fmtDayLong = s => new Date(s + 'T12:00:00').toLocaleDateString('en-AU', { weekday:'long', day:'numeric', month:'long', year:'numeric' });
-const fmtDay = s => new Date(s + 'T12:00:00').toLocaleDateString('en-AU', { weekday:'short', day:'numeric', month:'short', year:'numeric' });
+const fmtDayLong = s => s === 'TBC' ? 'Date to be confirmed' : new Date(s + 'T12:00:00').toLocaleDateString('en-AU', { weekday:'long', day:'numeric', month:'long', year:'numeric' });
+const fmtDay = s => s === 'TBC' ? 'TBC' : new Date(s + 'T12:00:00').toLocaleDateString('en-AU', { weekday:'short', day:'numeric', month:'short', year:'numeric' });
 const cfgOf = id => S.truckConfigs.find(c => c.id === id) || S.truckConfigs[0];
 let DAY = ymd();
 
@@ -1647,7 +1647,7 @@ function renderMrfLots(){
     <div class="panel">
       <h2>MRF Lots <span class="muted" style="font-weight:400;font-size:14px">— set up trucks here; they show on the Day Sheet for their date</span></h2>
       <div class="addload noprint">
-        <div><label>Date</label><input id="dl-date" type="date" value="${MRF_DATE}" oninput="dlDateLabel()" style="width:150px"></div>
+        <div><label>Date <label style="display:inline;font-weight:400"><input type="checkbox" id="dl-tbc" onchange="dlDateLabel()"> TBC</label></label><input id="dl-date" type="date" value="${MRF_DATE}" oninput="dlDateLabel()" style="width:150px"></div>
         <div><label>Company</label><input id="dl-co" list="dl-companies" placeholder="e.g. Visy" style="width:180px"></div>
         <div><label>Commodity</label><select id="dl-mat">${matOpts('OCC')}</select></div>
         <div><label>Truck</label><select id="dl-cfg">${cfgOpts(S.truckConfigs[0]?.id)}</select></div>
@@ -1662,8 +1662,8 @@ function renderMrfLots(){
       ${list.length ? `<div class="tbl-wrap"><table>
         <tr><th>Date</th><th>Company</th><th>Commodity</th><th class="n">Bales</th><th>Truck</th><th>Rego</th><th>Notes</th><th></th></tr>
         ${list.map(l => `<tr>
-          <td><a href="#" title="Open this day on the Day Sheet" onclick="DAY='${l.date}';view='daysheet';document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on',x.dataset.v==='daysheet'));render();return false"><b>${fmtDay(l.date)}</b></a>${l.date === today ? ' <span class="muted">(today)</span>' : ''}</td>
-          <td>${dsNew(l.id)}${esc(l.company)}</td><td>${l.material ? `<span class="chip" style="--mc:${esc(anyMat(l.material).color)}">${esc(l.material)}</span>` : '—'}</td>
+          <td>${l.date === 'TBC' ? '<b>TBC</b>' : ''}<a href="#" ${l.date === 'TBC' ? 'hidden' : ''} title="Open this day on the Day Sheet" onclick="DAY='${l.date}';view='daysheet';document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on',x.dataset.v==='daysheet'));render();return false"><b>${fmtDay(l.date)}</b></a>${l.date === today ? ' <span class="muted">(today)</span>' : ''}</td>
+          <td>${dsNew(l.id)}${esc(l.company)}${nsBanner(l)}</td><td>${l.material ? `<span class="chip" style="--mc:${esc(anyMat(l.material).color)}">${esc(l.material)}</span>` : '—'}</td>
           <td class="n">${upcomingBales(l)}</td>
           <td>${esc(cfgOf(l.config)?.name || '')}</td><td>${esc(l.rego || '')}</td><td class="muted">${esc(l.notes || '')}</td>
           <td style="white-space:nowrap"><button class="small" onclick="editLoad('${l.id}')">More</button> <button class="small danger" onclick="delLoad('${l.id}')">✕</button></td></tr>`).join('')}
@@ -1705,13 +1705,14 @@ function renderDaySheet(){
         <tr><th>Lot</th><th>Company</th><th>Commodity</th><th class="n">Bales</th><th>Notes</th><th class="noprint"></th></tr>
         ${day.length ? day.map(l => { const c = loadCalc(l), lot = l.lotId && S.lots.find(x => x.id === l.lotId); return `<tr>
           <td>${dsNew(l.id)}${lot ? lotNoHTML(lot) : '<span class="muted">—</span>'}</td>
-          <td><input value="${esc(l.company)}" list="dl-companies" onchange="setLoad('${l.id}','company',this.value)" style="width:170px"></td>
+          <td><input value="${esc(l.company)}" list="dl-companies" onchange="setLoad('${l.id}','company',this.value)" style="width:170px">${nsBanner(l)}</td>
           <td>${l.lotId ? `<span class="chip" style="--mc:${esc(anyMat(l.material).color)}">${esc(l.material)}</span>` : `<select onchange="setLoad('${l.id}','material',this.value)"><option></option>${matOpts(l.material)}</select>`}</td>
           ${lot ? `<td class="n"><b class="big-n">${lot.bales ?? '—'}</b></td>` : `<td class="n"><input type="number" min="0" value="${l.bales ?? ''}" onchange="setLoad('${l.id}','bales',this.value)" style="width:70px" placeholder="${c.maxBales ?? '—'}" title="${c.maxBales != null ? 'Suggested: ' + c.maxBales + ' bales' : ''}"></td>`}
           <td><input value="${esc(l.notes || '')}" onchange="setLoad('${l.id}','notes',this.value)" style="width:100%;min-width:160px"></td>
-          <td class="noprint" style="white-space:nowrap"><button class="small" onclick="editLoad('${l.id}')" title="Truck, rego, tare, weigh-out, date">More</button> <button class="small danger" onclick="delLoad('${l.id}')" title="Delete">✕</button></td>
+          <td class="noprint" style="white-space:nowrap"><button class="small ${l.weighOut == null ? 'primary' : ''}" onclick="completeLoad('${l.id}')" title="Enter tare and gross weigh-out">${l.weighOut == null ? 'Complete' : 'Weights'}</button> <button class="small" onclick="editLoad('${l.id}')" title="Truck, rego, tare, weigh-out, date, did not come">More</button> <button class="small danger" onclick="delLoad('${l.id}')" title="Delete">✕</button></td>
         </tr>`; }).join('') : `<tr><td colspan="6" class="muted">No loads ${DAY < today ? 'were recorded' : 'yet'} for this day.</td></tr>`}
       </table></div>
+      ${(() => { const ns = S.loads.filter(l => l.noShow && l.noShow.date === DAY && l.date !== DAY); return ns.length ? `<div style="margin-top:8px;background:#fee2e2;color:#991b1b;border-radius:8px;padding:6px 10px;font-weight:600">Did not come: ${ns.map(l => esc(l.company) + ' (now ' + (l.date === 'TBC' ? 'TBC' : fmtDay(l.date)) + ')').join(' · ')}</div>` : ''; })()}
       <p class="muted noprint">Truck, rego, tare and weigh-out are under <b>More</b>. Suggested bales (grey in the box) = (max gross − tare − ${kg(S.settings.loadBufferKg ?? 500)} buffer) ÷ bale weight. The bale weight comes from previous weighed pickups of that commodity when there are any, otherwise the Materials average. Max gross comes from the truck setup (edit it in Setup). Weighed loads feed the learned bale weights in Setup → Materials.</p>
     </div>
 
@@ -1724,8 +1725,8 @@ function renderDaySheet(){
       ${upcoming.length ? `<div class="tbl-wrap"><table>
         <tr><th>Date</th><th>Company</th><th>Commodity</th><th class="n">Bales</th><th>Truck</th><th>Notes</th><th></th></tr>
         ${upcoming.map(l => `<tr>
-          <td><a href="#" onclick="DAY='${l.date}';render();return false"><b>${fmtDay(l.date)}</b></a></td>
-          <td>${esc(l.company)}</td><td>${l.material ? `<span class="chip" style="--mc:${esc(anyMat(l.material).color)}">${esc(l.material)}</span>` : '—'}</td>
+          <td>${l.date === 'TBC' ? '<b>TBC</b>' : `<a href="#" onclick="DAY='${l.date}';render();return false"><b>${fmtDay(l.date)}</b></a>`}</td>
+          <td>${esc(l.company)}${nsBanner(l)}</td><td>${l.material ? `<span class="chip" style="--mc:${esc(anyMat(l.material).color)}">${esc(l.material)}</span>` : '—'}</td>
           <td class="n">${upcomingBales(l)}</td>
           <td>${esc(cfgOf(l.config)?.name || '')}</td><td class="muted">${esc(l.notes||'')}</td>
           <td><button class="small danger" onclick="delLoad('${l.id}')">✕</button></td></tr>`).join('')}
@@ -1737,7 +1738,7 @@ function renderDaySheet(){
 }
 
 const addLabel = d => d === ymd() ? 'Add to today' : 'Add to ' + fmtDay(d).replace(/ \d{4}$/, '');
-function dlDateLabel(){ $('#dl-add').textContent = addLabel($('#dl-date').value || DAY); }
+function dlDateLabel(){ const t = $('#dl-tbc')?.checked; if ($('#dl-date')) $('#dl-date').disabled = !!t; $('#dl-add').textContent = t ? 'Add as TBC (date to be confirmed)' : addLabel($('#dl-date').value || DAY); }
 /* containers sitting in the yard that still need bales (empty first) */
 function toFillPanel(){
   const list = S.bays.filter(b => b.containerId && !(targetOf(b) && b.bales >= targetOf(b)))
@@ -1771,12 +1772,12 @@ function addLoad(){
   const company = $('#dl-co').value.trim();
   if (!company) return toast('Enter the company');
   const rego = normRego($('#dl-rego').value), tare = toKg($('#dl-tare').value);
-  const date = $('#dl-date').value || DAY;
+  const date = $('#dl-tbc')?.checked ? 'TBC' : ($('#dl-date').value || DAY);
   const l = { id: uid(), date, company, material: $('#dl-mat').value, config: $('#dl-cfg').value,
               rego, tare, bales: null, weighOut: null, notes: $('#dl-notes').value.trim(), order: Date.now() };
-  S.loads.push(l); dsMarkSeen([l.id]); rememberCompany(company); rememberTruck(l); MRF_DATE = date;
+  S.loads.push(l); dsMarkSeen([l.id]); rememberCompany(company); rememberTruck(l); if (date !== 'TBC') MRF_DATE = date;
   save(); render(); toast(`${company} added to ${fmtDay(date)}${date !== DAY ? ' (see MRF Lots)' : ''}`);
-  setTimeout(() => { if ($('#dl-date')) { $('#dl-date').value = date; dlDateLabel(); } $('#dl-co')?.focus(); }, 0);
+  setTimeout(() => { if ($('#dl-date')) { if (date !== 'TBC') $('#dl-date').value = date; dlDateLabel(); } $('#dl-co')?.focus(); }, 0);
 }
 function rememberTruck(l){ if (l.rego && l.tare != null) S.trucks[l.rego] = { tare: l.tare, updated: new Date().toISOString(), config: l.config }; }
 function setLoad(id, f, v, quiet){
@@ -1797,7 +1798,7 @@ function editLoad(id){
   const l = S.loads.find(x => x.id === id), c = loadCalc(l);
   openDlg(`${l.company} — ${fmtDay(l.date)}`, `
     <div class="cols">
-      <div><label>Date</label><input id="el-date" type="date" value="${l.date}" style="width:100%"></div>
+      <div><label>Date <label style="display:inline;font-weight:400"><input type="checkbox" id="el-tbc" ${l.date === 'TBC' ? 'checked' : ''} onchange="$('#el-date').disabled=this.checked"> TBC</label></label><input id="el-date" type="date" value="${l.date === 'TBC' ? '' : l.date}" ${l.date === 'TBC' ? 'disabled' : ''} style="width:100%"></div>
       <div><label>Notes</label><input id="el-notes" value="${esc(l.notes||'')}" style="width:100%"></div>
       <div><label>Truck</label><select id="el-cfg" style="width:100%">${S.truckConfigs.map(x => `<option value="${esc(x.id)}" ${x.id===c.cfg?.id?'selected':''}>${esc(x.name)} (${tn(x.maxGross)})</option>`).join('')}</select></div>
       <div><label>Rego</label><input id="el-rego" list="dl-regos" value="${esc(l.rego||'')}" style="width:100%"></div>
@@ -1805,18 +1806,45 @@ function editLoad(id){
       <div><label>Weigh-out (t)</label><input id="el-out" type="number" step="any" value="${tv(l.weighOut)}" style="width:100%"></div>
     </div>
     <datalist id="dl-regos">${Object.keys(S.trucks).sort().map(r => `<option value="${esc(r)}">`).join('')}</datalist>
-    <p class="muted">${c.aim != null ? `Can carry ${kg(c.aim)} · ` : ''}${c.estGross != null ? `est. gross ${kg(c.estGross)} · ` : ''}${c.net != null ? `net ${kg(c.net)}` : 'no weigh-out yet'}. Change the date to move this load to another day.</p>`,
-    `<button onclick="closeDlg()">Cancel</button><button class="primary" onclick="saveLoadMore('${id}')">Save</button>`);
+    <p class="muted">${c.aim != null ? `Can carry ${kg(c.aim)} · ` : ''}${c.estGross != null ? `est. gross ${kg(c.estGross)} · ` : ''}${c.net != null ? `net ${kg(c.net)}` : 'no weigh-out yet'}. Change the date to move this load to another day, or tick TBC if the date isn't known yet.</p>${nsBanner(l)}`,
+    `<button class="danger" style="margin-right:auto" onclick="didNotCome('${id}')" title="Moves this load to TBC and marks it as not having come on this date">Did not come</button><button onclick="closeDlg()">Cancel</button><button class="primary" onclick="saveLoadMore('${id}')">Save</button>`);
+}
+/* a load that did not turn up: it goes to TBC and keeps a "did not come on <date>" banner until it is weighed out */
+const nsBanner = l => l.noShow && l.weighOut == null ? `<div style="margin-top:4px;background:#fee2e2;color:#991b1b;border-radius:6px;padding:3px 8px;font-size:12px;font-weight:700;display:inline-block">Did not come${l.noShow.date ? ' on ' + fmtDay(l.noShow.date) : ''}</div>` : '';
+function didNotCome(id){
+  const l = S.loads.find(x => x.id === id); if (!l) return;
+  if (!confirm(`Mark ${l.company} as did not come${l.date !== 'TBC' ? ' on ' + fmtDay(l.date) : ''}?\n\nIt moves to TBC (future loads) until you give it a new date.`)) return;
+  l.noShow = { date: l.date !== 'TBC' ? l.date : (l.noShow && l.noShow.date) || '', at: Date.now() };
+  l.date = 'TBC'; save(); closeDlg(); render(); toast(`${l.company} moved to TBC`);
+}
+function completeLoad(id){
+  const l = S.loads.find(x => x.id === id); if (!l) return; const c = loadCalc(l);
+  openDlg(`Complete — ${l.company}`, `
+    <div class="cols">
+      <div><label>Tare (t)</label><input id="cl-tare" type="number" step="any" value="${tv(l.tare)}" style="width:100%"></div>
+      <div><label>Gross / weigh-out (t)</label><input id="cl-out" type="number" step="any" value="${tv(l.weighOut)}" style="width:100%"></div>
+    </div>
+    <p class="muted">${c.aim != null ? `Can carry ${kg(c.aim)} · ` : ''}${l.rego ? esc(l.rego) + ' · ' : ''}Net = gross − tare. Saving a weigh-out marks the load as done.</p>`,
+    `<button onclick="closeDlg()">Cancel</button><button class="primary" onclick="saveComplete('${id}')">Complete</button>`);
+  setTimeout(() => $('#cl-out')?.focus(), 50);
+}
+function saveComplete(id){
+  const l = S.loads.find(x => x.id === id); if (!l) return;
+  if ($('#cl-out').value.trim() === '') return toast('Enter the gross weight');
+  if ($('#cl-tare').value.trim() !== '') setLoad(id, 'tare', $('#cl-tare').value, true);
+  setLoad(id, 'weighOut', $('#cl-out').value, true);
+  const n = loadCalc(l).net;
+  save(); closeDlg(); render(); toast(`${l.company} complete${n != null ? ' · net ' + kg(n) : ''}`);
 }
 function saveLoadMore(id){
   const l = S.loads.find(x => x.id === id);
-  l.date = $('#el-date').value || l.date; l.notes = $('#el-notes').value.trim();
+  l.date = $('#el-tbc').checked ? 'TBC' : ($('#el-date').value || (l.date === 'TBC' ? ymd() : l.date)); l.notes = $('#el-notes').value.trim();
   l.config = $('#el-cfg').value;
   setLoad(id, 'rego', $('#el-rego').value, true);                  // fills tare / truck from a remembered rego
   if ($('#el-tare').value.trim() !== '') setLoad(id, 'tare', $('#el-tare').value, true);
   setLoad(id, 'weighOut', $('#el-out').value, true);
   setLoad(id, 'config', l.config, true);
-  const lot = l.lotId && S.lots.find(x => x.id === l.lotId); if (lot && lot.transport) lot.transport.date = l.date;
+  const lot = l.lotId && S.lots.find(x => x.id === l.lotId); if (lot && lot.transport && l.date !== 'TBC') lot.transport.date = l.date;
   save(); closeDlg(); render(); toast('Load updated');
 }
 function delLoad(id){
