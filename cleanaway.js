@@ -71,7 +71,7 @@ const cleanawayAgo = m => m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 144
 
 function renderCleanaway(){
   (function(){ if (document.getElementById('cl-css')) return; const st = document.createElement('style'); st.id = 'cl-css'; st.textContent =
-'.cl-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px}.cl-mapbox{height:72vh;min-height:420px}.cl-listbox{max-height:72vh;overflow:auto}' +
+'.cl-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px}.cl-mapbox{height:72vh;min-height:420px;position:relative;z-index:0;isolation:isolate}.cl-listbox{max-height:72vh;overflow:auto}' +
 '@media(max-width:800px){.cl-grid{grid-template-columns:1fr}.cl-mapbox{height:62vh;min-height:340px}.cl-listbox{max-height:none;overflow:visible}' +
 '.cl-mapbox .leaflet-control-zoom a{width:40px;height:40px;line-height:40px;font-size:22px}.cl-mapbox div[style*="border-radius:12px"]{font-size:15px!important;padding:6px 10px!important}' +
 '#main .panel{padding:8px!important}#cl-lblbox button,#main .cl-grid~div button,#main select{min-height:36px}}'; document.head.appendChild(st); })();
