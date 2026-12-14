@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script>try{if(localStorage.getItem('mrf-ui')==='new')document.documentElement.classList.add('ui2')}catch(e){}</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MRF Life</title>
@@ -310,6 +311,72 @@
     body{background:#fff} main{padding:0} .panel{box-shadow:none;padding:0}
     input,select{border:0;padding:0;background:transparent;-webkit-appearance:none;appearance:none}
   }
+
+  /* ============ New look (toggle in the menu; stored per browser) ============ */
+  .ui2{--accent:#1f6fff;--accent-ink:#fff;--bg:#0b1526;--radius:16px;--shadow:0 6px 24px rgba(0,0,0,.28);--ink:#142033;--muted:#5d6b80;--line:#dbe3ee;--ui2-side:236px}
+  .ui2 body{background:radial-gradient(1100px 620px at 85% -8%,#17335f 0%,#0b1526 58%) fixed;color:#dbe5f5;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .ui2 header{position:fixed;left:0;top:0;bottom:0;width:var(--ui2-side);background:linear-gradient(180deg,#0e1c33,#0a1424);border-right:1px solid #1b2c4a;overflow:auto;z-index:30}
+  .ui2 .bar-top{flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:6px;padding:16px 12px;min-height:100%}
+  .ui2 .brand{font-size:21px;padding:4px 8px 14px;letter-spacing:.2px}
+  .ui2 .brand img{border-radius:8px}
+  .ui2 nav{flex-direction:column;flex-wrap:nowrap;gap:4px}
+  .ui2 nav button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:11px 14px;border-radius:12px;font-weight:600;font-size:15px;color:#aebcd3;transition:background .15s}
+  .ui2 nav button::before{content:attr(data-i);font-size:18px;width:24px;text-align:center;filter:saturate(.9)}
+  .ui2 nav button:hover{background:#13253f;color:#fff}
+  .ui2 nav button.on{background:linear-gradient(90deg,#1f6fff,#2f86ff);color:#fff;box-shadow:0 4px 14px rgba(31,111,255,.45)}
+  .ui2 .spacer{flex:1;min-height:12px}
+  .ui2 #sync,.ui2 #who{color:#9fb0c8;padding:2px 8px}
+  .ui2 #who{flex-wrap:wrap}
+  .ui2 #who button,.ui2 #btn-ui{background:#13253f;border:1px solid #223a5e;color:#cfe0f7;border-radius:10px}
+  .ui2 #btn-swap{border-radius:12px;padding:11px 14px;background:#1f6fff;border-color:#1f6fff}
+  .ui2 #btn-ui{padding:9px 12px;font-weight:600}
+  .ui2 main{margin-left:var(--ui2-side);max-width:none;padding:22px 26px 40px;color:#dbe5f5}
+  .ui2 main>h2,.ui2 main>h3{color:#fff}
+  .ui2 main>.muted,.ui2 main>p{color:#9fb0c8}
+  .ui2 #rs-wrap{margin-left:var(--ui2-side);height:100vh}
+  .ui2 #rs-frame{background:#fff;border-radius:0}
+  .ui2 .panel,.ui2 .bay,.ui2 .stat,.ui2 .addload,.ui2 dialog,.ui2 .calc{color:var(--ink)}
+  .ui2 .panel{border-radius:18px;border:1px solid rgba(255,255,255,.07);padding:18px 20px}
+  .ui2 .panel>h2:first-child{font-size:21px}
+  .ui2 .stat,.ui2 .bay{border-radius:18px}
+  .ui2 button,.ui2 .btn{border-radius:10px;border-color:var(--line)}
+  .ui2 button.primary{background:#1f6fff;border-color:#1f6fff;color:#fff;box-shadow:0 3px 10px rgba(31,111,255,.35)}
+  .ui2 input,.ui2 select,.ui2 textarea{border-radius:10px}
+  .ui2 input:focus,.ui2 select:focus{outline:2px solid #8db8ff;border-color:#1f6fff}
+  .ui2 .pill.in{background:#e8f0ff;color:#1d4fb8}
+  .ui2 .predict{color:#1f6fff}
+  .ui2 .setup-nav,.ui2 .crs-toolbar{top:0;background:#0d1a2f}
+  .ui2 #toast{background:#13253f;border:1px solid #223a5e}
+  .ui2 #login{background:#0b1526}
+  .ui2 dialog{border-radius:20px}
+  .ui2 .tbl-wrap{-webkit-overflow-scrolling:touch}
+  @media (max-width:860px){
+    .ui2{--ui2-side:0px}
+    .ui2 header{position:sticky;top:0;bottom:auto;width:auto;border-right:0;border-bottom:1px solid #1b2c4a;overflow:visible}
+    .ui2 .bar-top{flex-direction:row;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 12px;min-height:0}
+    .ui2 .brand{padding:0;font-size:18px}
+    .ui2 .spacer{display:block;flex:1;min-height:0}
+    .ui2 #btn-swap{padding:8px 12px}
+    .ui2 #btn-ui{padding:7px 10px;font-size:13px}
+    .ui2 nav{position:fixed;left:0;right:0;bottom:0;z-index:40;flex-direction:row;overflow-x:auto;gap:2px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:#0d1a2f;border-top:1px solid #1b2c4a;box-shadow:0 -8px 24px rgba(0,0,0,.35);-webkit-overflow-scrolling:touch}
+    .ui2 nav button{flex:0 0 auto;flex-direction:column;gap:2px;width:auto;min-width:68px;padding:6px 8px;font-size:11px;text-align:center;border-radius:12px}
+    .ui2 nav button::before{font-size:20px;width:auto}
+    .ui2 main{margin-left:0;padding:12px 10px 96px}
+    .ui2 #rs-wrap{margin-left:0;height:calc(100vh - var(--hdr,56px) - 70px)}
+    .ui2 #toast{bottom:84px}
+    .ui2 .panel{padding:14px 12px;border-radius:16px;margin-bottom:12px}
+    .ui2 input,.ui2 select,.ui2 textarea{font-size:16px}
+    .ui2 button{min-height:38px}
+    .ui2 button.small{min-height:32px}
+    .ui2 .yard{grid-template-columns:1fr}
+    .ui2 .summary{grid-template-columns:repeat(2,1fr)}
+    .ui2 .addload>div{flex:1 1 130px}
+    .ui2 .addload input,.ui2 .addload select{width:100% !important}
+    .ui2 dialog{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:20px 20px 0 0}
+    .ui2 .dlg-b{max-height:78vh}
+    .ui2 .setup-nav,.ui2 .crs-toolbar{top:56px}
+  }
+  @media print{ .ui2 header{display:none !important} .ui2 main,.ui2 #rs-wrap{margin-left:0 !important;padding:0 !important} .ui2 body{background:#fff !important} .ui2 main{color:#000} }
 </style>
 </head>
 <body>
@@ -317,20 +384,21 @@
   <div class="bar-top">
     <div class="brand"><img src="favicon.svg" alt="" width="34" height="34">MRF Life<span id="yard-tag"></span></div>
     <nav id="nav">
-      <button data-v="daysheet" class="on">Day Sheet</button>
-      <button data-v="runsheet">Run Sheet</button>
-      <button data-v="cleanaway">Tracker</button>
-      <button data-v="yard">Containers</button>
-      <button data-v="mrflots">MRF Lots</button>
-      <button data-v="lots">CRS Lots</button>
-      <button data-v="crs">CRS Various</button>
-      <button data-v="history">Reports</button>
-      <button data-v="naus">naus</button>
-      <button data-v="setup">Setup</button>
+      <button data-i="📋" data-v="daysheet" class="on">Day Sheet</button>
+      <button data-i="🗓️" data-v="runsheet">Run Sheet</button>
+      <button data-i="📍" data-v="cleanaway">Tracker</button>
+      <button data-i="📦" data-v="yard">Containers</button>
+      <button data-i="🏭" data-v="mrflots">MRF Lots</button>
+      <button data-i="🧩" data-v="lots">CRS Lots</button>
+      <button data-i="🧾" data-v="crs">CRS Various</button>
+      <button data-i="📊" data-v="history">Reports</button>
+      <button data-i="🗂️" data-v="naus">naus</button>
+      <button data-i="⚙️" data-v="setup">Setup</button>
     </nav>
     <div class="spacer"></div>
     <div id="sync" class="hidden" title="Sync status"><i></i><span></span></div>
     <div id="who" class="hidden"><span></span><button onclick="cloudSignOut()">Sign out</button></div>
+    <button id="btn-ui" onclick="toggleUI()" title="Switch between the new look and the classic look"></button>
     <button class="primary" id="btn-swap" onclick="openSwap()">Truck swap</button>
   </div>
 </header>
@@ -364,7 +432,7 @@
 <script src="crs.js?v=6"></script>
 <script src="crs-manifests.js?v=22"></script>
 <script src="naus.js?v=4"></script>
-<script src="cleanaway.js?v=13"></script>
+<script src="cleanaway.js?v=14"></script>
 <script>/* stale-page guard: if a newer index.html is on the server (kiosk/yard screens stay open for days), reload once to pick it up */
 (function(){ function chk(){ try { fetch(location.pathname, { cache: 'no-store' }).then(r => r.text()).then(t => {
   const m = t.match(/cleanaway\.js\?v=(\d+)/), mine = (document.querySelector('script[src^="cleanaway.js"]') || {}).src || '';
@@ -606,6 +674,11 @@ function learned(code){
   return loads ? { avg: net/bales, loads } : null;
 }
 
+
+/* new / classic look, remembered per browser */
+function uiLabel(){ const b = document.getElementById('btn-ui'); if (b) b.textContent = document.documentElement.classList.contains('ui2') ? '◐ Classic look' : '✨ New look'; }
+function toggleUI(){ const on = document.documentElement.classList.toggle('ui2'); try { localStorage.setItem('mrf-ui', on ? 'new' : 'classic'); } catch (e) {} uiLabel(); document.documentElement.style.setProperty('--hdr', document.querySelector('header').offsetHeight + 'px'); }
+uiLabel();
 /* ---------- routing ---------- */
 let view = 'daysheet';
 $('#nav').addEventListener('click', e => {
