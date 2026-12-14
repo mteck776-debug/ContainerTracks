@@ -364,7 +364,7 @@
 <script src="crs.js?v=6"></script>
 <script src="crs-manifests.js?v=22"></script>
 <script src="naus.js?v=4"></script>
-<script src="cleanaway.js?v=12"></script>
+<script src="cleanaway.js?v=13"></script>
 <script>/* stale-page guard: if a newer index.html is on the server (kiosk/yard screens stay open for days), reload once to pick it up */
 (function(){ function chk(){ try { fetch(location.pathname, { cache: 'no-store' }).then(r => r.text()).then(t => {
   const m = t.match(/cleanaway\.js\?v=(\d+)/), mine = (document.querySelector('script[src^="cleanaway.js"]') || {}).src || '';
@@ -1704,7 +1704,7 @@ function renderDaySheet(){
       <div class="tbl-wrap"><table class="day">
         <tr><th>Lot</th><th>Company</th><th>Commodity</th><th class="n">Bales</th><th>Notes</th><th class="noprint"></th></tr>
         ${day.length ? day.map(l => { const c = loadCalc(l), lot = l.lotId && S.lots.find(x => x.id === l.lotId); return `<tr>
-          <td>${dsNew(l.id)}${lot ? lotNoHTML(lot) : '<span class="muted">—</span>'}</td>
+          <td style="white-space:nowrap">${l.weighOut != null ? '<span title="Complete" style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#16a34a;color:#fff;font-size:13px;font-weight:700;margin-right:6px;vertical-align:middle">✓</span>' : ''}${dsNew(l.id)}${lot ? lotNoHTML(lot) : '<span class="muted">—</span>'}</td>
           <td><input value="${esc(l.company)}" list="dl-companies" onchange="setLoad('${l.id}','company',this.value)" style="width:170px">${nsBanner(l)}</td>
           <td>${l.lotId ? `<span class="chip" style="--mc:${esc(anyMat(l.material).color)}">${esc(l.material)}</span>` : `<select onchange="setLoad('${l.id}','material',this.value)"><option></option>${matOpts(l.material)}</select>`}</td>
           ${lot ? `<td class="n"><b class="big-n">${lot.bales ?? '—'}</b></td>` : `<td class="n"><input type="number" min="0" value="${l.bales ?? ''}" onchange="setLoad('${l.id}','bales',this.value)" style="width:70px" placeholder="${c.maxBales ?? '—'}" title="${c.maxBales != null ? 'Suggested: ' + c.maxBales + ' bales' : ''}"></td>`}
