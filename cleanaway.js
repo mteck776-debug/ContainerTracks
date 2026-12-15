@@ -11,6 +11,7 @@ const WB = WB_ADMIN || new URLSearchParams(location.search).has('weighbridge');
 const CL_YARD = new URLSearchParams(location.search).has('yard');
 const CL_RO = CL_YARD || (WB && !WB_ADMIN);   // read-only screens: no editing
 const CL_NOSPOT = CL_YARD || (WB && !WB_ADMIN);   // only the office (and weighbridge admin) can set the spot
+const CL_WBV = WB && !WB_ADMIN;   // PTS view screen: map, trucks and labels only (no visits, history or spot)
 const CL_SPOT = WB ? 'PTS' : 'Recovery Way';        // the weighbridge screens count visits to their own PTS spot (settings.ptsYard, visits-wb-DATE)
 let CL_SRC = 'cleanaway'; try { if (localStorage.getItem('trk-src') === 'mams') CL_SRC = 'mams'; } catch (e) {}
 if (WB) CL_SRC = 'wb';
@@ -119,7 +120,7 @@ function cleanawayRefresh(){
 function cleanawayDrawMap(){
   if (!CLEAN.map || !CLEAN.layer) return;
   CLEAN.layer.clearLayers();
-  if (CLEAN.yard){
+  if (CLEAN.yard && !CL_WBV){
     L.circle([CLEAN.yard.lat, CLEAN.yard.lon], { radius: CLEAN.yard.r || 200, color: '#1d4ed8', weight: 2, fillOpacity: .08, interactive: false }).addTo(CLEAN.layer);
     L.marker([CLEAN.yard.lat, CLEAN.yard.lon], { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<div style="display:inline-block;transform:translate(-50%,-130%);background:#1d4ed8;color:#fff;font:700 11px system-ui,sans-serif;padding:3px 6px;border-radius:6px;white-space:nowrap">'+CL_SPOT+'</div>' }) }).addTo(CLEAN.layer);
   }
@@ -169,6 +170,7 @@ const cleanawayVDriver = v => v.d || (new Date(v.in).toDateString() === new Date
 function cleanawayVT(k){ CL_VT = k; cleanawayDrawVisits(); }
 function cleanawayDrawVisits(){
   const box = document.getElementById('cl-visits'); if (!box) return;
+  if (CL_WBV){ box.innerHTML = ''; return; }
   if (!CLEAN.yard){ box.innerHTML = CL_NOSPOT ? '' : '<div style="padding:10px;border:1px dashed #cbd5e1;border-radius:8px;color:#64748b">To count trips to '+CL_SPOT+', press <b>Set '+CL_SPOT+' spot</b> and click the yard on the map. The home server then counts each truck\'s visits every day.</div>'; return; }
   const today = cleanawayToday();
   const days = Object.keys(CLEAN.visits).concat(CLEAN.visits[today] ? [] : [today]).sort().reverse().slice(0, 30);
@@ -195,7 +197,7 @@ let CL_ST = { open: false, range: 90, month: '', by: 'driver' };
 function cleanawayStat(k, v){ CL_ST[k] = v; cleanawayDrawStats(); }
 function cleanawayDrawStats(){
   const box = document.getElementById('cl-stats'); if (!box) return;
-  if (!CLEAN.yard){ box.innerHTML = ''; return; }
+  if (CL_WBV || !CLEAN.yard){ box.innerHTML = ''; return; }
   const head = `<div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;margin-top:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:16px">Visit history &amp; forecast</b><button onclick="cleanawayStat('open',${!CL_ST.open})" style="border:0;border-radius:6px;padding:4px 10px;font-weight:600;cursor:pointer;background:#eef1f4;color:#334155">${CL_ST.open ? 'Hide' : 'Show'}</button>`;
   if (!CL_ST.open){ box.innerHTML = head + '</div></div>'; return; }
   const cls = (CL_CLASSES.find(c => c[0] === CL_VT) || CL_CLASSES[0])[2], today = cleanawayToday();
