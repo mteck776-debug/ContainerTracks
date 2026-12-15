@@ -468,7 +468,7 @@
 <script src="crs.js?v=6"></script>
 <script src="crs-manifests.js?v=22"></script>
 <script src="naus.js?v=4"></script>
-<script src="cleanaway.js?v=18"></script>
+<script src="cleanaway.js?v=19"></script>
 <script>/* stale-page guard: if a newer index.html is on the server (kiosk/yard screens stay open for days), reload once to pick it up */
 (function(){ function chk(){ try { fetch(location.pathname, { cache: 'no-store' }).then(r => r.text()).then(t => {
   const m = t.match(/cleanaway\.js\?v=(\d+)/), mine = (document.querySelector('script[src^="cleanaway.js"]') || {}).src || '';
@@ -799,7 +799,7 @@ const dsNew = id => DS_SEEN && !DS_SEEN.has(id) ? '<span class="pill" style="bac
 function dsBadge(){
   const n = DS_SEEN ? dsItems().filter(i => !DS_SEEN.has(i.id)).length : 0;
   const b = document.querySelector('#nav [data-v="daysheet"]'); if (b) b.innerHTML = 'Day Sheet' + (n ? ` <span style="background:#dc2626;color:#fff;border-radius:10px;padding:1px 7px;font-size:12px;font-weight:700">${n}</span>` : '');
-  document.title = (n ? '(' + n + ') ' : '') + (YARD ? 'MRF Life · Yard' : 'MRF Life');
+  document.title = WB ? 'Portsmith ' + (WB_ADMIN ? 'Weighbridge Admin' : 'Weighbridge') : (n ? '(' + n + ') ' : '') + (YARD ? 'MRF Life · Yard' : 'MRF Life');
 }
 function dsCheck(){
   if (typeof S === 'undefined' || !S || (CLOUD && !CLOUD.loaded)) return;
@@ -859,6 +859,15 @@ function yardSetup(){
   document.querySelectorAll('#nav button').forEach(b => { if (!['daysheet','runsheet','yard','cleanaway'].includes(b.dataset.v)) b.remove(); });
   /* the shortcuts that open office dialogs */
   ['openSwap','openBook','openPlace','openClear'].forEach(f => { window[f] = () => {}; });
+}
+function wbSetup(){
+  document.body.classList.add('yardmode');
+  const nm = WB_ADMIN ? 'Weighbridge Admin' : 'Weighbridge';
+  document.title = 'Portsmith ' + nm; $('#yard-tag').textContent = nm;
+  $('#btn-swap').remove();
+  document.querySelectorAll('#nav button').forEach(b => { if (b.dataset.v !== 'cleanaway') b.remove(); });
+  view = 'cleanaway'; document.querySelectorAll('#nav button').forEach(x => x.classList.add('on'));
+  window.dsCheck = () => {};
 }
 function rsShow(){
   document.documentElement.style.setProperty('--hdr', document.querySelector('header').offsetHeight + 'px');
@@ -952,7 +961,7 @@ addEventListener('resize', () => { if (view === 'runsheet') rsShow(); });
 /* yard screen: index.html?yard (or yard.html) — Day Sheet + Run Sheet to view, Containers to fill */
 const YARD = new URLSearchParams(location.search).has('yard');
 let YARD_EDIT = new Date().getDay() === 6;   // yard screen may save the run sheet on Saturdays, or when the office ticks "Yard can edit this day" (the Run Sheet tells us)
-const UI_KEY = YARD ? 'containertracks:ui-yard' : (typeof NAUS_ONLY !== 'undefined' && NAUS_ONLY) ? 'containertracks:ui-naus' : 'containertracks:ui';
+const UI_KEY = WB ? 'containertracks:ui-wb' : YARD ? 'containertracks:ui-yard' : (typeof NAUS_ONLY !== 'undefined' && NAUS_ONLY) ? 'containertracks:ui-naus' : 'containertracks:ui';
 let PENDING_SCROLL = null;
 function saveUI(){
   try { localStorage.setItem(UI_KEY, JSON.stringify({ view, day: DAY, dayOn: ymd(), ps: PS_ID, rpt: RPT_ACTIVE, colsOpen: RPT_COLS_OPEN, lotsShown: LOTS_SHOWN, scroll: Math.round(scrollY) })); } catch(e) {}
@@ -3156,6 +3165,7 @@ function fromRemote(){
 
 /* write only the docs that changed since the last snapshot */
 function cloudPush(){
+  if (WB) return;      // weighbridge screens never write the MRF data (the Tracker saves its own truck list)
   const L = toDocs(S), R = CLOUD.remote, F = CLOUD.F, ops = [];
   COLS.forEach(c => {
     if (CLOUD.blocked && CLOUD.blocked.has(c)) return;
@@ -3335,6 +3345,7 @@ function cloudSignOut(){ if (confirm('Sign out?')) CLOUD.A.signOut(CLOUD.auth); 
 
 /* ---------- start ---------- */
 if (YARD) yardSetup();
+if (WB) wbSetup();
 if (typeof NAUS_ONLY !== 'undefined' && NAUS_ONLY) nausOnlySetup();
 restoreUI();
 try { localStorage.setItem(SNAP_KEY, JSON.stringify(getSnaps())); } catch(e) {}   // trim old backups to the newest 5
