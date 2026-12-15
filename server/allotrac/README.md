@@ -41,3 +41,5 @@ under Choose trucks & regos). The helper then counts each truck's visits every d
 ## MAMS tracker (Tracker tab → MAMS)
 If `ALLOTRAC_USER` / `ALLOTRAC_PASS` are set, the helper also reads the MAMS (Coex) Tracker page every 60s between 4:00 and 19:00 and writes `cleanaway/mams`.
 Optional in `.env`: `MAMS_SECONDS=60`, `MAMS_FROM=4`, `MAMS_TO=19`, `MAMS_TRACK=off` (turn it off). Visits to Recovery Way are counted for both fleets by `visits.js`.
+
+PTS (Portsmith Weighbridge) visits: on the PTS Dashboard Admin screen (`index.html?weighbridge-admin`) press **Set PTS spot** and click the weighbridge on the map. `cleanaway.js` then counts Cleanaway trucks at that spot into `cleanaway/visits-wb-DATE`, separate from the Recovery Way counts. Copy the updated `visits.js` and `cleanaway.js` to the home server and restart.

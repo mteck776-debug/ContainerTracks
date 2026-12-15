@@ -2,15 +2,16 @@
    The home helper (server/allotrac) posts positions to Firestore  cleanaway/trucks  about once a minute;
    the office chooses which trucks to show (cleanaway/picks). Leaflet + OpenStreetMap draw the map. */
 /* two sources share this tab: 'cleanaway' (ECHO) and 'mams' (Allotrac/Coex). Per-source data sits in SRCDATA; CLEAN.x reads the active one. */
-const CL_PER = ['trucks', 'at', 'checked', 'ok', 'error', 'picks', 'sched', 'regos', 'visits', 'vDay'];
-const CL_NEW = () => ({ trucks: [], at: 0, checked: 0, ok: true, error: '', picks: null, sched: {}, regos: {}, visits: {}, vDay: '' });
+const CL_PER = ['trucks', 'at', 'checked', 'ok', 'error', 'picks', 'sched', 'regos', 'visits', 'vDay', 'yard'];
+const CL_NEW = () => ({ trucks: [], at: 0, checked: 0, ok: true, error: '', picks: null, sched: {}, regos: {}, visits: {}, vDay: '', yard: null });
 const SRCDATA = { cleanaway: CL_NEW(), mams: CL_NEW(), wb: CL_NEW() };
 /* Portsmith Weighbridge screens: index.html?weighbridge (view only) and ?weighbridge-admin (picks its own trucks). Same ECHO feed, its own truck list (cleanaway/picks-wb). */
 const WB_ADMIN = new URLSearchParams(location.search).has('weighbridge-admin');
 const WB = WB_ADMIN || new URLSearchParams(location.search).has('weighbridge');
 const CL_YARD = new URLSearchParams(location.search).has('yard');
 const CL_RO = CL_YARD || (WB && !WB_ADMIN);   // read-only screens: no editing
-const CL_NOSPOT = CL_YARD || WB;            // no Recovery Way spot / visit counting
+const CL_NOSPOT = CL_YARD || (WB && !WB_ADMIN);   // only the office (and weighbridge admin) can set the spot
+const CL_SPOT = WB ? 'PTS' : 'Recovery Way';        // the weighbridge screens count visits to their own PTS spot (settings.ptsYard, visits-wb-DATE)
 let CL_SRC = 'cleanaway'; try { if (localStorage.getItem('trk-src') === 'mams') CL_SRC = 'mams'; } catch (e) {}
 if (WB) CL_SRC = 'wb';
 const CLEAN = new Proxy({ unsub: null, map: null, layer: null, markers: {}, fitted: false, panel: false, err: '', sel: null, yard: null, setYard: false, yardCircle: null }, {
@@ -27,7 +28,7 @@ function cleanawayListen(){
   const un = F.onSnapshot(F.collection(db, 'cleanaway'), snap => {
     snap.forEach(d => {
       const x = d.data();
-      if (d.id === 'settings') CLEAN.yard = x.yard && x.yard.lat != null ? x.yard : null;
+      if (d.id === 'settings'){ const ok = y => y && y.lat != null ? y : null; SRCDATA.cleanaway.yard = SRCDATA.mams.yard = ok(x.yard); SRCDATA.wb.yard = ok(x.ptsYard); }
       [['cleanaway', 'trucks', 'picks', 'visits-', 'regos'], ['mams', 'mams', 'picks-mams', 'visits-mams-', null], ['wb', 'trucks', 'picks-wb', 'visits-wb-', 'regos']].forEach(([src, tid, pid, vp, rid]) => {
         const D = SRCDATA[src];
         if (d.id === tid){ D.trucks = x.trucks || D.trucks; D.at = x.at || D.at; D.checked = x.checked || 0; D.ok = x.ok !== false; D.error = x.error || ''; if (src === 'mams') D.regos = Object.fromEntries((D.trucks || []).filter(t => t.rego).map(t => [t.name, t.rego])); }
@@ -91,7 +92,7 @@ function renderCleanaway(){
       <h2 style="margin:0">${WB ? 'Portsmith Weighbridge · Cleanaway' : 'Trackers'}</h2>
       <span style="display:${WB ? 'none' : 'inline-flex'};gap:4px;background:#eef1f4;border-radius:10px;padding:3px">${['cleanaway', 'mams'].map(k => `<button onclick="cleanawaySrc('${k}')" style="border:0;border-radius:8px;padding:6px 16px;font-weight:700;cursor:pointer;background:${CL_SRC === k ? '#1d4ed8' : 'transparent'};color:${CL_SRC === k ? '#fff' : '#334155'}">${CL_LABEL[k]}</button>`).join('')}</span>
       <span id="cl-status"></span><span id="cl-lblbox" style="display:inline-flex;gap:4px;align-items:center">${cleanawayLblBtns()}</span><span style="flex:1"></span>
-      ${CL_RO ? '' : (CL_NOSPOT ? '' : '<button id="cl-yardbtn" onclick="cleanawayYardMode()">Set Recovery Way spot</button>') + '<button id="cl-pick" onclick="CLEAN.panel=!CLEAN.panel;cleanawayDrawList()">Choose trucks' + (CL_SRC === 'mams' ? '' : ' &amp; regos') + '</button>'}
+      ${CL_RO ? '' : (CL_NOSPOT ? '' : '<button id="cl-yardbtn" onclick="cleanawayYardMode()">Set '+CL_SPOT+' spot</button>') + '<button id="cl-pick" onclick="CLEAN.panel=!CLEAN.panel;cleanawayDrawList()">Choose trucks' + (CL_SRC === 'mams' ? '' : ' &amp; regos') + '</button>'}
     </div>
     <div id="cl-err" class="bad" style="color:#b91c1c;margin:4px 0"></div>
     <div id="cl-pickbox"></div>
@@ -118,9 +119,9 @@ function cleanawayRefresh(){
 function cleanawayDrawMap(){
   if (!CLEAN.map || !CLEAN.layer) return;
   CLEAN.layer.clearLayers();
-  if (CLEAN.yard && !WB){
+  if (CLEAN.yard){
     L.circle([CLEAN.yard.lat, CLEAN.yard.lon], { radius: CLEAN.yard.r || 200, color: '#1d4ed8', weight: 2, fillOpacity: .08, interactive: false }).addTo(CLEAN.layer);
-    L.marker([CLEAN.yard.lat, CLEAN.yard.lon], { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<div style="display:inline-block;transform:translate(-50%,-130%);background:#1d4ed8;color:#fff;font:700 11px system-ui,sans-serif;padding:3px 6px;border-radius:6px;white-space:nowrap">Recovery Way</div>' }) }).addTo(CLEAN.layer);
+    L.marker([CLEAN.yard.lat, CLEAN.yard.lon], { interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<div style="display:inline-block;transform:translate(-50%,-130%);background:#1d4ed8;color:#fff;font:700 11px system-ui,sans-serif;padding:3px 6px;border-radius:6px;white-space:nowrap">'+CL_SPOT+'</div>' }) }).addTo(CLEAN.layer);
   }
   const pts = [];
   cleanawayShown().forEach(t => {
@@ -146,7 +147,7 @@ function cleanawayDrawList(){
   if (pb) pb.innerHTML = (CLEAN.panel && !CL_RO) ? `<div style="border:1px solid #cbd5e1;border-radius:8px;padding:8px;margin-bottom:8px">
       <div style="margin-bottom:6px"><b>${WB ? 'Which trucks should the weighbridge see?' : 'Which trucks should the office and yard see?'}</b>${CL_SRC === 'mams' ? '' : ` <small>(type each truck's rego in its box)</small>`} <small>${cleanawayEdList().length ? cleanawayEdList().length + ' chosen' : (CL_ED === 'all' ? 'None chosen yet, so all are shown' : 'None chosen, so this day uses the default list')}</small>
         <button style="margin-left:8px" onclick="cleanawayPickAll()">${CL_ED === 'all' ? 'Show all' : 'Use default list'}</button>
-        ${CLEAN.yard && !WB ? `<span style="margin-left:16px">Recovery Way radius <input type="number" min="50" max="1000" step="50" value="${CLEAN.yard.r || 200}" onchange="cleanawayRadius(this.value)" style="width:80px"> m</span>` : ''}</div>
+        ${CLEAN.yard ? `<span style="margin-left:16px">${CL_SPOT} radius <input type="number" min="50" max="1000" step="50" value="${CLEAN.yard.r || 200}" onchange="cleanawayRadius(this.value)" style="width:80px"> m</span>` : ''}</div>
       <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><small style="color:#64748b">Edit the list for</small>${[['all', 'Default (every day)']].concat([1, 2, 3, 4, 5, 6, 0].map(d => [String(d), CL_DOW[d] + ((CLEAN.sched[d] || []).length ? ' (' + CLEAN.sched[d].length + ')' : '')])).map(([k, l]) => `<button onclick="cleanawayEdDay('${k}')" style="border:0;border-radius:6px;padding:4px 10px;font-weight:600;cursor:pointer;background:${CL_ED === k ? '#1d4ed8' : '#eef1f4'};color:${CL_ED === k ? '#fff' : '#334155'}">${l}</button>`).join(' ')}<small style="color:#64748b">A day with trucks ticked shows only those; other days use the default list.</small></div>
       <div style="display:flex;flex-wrap:wrap;gap:4px 14px">${CLEAN.trucks.slice().sort((a, b) => a.name.localeCompare(b.name)).map(t =>
         `<span style="white-space:nowrap"><label><input type="checkbox" ${cleanawayEdList().includes(t.name) ? 'checked' : ''} onchange="cleanawayPick('${esc(t.name)}',this.checked)"> ${esc(t.name)} <small style="color:#64748b">${esc(t.type)}</small></label> ${CL_SRC === 'mams' ? '' : `<input value="${esc(cleanawayRego(t.name))}" placeholder="rego" onchange="cleanawayRegoSet('${esc(t.name)}',this.value)" style="width:90px;text-transform:uppercase">`}</span>`).join('') || '<small>No trucks received yet.</small>'}</div></div>` : '';
@@ -168,8 +169,7 @@ const cleanawayVDriver = v => v.d || (new Date(v.in).toDateString() === new Date
 function cleanawayVT(k){ CL_VT = k; cleanawayDrawVisits(); }
 function cleanawayDrawVisits(){
   const box = document.getElementById('cl-visits'); if (!box) return;
-  if (WB){ box.innerHTML = ''; return; }
-  if (!CLEAN.yard){ box.innerHTML = YARD ? '' : '<div style="padding:10px;border:1px dashed #cbd5e1;border-radius:8px;color:#64748b">To count trips to Recovery Way, press <b>Set Recovery Way spot</b> and click the yard on the map. The home server then counts each truck\'s visits every day.</div>'; return; }
+  if (!CLEAN.yard){ box.innerHTML = CL_NOSPOT ? '' : '<div style="padding:10px;border:1px dashed #cbd5e1;border-radius:8px;color:#64748b">To count trips to '+CL_SPOT+', press <b>Set '+CL_SPOT+' spot</b> and click the yard on the map. The home server then counts each truck\'s visits every day.</div>'; return; }
   const today = cleanawayToday();
   const days = Object.keys(CLEAN.visits).concat(CLEAN.visits[today] ? [] : [today]).sort().reverse().slice(0, 30);
   const day = days.includes(CLEAN.vDay) ? CLEAN.vDay : today;
@@ -183,7 +183,7 @@ function cleanawayDrawVisits(){
   const dayAll = (CLEAN.visits[day] || []).filter(v => shown.has(v.n));
   const tabs = CL_CLASSES.map(([k, l, re]) => `<button onclick="cleanawayVT('${k}')" style="border:0;border-radius:6px;padding:4px 10px;font-weight:600;cursor:pointer;background:${CL_VT === k ? '#1d4ed8' : '#eef1f4'};color:${CL_VT === k ? '#fff' : '#334155'}">${l} (${re ? dayAll.filter(v => re.test(cleanawayVType(v))).length : dayAll.length})</button>`).join(' ');
   box.innerHTML = `<div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px">
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:16px">Recovery Way visits</b>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:16px">${CL_SPOT} visits</b>
       <select onchange="CLEAN.vDay=this.value;cleanawayDrawVisits()">${days.map(d => `<option value="${d}" ${d === day ? 'selected' : ''}>${d === today ? 'Today' : new Date(d + 'T12:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })} (${sum(d)})</option>`).join('')}</select>
       <span style="font-size:20px;font-weight:700">${list.length} visit${list.length === 1 ? '' : 's'}</span><small style="color:#64748b">${Object.keys(per).length} truck${Object.keys(per).length === 1 ? '' : 's'} · within ${CLEAN.yard.r || 200} m of the spot</small></div>
     <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:8px">${tabs}</div>
@@ -195,7 +195,7 @@ let CL_ST = { open: false, range: 90, month: '', by: 'driver' };
 function cleanawayStat(k, v){ CL_ST[k] = v; cleanawayDrawStats(); }
 function cleanawayDrawStats(){
   const box = document.getElementById('cl-stats'); if (!box) return;
-  if (WB || !CLEAN.yard){ box.innerHTML = ''; return; }
+  if (!CLEAN.yard){ box.innerHTML = ''; return; }
   const head = `<div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;margin-top:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:16px">Visit history &amp; forecast</b><button onclick="cleanawayStat('open',${!CL_ST.open})" style="border:0;border-radius:6px;padding:4px 10px;font-weight:600;cursor:pointer;background:#eef1f4;color:#334155">${CL_ST.open ? 'Hide' : 'Show'}</button>`;
   if (!CL_ST.open){ box.innerHTML = head + '</div></div>'; return; }
   const cls = (CL_CLASSES.find(c => c[0] === CL_VT) || CL_CLASSES[0])[2], today = cleanawayToday();
@@ -228,10 +228,10 @@ function cleanawayDrawStats(){
     <div style="margin-top:8px;font-size:15px">${tw.n ? `A typical <b>${CL_DOW[new Date().getDay()]}</b> sees about <b>${f1(avg(tw))}</b> visits (range ${tw.min}–${tw.max}).` : 'Not enough days recorded yet to forecast today.'}${tmw.n ? ` Tomorrow (${CL_DOW[(new Date().getDay() + 1) % 7]}) usually about <b>${f1(avg(tmw))}</b>.` : ''}</div>
     <small style="color:#64748b">Average visits per day by weekday, from ${days.length} recorded day${days.length === 1 ? '' : 's'} (follows the truck-type filter above). Days start counting from when the home server began recording.</small>${wdHtml}${drHtml}${calHtml}</div>`;
 }
-function cleanawayYardMode(){ if (CL_NOSPOT) return; CLEAN.setYard = true; const b = document.getElementById('cl-err'); if (b) { b.style.color = '#1d4ed8'; b.textContent = 'Click the yard on the map to set the Recovery Way spot.'; } if (CLEAN.map) CLEAN.map.getContainer().style.cursor = 'crosshair'; }
+function cleanawayYardMode(){ if (CL_NOSPOT) return; CLEAN.setYard = true; const b = document.getElementById('cl-err'); if (b) { b.style.color = '#1d4ed8'; b.textContent = 'Click the yard on the map to set the '+CL_SPOT+' spot.'; } if (CLEAN.map) CLEAN.map.getContainer().style.cursor = 'crosshair'; }
 function cleanawaySaveYard(y){ if (CL_NOSPOT) return;
   if (CLEAN.map) CLEAN.map.getContainer().style.cursor = '';
-  CLEAN.yard = y; CLOUD.F.setDoc(CLOUD.F.doc(CLOUD.db, 'cleanaway', 'settings'), { yard: y }, { merge: true }).catch(cloudErr);
+  CLEAN.yard = y; CLOUD.F.setDoc(CLOUD.F.doc(CLOUD.db, 'cleanaway', 'settings'), { [WB ? 'ptsYard' : 'yard']: y }, { merge: true }).catch(cloudErr);
   const b = document.getElementById('cl-err'); if (b) b.textContent = '';
   cleanawayRefresh();
 }

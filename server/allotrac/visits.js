@@ -1,14 +1,15 @@
 'use strict';
 /* Counts each truck's visits to the Recovery Way spot (set on the Tracker tab, stored in Firestore cleanaway/settings).
    in = first fix inside the circle; out = two fixes in a row outside. One Firestore doc per day:  cleanaway/<prefix>YYYY-MM-DD  */
-function makeCounter(db, prefix) {
+function makeCounter(db, prefix, field) {
+  field = field || 'yard';      // settings field holding the spot: 'yard' = Recovery Way, 'ptsYard' = Portsmith Weighbridge (PTS)
   const settingsDoc = db.collection('cleanaway').doc('settings');
   const dayKey = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   const metres = (a, b, c, d) => { const R = 6371000, r = x => x * Math.PI / 180, dl = r(c - a), dg = r(d - b);
     const h = Math.sin(dl / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(dg / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
   let vDay = '', vList = null, outCount = {};
   return async function count(trucks) {
-    const set = (await settingsDoc.get()).data(), y = set && set.yard;
+    const set = (await settingsDoc.get()).data(), y = set && set[field];
     if (!y || y.lat == null) return;
     const key = dayKey(), ref = db.collection('cleanaway').doc(prefix + key);
     if (vDay !== key) { vDay = key; vList = ((await ref.get()).data() || {}).visits || []; outCount = {}; }

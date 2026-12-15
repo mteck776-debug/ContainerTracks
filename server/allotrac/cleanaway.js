@@ -15,6 +15,7 @@ function start(db, E, log, headless) {
   const doc = db.collection('cleanaway').doc('trucks');
   let lastDrvErr = '', ctx = null, page = null, busy = false, lastErr = '';
   const countVisits = require('./visits').makeCounter(db, 'visits-');
+  const countPts = require('./visits').makeCounter(db, 'visits-wb-', 'ptsYard');      // Portsmith Weighbridge spot (set on the PTS admin screen)
   const withinHours = () => { const h = new Date().getHours(); return h >= hFrom && h < hTo; };
   async function open() {
     if (ctx) return;
@@ -100,6 +101,7 @@ function start(db, E, log, headless) {
       }));
       await doc.set({ at: Date.now(), checked: Date.now(), ok: true, error: '', trucks });
       await countVisits(trucks).catch(e => log('Cleanaway visits:', String(e.message || e).slice(0, 150)));
+      await countPts(trucks).catch(e => log('PTS visits:', String(e.message || e).slice(0, 150)));
       if (lastErr) { log('Cleanaway: back to normal'); lastErr = ''; }
     } catch (e) {
       const msg = String(e.message || e).slice(0, 250);
