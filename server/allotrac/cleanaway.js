@@ -27,13 +27,27 @@ function start(db, E, log, headless) {
   }
   async function close() { try { if (ctx) await ctx.close(); } catch (e) {} ctx = page = null; }
 
-  async function login() {
-    log('Cleanaway: signing in');
-    await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(3000);
+  async function login(attempt) {
+    attempt = attempt || 1;
+    log('Cleanaway: signing in' + (attempt > 1 ? ' (try ' + attempt + ')' : ''));
+    await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' }).catch(e => log('Cleanaway: page load:', String(e.message || e).slice(0, 100)));
     const pw = page.locator('input[type=password]:visible');
     const un = page.locator('input[name*=user i]:visible, input[id*=user i]:visible, input[name*=email i]:visible, input[id*=email i]:visible, input[name*=login i]:visible, input[type=email]:visible');
     const shot = async () => { try { await page.screenshot({ path: path.join(__dirname, 'cleanaway-login.png') }); } catch (e) {} };
-    if (!(await pw.count()) && !(await un.count())) { log('Cleanaway: no login form on', page.url()); await shot(); return; }   // looks signed in already
+    const onAuth = () => /\/auth\//i.test(page.url());
+    // give the sign-in page time to appear (slow after a network drop); a button such as "Sign in" / "Continue" may need a click first
+    for (let i = 0; i < 12 && !(await pw.count()) && !(await un.count()); i++) {
+      await page.waitForTimeout(1500);
+      if (i === 5 && onAuth()) { const b = page.locator('a:visible, button:visible').filter({ hasText: /sign in|log ?in|continue|retry|try again/i }).first(); if (await b.count()) { log('Cleanaway: clicking', JSON.stringify((await b.innerText().catch(() => '')).slice(0, 30))); await b.click().catch(() => {}); } }
+    }
+    if (!(await pw.count()) && !(await un.count())) {
+      if (!onAuth()) { log('Cleanaway: already signed in at', page.url()); return; }
+      const txt = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160);
+      log('Cleanaway: sign-in page has no form. Page says:', JSON.stringify(txt));
+      await shot();
+      if (attempt < 3) { log('Cleanaway: clearing the saved session and trying again'); await ctx.clearCookies().catch(() => {}); await page.waitForTimeout(2000); return login(attempt + 1); }
+      throw new Error('ECHO sign-in page never showed a login form (see cleanaway-login.png)');
+    }
     if (!E.CLEANAWAY_USER || !E.CLEANAWAY_PASS) throw new Error('ECHO asked for a login but CLEANAWAY_USER / CLEANAWAY_PASS are not in .env');
     if (await un.count()) await un.first().fill(E.CLEANAWAY_USER);
     else if (await pw.count()) await page.locator('input[type=text]:visible, input:not([type]):visible').first().fill(E.CLEANAWAY_USER);
