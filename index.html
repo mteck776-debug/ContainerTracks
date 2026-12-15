@@ -713,6 +713,7 @@ function learned(code){
 
 /* look, accent colour and emblem: remembered per browser */
 const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } };
+const BRAND_KEY = WB ? 'mrf-name-wb' : 'mrf-name', BRAND_DEF = WB ? 'PTS Dashboard' : 'MRF Life';   // the Portsmith Weighbridge screens have their own name
 const ACCENTS = ['#2563eb', '#0ea5e9', '#14b8a6', '#16a34a', '#e2701a', '#ef4444', '#db2777', '#7c3aed', '#334155'];
 const EMOJIS = ['♻️', '🏭', '📦', '🚛', '🌿', '🔧', '⚙️', '🌏'];
 function uiRefreshHdr(){ document.documentElement.style.setProperty('--hdr', document.querySelector('header').offsetHeight + 'px'); }
@@ -724,7 +725,7 @@ function applyBrand(){
   e.innerHTML = !emb ? '<img src="favicon.svg" alt="" width="34" height="34">'
     : emb.t === 'img' ? `<img src="${emb.v}" alt="" style="width:34px;height:34px;object-fit:contain">`
     : `<span style="font-size:24px;line-height:1">${esc(emb.v)}</span>`;
-  n.textContent = LS.get('mrf-name') || 'MRF Life';
+  n.textContent = LS.get(BRAND_KEY) || BRAND_DEF;
 }
 function setEmblem(e){ LS.set('mrf-emblem', e ? JSON.stringify(e) : null); applyBrand(); }
 function emblemFile(inp){
@@ -755,7 +756,7 @@ function openCustomise(){
       <button class="small" onclick="setEmblem(null);openCustomise()">Reset</button>
     </div>
     <label>Name shown in the menu</label>
-    <input value="${esc(LS.get('mrf-name') || 'MRF Life')}" oninput="LS.set('mrf-name', this.value.trim() || null);applyBrand()" style="width:100%" maxlength="24">
+    <input value="${esc(LS.get(BRAND_KEY) || BRAND_DEF)}" oninput="LS.set(BRAND_KEY, this.value.trim() || null);applyBrand()" style="width:100%" maxlength="24">
     <p class="muted">These choices are saved on this device and browser only. Upload any logo (it is shrunk automatically).</p>`,
     `<button class="primary" onclick="closeDlg()">Done</button>`);
   const p = document.getElementById('emb-prev'); if (p) p.innerHTML = document.getElementById('brand-emb').innerHTML;
@@ -799,7 +800,7 @@ const dsNew = id => DS_SEEN && !DS_SEEN.has(id) ? '<span class="pill" style="bac
 function dsBadge(){
   const n = DS_SEEN ? dsItems().filter(i => !DS_SEEN.has(i.id)).length : 0;
   const b = document.querySelector('#nav [data-v="daysheet"]'); if (b) b.innerHTML = 'Day Sheet' + (n ? ` <span style="background:#dc2626;color:#fff;border-radius:10px;padding:1px 7px;font-size:12px;font-weight:700">${n}</span>` : '');
-  document.title = WB ? 'Portsmith ' + (WB_ADMIN ? 'Weighbridge Admin' : 'Weighbridge') : (n ? '(' + n + ') ' : '') + (YARD ? 'MRF Life · Yard' : 'MRF Life');
+  document.title = WB ? 'PTS Dashboard' + (WB_ADMIN ? ' Admin' : '') : (n ? '(' + n + ') ' : '') + (YARD ? 'MRF Life · Yard' : 'MRF Life');
 }
 function dsCheck(){
   if (typeof S === 'undefined' || !S || (CLOUD && !CLOUD.loaded)) return;
@@ -863,7 +864,8 @@ function yardSetup(){
 function wbSetup(){
   document.body.classList.add('yardmode');
   const nm = WB_ADMIN ? 'Weighbridge Admin' : 'Weighbridge';
-  document.title = 'Portsmith ' + nm; $('#yard-tag').textContent = nm;
+  document.title = 'PTS Dashboard' + (WB_ADMIN ? ' Admin' : ''); $('#yard-tag').textContent = nm;
+  document.querySelectorAll('meta[name=apple-mobile-web-app-title],meta[name=application-name]').forEach(m => m.content = 'PTS Dashboard');
   $('#btn-swap').remove();
   document.querySelectorAll('#nav button').forEach(b => { if (b.dataset.v !== 'cleanaway') b.remove(); });
   view = 'cleanaway'; document.querySelectorAll('#nav button').forEach(x => x.classList.add('on'));
