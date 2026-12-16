@@ -3359,9 +3359,16 @@ else { load(); render(); }
   /* Firebase SDK — only loaded when firebase-config.js has a config */
   if (window.FIREBASE_CONFIG){
     const V = '10.12.2', base = `https://www.gstatic.com/firebasejs/${V}/`;
+    const get = async () => {
+      /* Google's CDN first; if the network blocks it (some work/office networks do), use the copy kept in this site's own vendor/ folder */
+      try {
+        const slow = new Promise((_, no) => setTimeout(() => no(new Error('gstatic timed out')), 12000));
+        const [m, A, F] = await Promise.race([Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]), slow]);
+        return { initializeApp: m.initializeApp, A, F };
+      } catch (e1) { console.warn('Firebase from Google failed, using the local copy:', e1); return await import('./vendor/firebase-' + V + '.js'); }
+    };
     try {
-      const [{ initializeApp }, A, F] = await Promise.all([
-        import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
+      const { initializeApp, A, F } = await get();
       const app = initializeApp(window.FIREBASE_CONFIG);
       let db;
       try { db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); }
