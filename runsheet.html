@@ -183,7 +183,7 @@ body.editing .tctl{display:block}
   <button id="btnPrint" class="print">Print</button>
 </div>
 <div id="hint" class="noprint"></div>
-<div id="yardBar" class="noprint"><button id="btnFetchY" title="Asks the home server to read today's jobs from Allotrac">☁ Fetch from Allotrac</button><button id="btnConfirmY" class="confirm" style="display:none;background:#16a34a" title="Lock the sheet, then tap letters and commodities as they are done">Confirm run sheet</button><span class="m" id="yardMsg"></span></div>
+<div id="yardBar" class="noprint"><button id="btnPrintY" class="print" title="Print the run sheet">🖨 Print</button><button id="btnFetchY" title="Asks the home server to read today's jobs from Allotrac">☁ Fetch from Allotrac</button><button id="btnConfirmY" class="confirm" style="display:none;background:#16a34a" title="Lock the sheet, then tap letters and commodities as they are done">Confirm run sheet</button><span class="m" id="yardMsg"></span></div>
 <div id="viewBar" class="noprint"></div>
 <div id="layout">
   <div id="side" class="noprint">
@@ -636,6 +636,7 @@ $('btnFit').addEventListener('click',function(){FIT=!FIT;try{localStorage.setIte
 function toggleConfirm(){var c=confW();c.on=!c.on;if(c.on)editing=false;save();render();}
 $('btnConfirm').addEventListener('click',toggleConfirm);$('btnConfirmY').addEventListener('click',toggleConfirm);
 $('btnPrint').addEventListener('click',function(){if(document.activeElement)document.activeElement.blur();window.print();});
+$('btnPrintY').addEventListener('click',function(){if(document.activeElement)document.activeElement.blur();window.print();});
 $('btnLast').addEventListener('click',function(){st.sites.forEach(function(n){if(!(st.comm[n]||'').trim()&&st.lastComm[n])st.comm[n]=st.lastComm[n];});save();render();});
 var armNew=false;
 $('btnNew').addEventListener('click',function(){
