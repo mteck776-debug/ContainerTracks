@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>try{var _u=localStorage.getItem('mrf-ui');if(_u==='new'||_u==='glass'||_u==='studio')document.documentElement.classList.add('ui2');if(_u==='glass')document.documentElement.classList.add('ui3');if(_u==='studio')document.documentElement.classList.add('ui4');var _a=localStorage.getItem('mrf-accent');if(_a)document.documentElement.style.setProperty('--accent',_a)}catch(e){}</script>
+<script>try{var _u=localStorage.getItem('mrf-ui');if(_u==='new'||_u==='glass'||_u==='studio'||_u==='smoke')document.documentElement.classList.add('ui2');if(_u==='glass')document.documentElement.classList.add('ui3');if(_u==='studio'||_u==='smoke')document.documentElement.classList.add('ui4');if(_u==='smoke'){document.documentElement.classList.add('ui5');var _b=localStorage.getItem('mrf-bg');if(_b)document.documentElement.style.setProperty('--bgimg','linear-gradient(rgba(12,8,5,.5),rgba(12,8,5,.68)),url("'+_b+'")');}var _a=localStorage.getItem('mrf-accent');if(_a)document.documentElement.style.setProperty('--accent',_a)}catch(e){}</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MRF Life</title>
@@ -462,6 +462,37 @@
     .ui4 .panel{padding:16px 14px;border-radius:18px}
   }
   @media print{ .ui4 body{background:#fff !important;color:#000 !important} .ui4 .panel{background:#fff !important;box-shadow:none !important;border-color:#ccc !important;color:#000 !important} }
+  /* ---- Smoke look: smoked-glass cards over a blurred warm backdrop, floating icon pill, orange accent (layered on Studio) ---- */
+  .ui5{--bgimg:none}
+  .ui5 body{background:var(--bgimg) center/cover fixed,radial-gradient(260px 260px at 78% 12%,rgba(255,196,120,.55),transparent 70%),radial-gradient(420px 420px at 8% 32%,rgba(255,150,60,.25),transparent 70%),radial-gradient(520px 420px at 90% 90%,rgba(249,115,22,.28),transparent 70%),radial-gradient(700px 500px at 40% 60%,rgba(90,60,40,.45),transparent 70%),#0e0a08;background-attachment:fixed}
+  .ui5 .panel,.ui5 .stat,.ui5 .bay{background:rgba(54,46,41,.5);-webkit-backdrop-filter:blur(26px) saturate(1.25);backdrop-filter:blur(26px) saturate(1.25);border:1px solid rgba(255,255,255,.14);border-radius:24px;box-shadow:0 18px 50px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.1)}
+  .ui5 .addload,.ui5 .target,.ui5 .calc{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08)}
+  .ui5 input,.ui5 select,.ui5 textarea{background:rgba(20,15,12,.55);border:1px solid rgba(255,255,255,.16)}
+  .ui5 button{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);box-shadow:none}
+  .ui5 button:hover{background:rgba(255,255,255,.18)}
+  .ui5 button.primary{background:linear-gradient(180deg,#fb8a3c,var(--accent));border-color:transparent}
+  .ui5 dialog{background:rgba(44,37,33,.82);-webkit-backdrop-filter:blur(30px);backdrop-filter:blur(30px);border:1px solid rgba(255,255,255,.16)}
+  .ui5 header{background:rgba(46,39,35,.55);-webkit-backdrop-filter:blur(26px) saturate(1.25);backdrop-filter:blur(26px) saturate(1.25);border:1px solid rgba(255,255,255,.14)}
+  .ui5 nav button.on,.ui5 nav button.on:hover{background:var(--accent);box-shadow:0 8px 22px color-mix(in srgb,var(--accent) 55%,transparent);border-color:transparent}
+  @media (min-width:861px){
+    .ui5 header{left:22px;top:50%;bottom:auto;transform:translateY(-50%);width:76px;max-height:calc(100vh - 36px);border-radius:40px;overflow:hidden auto;scrollbar-width:none}
+    .ui5 .bar-top{padding:16px 10px;align-items:center;min-height:0;gap:6px}
+    .ui5 .brand{padding:0 0 10px;justify-content:center;display:flex}
+    .ui5 #brand-name,.ui5 #yard-tag,.ui5 #sync,.ui5 #who,.ui5 .bar-top .spacer{display:none}
+    .ui5 nav{align-items:center;gap:6px}
+    .ui5 nav button{width:48px;height:48px;padding:0;font-size:0;border-radius:50%;justify-content:center;display:flex;align-items:center;position:relative}
+    .ui5 nav button::before{font-size:20px;width:auto}
+    .ui5 nav button span{position:absolute;top:2px;right:2px;font-size:10px}
+    .ui5 #btn-ui,.ui5 #btn-swap{width:48px;height:48px;padding:0;font-size:0;border-radius:50%;margin-top:6px;display:flex;align-items:center;justify-content:center}
+    .ui5 #btn-ui::before{content:'🎨';font-size:20px}
+    .ui5 #btn-swap::before{content:'🚛';font-size:20px}
+    .ui5 main{margin-left:132px;padding-top:30px}
+    .ui5 #rs-wrap{margin-left:110px}
+  }
+  @media (max-width:860px){
+    .ui5 header{background:rgba(28,22,19,.92);-webkit-backdrop-filter:none;backdrop-filter:none}
+    .ui5 nav{background:rgba(30,24,21,.85);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+  }
   @media print{ .ui2 header{display:none !important} .ui2 main,.ui2 #rs-wrap{margin-left:0 !important;padding:0 !important} }
 </style>
 </head>
@@ -767,15 +798,26 @@ const BRAND_KEY = WB ? 'mrf-name-wb' : 'mrf-name', BRAND_DEF = WB ? 'PTS Dashboa
 const ACCENTS = ['#2563eb', '#0ea5e9', '#14b8a6', '#16a34a', '#e2701a', '#ef4444', '#db2777', '#7c3aed', '#334155'];
 const EMOJIS = ['♻️', '🏭', '📦', '🚛', '🌿', '🔧', '⚙️', '🌏'];
 function uiRefreshHdr(){ document.documentElement.style.setProperty('--hdr', document.querySelector('header').offsetHeight + 'px'); }
-function setLook(mode){ const h = document.documentElement.classList; if (mode === true) mode = 'new'; if (mode === false) mode = 'classic'; h.toggle('ui2', mode !== 'classic'); h.toggle('ui3', mode === 'glass'); h.toggle('ui4', mode === 'studio'); LS.set('mrf-ui', mode); uiRefreshHdr(); }
+function setLook(mode){ const h = document.documentElement.classList; if (mode === true) mode = 'new'; if (mode === false) mode = 'classic'; h.toggle('ui2', mode !== 'classic'); h.toggle('ui3', mode === 'glass'); h.toggle('ui4', mode === 'studio' || mode === 'smoke'); h.toggle('ui5', mode === 'smoke'); applyBg(); LS.set('mrf-ui', mode); uiRefreshHdr(); }
 function setAccent(c){ if (c){ document.documentElement.style.setProperty('--accent', c); LS.set('mrf-accent', c); } else { document.documentElement.style.removeProperty('--accent'); LS.set('mrf-accent', null); } }
 function applyBrand(){
+  document.querySelectorAll('#nav button').forEach(b => { if (!b.title) b.title = b.textContent.trim(); });
   const e = document.getElementById('brand-emb'), n = document.getElementById('brand-name'); if (!e || !n) return;
   let emb = null; try { emb = JSON.parse(LS.get('mrf-emblem') || 'null'); } catch (x) {}
   e.innerHTML = !emb ? '<img src="favicon.svg" alt="" width="34" height="34">'
     : emb.t === 'img' ? `<img src="${emb.v}" alt="" style="width:34px;height:34px;object-fit:contain">`
     : `<span style="font-size:24px;line-height:1">${esc(emb.v)}</span>`;
   n.textContent = LS.get(BRAND_KEY) || BRAND_DEF;
+}
+function applyBg(){ const b = LS.get('mrf-bg'); document.documentElement.style.setProperty('--bgimg', b ? 'linear-gradient(rgba(12,8,5,.5),rgba(12,8,5,.68)),url("' + b + '")' : 'none'); }
+function bgFile(inp){
+  const f = inp.files[0]; if (!f) return; const r = new FileReader();
+  r.onload = () => { const im = new Image(); im.onload = () => {
+    const k = Math.min(1600 / im.width, 1000 / im.height, 1), c = document.createElement('canvas');
+    c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    LS.set('mrf-bg', c.toDataURL('image/jpeg', .72)); applyBg(); toast('Background updated'); };
+    im.src = r.result; };
+  r.readAsDataURL(f);
 }
 function setEmblem(e){ LS.set('mrf-emblem', e ? JSON.stringify(e) : null); applyBrand(); }
 function emblemFile(inp){
@@ -788,10 +830,10 @@ function emblemFile(inp){
   r.readAsDataURL(f);
 }
 function openCustomise(){
-  const modern = document.documentElement.classList.contains('ui2'), glass = document.documentElement.classList.contains('ui3'), studio = document.documentElement.classList.contains('ui4'), cur = LS.get('mrf-accent') || (studio ? '#f97316' : glass ? '#7c3aed' : modern ? '#2563eb' : '#e2701a');
+  const modern = document.documentElement.classList.contains('ui2'), glass = document.documentElement.classList.contains('ui3'), smoke = document.documentElement.classList.contains('ui5'), studio = document.documentElement.classList.contains('ui4') && !smoke, cur = LS.get('mrf-accent') || (studio || smoke ? '#f97316' : glass ? '#7c3aed' : modern ? '#2563eb' : '#e2701a');
   openDlg('Customise', `
     <label>Look</label>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="${studio ? 'primary' : ''}" onclick="setLook('studio');openCustomise()">Studio (dark)</button><button class="${glass ? 'primary' : ''}" onclick="setLook('glass');openCustomise()">Glass</button><button class="${modern && !glass && !studio ? 'primary' : ''}" onclick="setLook('new');openCustomise()">Modern</button><button class="${modern ? '' : 'primary'}" onclick="setLook('classic');openCustomise()">Classic</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="${smoke ? 'primary' : ''}" onclick="setLook('smoke');openCustomise()">Smoke (dark glass)</button><button class="${studio ? 'primary' : ''}" onclick="setLook('studio');openCustomise()">Studio (dark)</button><button class="${glass ? 'primary' : ''}" onclick="setLook('glass');openCustomise()">Glass</button><button class="${modern && !glass && !studio ? 'primary' : ''}" onclick="setLook('new');openCustomise()">Modern</button><button class="${modern ? '' : 'primary'}" onclick="setLook('classic');openCustomise()">Classic</button></div>
     <label>Accent colour</label>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       ${ACCENTS.map(c => `<button onclick="setAccent('${c}');openCustomise()" title="${c}" style="width:34px;height:34px;padding:0;border-radius:50%;background:${c};border:3px solid ${c.toLowerCase() === cur.toLowerCase() ? '#101828' : '#fff'};box-shadow:0 0 0 1px #d0d5dd"></button>`).join('')}
@@ -805,6 +847,8 @@ function openCustomise(){
       ${EMOJIS.map(x => `<button class="small" style="font-size:18px" onclick="setEmblem({t:'emoji',v:'${x}'});openCustomise()">${x}</button>`).join('')}
       <button class="small" onclick="setEmblem(null);openCustomise()">Reset</button>
     </div>
+    <label>Background picture <span class="muted">(Smoke look)</span></label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="file" accept="image/*" onchange="bgFile(this);setTimeout(openCustomise,500)"><button class="small" onclick="LS.set('mrf-bg', null);applyBg();openCustomise()">Remove</button></div>
     <label>Name shown in the menu</label>
     <input value="${esc(LS.get(BRAND_KEY) || BRAND_DEF)}" oninput="LS.set(BRAND_KEY, this.value.trim() || null);applyBrand()" style="width:100%" maxlength="24">
     <p class="muted">These choices are saved on this device and browser only. Upload any logo (it is shrunk automatically).</p>`,
