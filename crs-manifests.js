@@ -317,7 +317,7 @@ function manStatus(man){
 async function manUpload(files){
   files = [...(files || [])].filter(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name));
   if (!files.length) return toast('Choose manifest PDFs');
-  let added = 0, updated = 0, failed = [], short = [];
+  let added = 0, updated = 0, failed = [], short = [], dups = [];
   toast(`Reading ${files.length} manifest${files.length > 1 ? 's' : ''}…`);
   for (const f of files){
     try {
@@ -330,13 +330,36 @@ async function manUpload(files){
       if (m.units && m.lines.length < m.units) short.push(`${f.name} (${m.lines.length} of ${m.units})`);
       m.addedAt = new Date().toISOString();
       const list = crsManifests(), i = list.findIndex(x => x.id === m.id);
-      if (i >= 0){ m.addedAt = list[i].addedAt || m.addedAt; list[i] = m; updated++; } else { list.push(m); added++; }
+      if (i >= 0){ dups.push({ m, old: list[i], file: f.name }); continue; }      // already uploaded: leave it (and its ticks) alone, ask below
+      list.push(m); added++;
       MAN_OPEN[m.id] = files.length === 1;
     } catch(e){ console.error(e); failed.push(f.name); }
   }
   if (added || updated) save();
   render();
-  toast([added && `${added} added`, updated && `${updated} already there (updated)`, short.length && `missing lines, check the scan: ${short.join(', ')}`, failed.length && `${failed.length} couldn't be read: ${failed.join(', ')}`].filter(Boolean).join(' · ') || 'Nothing read');
+  MAN_DUPS = dups;
+  if (dups.length) manDupDialog();
+  toast([added && `${added} added`, dups.length && `${dups.length} already uploaded (not added again)`, short.length && `missing lines, check the scan: ${short.join(', ')}`, failed.length && `${failed.length} couldn't be read: ${failed.join(', ')}`].filter(Boolean).join(' · ') || 'Nothing read');
+}
+/* a manifest that is already here (same manifest number) is not added twice */
+let MAN_DUPS = [];
+function manDupDialog(){
+  const fmt = d => d ? d.split('-').reverse().join('/') : '';
+  const rows = MAN_DUPS.map(d => `<li style="margin:6px 0"><b>${esc(d.file)}</b><br><span class="muted">Already here: ${esc(fmt(d.old.date))} ${esc(d.old.from || d.old.location || '')} · ${d.old.lines.filter(l => l.done).length} of ${d.old.lines.length} lines done${d.old.file && d.old.file !== d.file ? ' · uploaded as ' + esc(d.old.file) : ''}</span></li>`).join('');
+  openDlg(MAN_DUPS.length > 1 ? 'Already uploaded' : 'Already uploaded',
+    `<p>${MAN_DUPS.length > 1 ? 'These manifests were' : 'This manifest was'} already uploaded, so nothing was added twice and the ticks on them are untouched.</p><ul style="padding-left:18px">${rows}</ul>
+     <p class="muted">Only press Replace if the earlier scan was wrong - the new reading is used for the lines but ticks, links and notes already on the manifest are kept.</p>`,
+    `<button class="primary" onclick="closeDlg()">Keep existing</button><button onclick="manDupReplace()">Replace with new upload</button>`);
+}
+function manDupReplace(){
+  const list = crsManifests();
+  MAN_DUPS.forEach(d => {
+    const i = list.findIndex(x => x.id === d.m.id); if (i < 0) return;
+    const o = list[i], used = new Set();
+    const lines = d.m.lines.map(nl => { const k = o.lines.findIndex((ol, j) => !used.has(j) && ol.a === nl.a && ol.m === nl.m); if (k < 0) return nl; used.add(k); return { ...o.lines[k], ...nl }; });
+    list[i] = { ...o, ...d.m, lines, addedAt: o.addedAt || d.m.addedAt };
+  });
+  const n = MAN_DUPS.length; MAN_DUPS = []; save(); closeDlg(); render(); toast(`${n} manifest${n > 1 ? 's' : ''} replaced`);
 }
 function manDrop(ev){ ev.preventDefault(); ev.currentTarget.classList.remove('over'); manUpload(ev.dataTransfer.files); }
 /* two readings of the same manifest: keep the first, add the lines only the second found */
