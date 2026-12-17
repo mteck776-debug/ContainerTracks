@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>try{var _u=localStorage.getItem('mrf-ui');if(_u==='new'||_u==='glass')document.documentElement.classList.add('ui2');if(_u==='glass')document.documentElement.classList.add('ui3');var _a=localStorage.getItem('mrf-accent');if(_a)document.documentElement.style.setProperty('--accent',_a)}catch(e){}</script>
+<script>try{var _u=localStorage.getItem('mrf-ui');if(_u==='new'||_u==='glass'||_u==='studio')document.documentElement.classList.add('ui2');if(_u==='glass')document.documentElement.classList.add('ui3');if(_u==='studio')document.documentElement.classList.add('ui4');var _a=localStorage.getItem('mrf-accent');if(_a)document.documentElement.style.setProperty('--accent',_a)}catch(e){}</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MRF Life</title>
@@ -412,6 +412,56 @@
     .ui3 nav{background:rgba(26,22,64,.92);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-top:0;border-radius:20px 20px 0 0}
     .ui3 .panel{padding:16px 14px;border-radius:18px}
   }
+  /* ---- Studio look: warm charcoal, soft spotlight, raised dark cards, orange accent (layered on Modern) ---- */
+  .ui4{--accent:#f97316;--bg:#14110f;--ink:#f4efe8;--muted:#a1978b;--line:rgba(255,255,255,.08);--shadow:0 10px 30px rgba(0,0,0,.45);--tint:color-mix(in srgb,var(--accent) 16%,#211d1a);--tint2:color-mix(in srgb,var(--accent) 28%,#211d1a);color-scheme:dark}
+  .ui4 body{background:radial-gradient(520px 380px at 72% -40px,rgba(255,176,96,.22),transparent 70%),radial-gradient(800px 600px at 10% 100%,rgba(249,115,22,.06),transparent 60%),#14110f;background-attachment:fixed;color:var(--ink)}
+  .ui4 .panel,.ui4 .stat,.ui4 .bay{background:linear-gradient(180deg,#262220,#1b1816);border:1px solid rgba(255,255,255,.07);border-radius:22px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),var(--shadow);color:var(--ink)}
+  .ui4 .panel{padding:22px 24px}
+  .ui4 .addload,.ui4 .target,.ui4 .calc{background:rgba(255,255,255,.04);border-radius:14px}
+  .ui4 h1,.ui4 h2,.ui4 h3,.ui4 b,.ui4 strong,.ui4 td,.ui4 label{color:inherit}
+  .ui4 input,.ui4 select,.ui4 textarea{background:#1a1715;border:1px solid rgba(255,255,255,.13);border-radius:12px;color:var(--ink)}
+  .ui4 input::placeholder,.ui4 textarea::placeholder{color:#7d746a}
+  .ui4 input:focus,.ui4 select:focus,.ui4 textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 28%,transparent)}
+  .ui4 button{background:linear-gradient(180deg,#38322d,#2b2622);border:1px solid rgba(255,255,255,.09);border-radius:12px;color:var(--ink);box-shadow:0 2px 6px rgba(0,0,0,.35)}
+  .ui4 button:hover{background:linear-gradient(180deg,#443d37,#322c27);border-color:rgba(255,255,255,.18)}
+  .ui4 button:disabled{opacity:.45}
+  .ui4 button.primary{background:linear-gradient(180deg,#fb8a3c,var(--accent));border-color:transparent;color:#fff;box-shadow:0 6px 18px color-mix(in srgb,var(--accent) 40%,transparent)}
+  .ui4 button.primary:hover{filter:brightness(1.1)}
+  .ui4 th{color:var(--muted);background:transparent}
+  .ui4 table,.ui4 td,.ui4 th{border-color:rgba(255,255,255,.07)}
+  .ui4 table tr:hover td{background:rgba(255,255,255,.035)}
+  .ui4 .muted,.ui4 small{color:var(--muted)}
+  .ui4 dialog{background:linear-gradient(180deg,#2a2522,#1d1a18);color:var(--ink);border:1px solid rgba(255,255,255,.1);border-radius:24px;box-shadow:0 30px 80px rgba(0,0,0,.65)}
+  .ui4 dialog::backdrop{background:rgba(0,0,0,.6);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+  .ui4 #login{background:var(--bg)}
+  .ui4 header{background:linear-gradient(180deg,#25211e,#1a1715);color:var(--ink);border:1px solid rgba(255,255,255,.07)}
+  .ui4 .brand{color:#fff}
+  .ui4 nav button{background:transparent;border-color:transparent;box-shadow:none;color:#cfc7bd}
+  .ui4 nav button:hover{background:rgba(255,255,255,.06);border-color:transparent;color:#fff}
+  .ui4 nav button.on,.ui4 nav button.on:hover{background:linear-gradient(180deg,#403931,#2f2a25);color:#fff;border-color:rgba(255,255,255,.08);box-shadow:0 8px 18px rgba(0,0,0,.45),inset 3px 0 0 var(--accent)}
+  .ui4 #sync,.ui4 #who{color:var(--muted)}
+  .ui4 #who button,.ui4 #btn-ui{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#fff;box-shadow:none}
+  /* the app's own light inline colours (Tracker, history, notes ...) turned warm-dark */
+  .ui4 #main [style*="background:#f8fafc"],.ui4 #main [style*="background:#f1f5f9"],.ui4 #main [style*="background:#eef1f4"],.ui4 #main [style*="background:#fff"],.ui4 #main [style*="background:#ffffff"]{background:rgba(255,255,255,.06)!important}
+  .ui4 #main [style*="background:#dbeafe"]{background:color-mix(in srgb,var(--accent) 24%,#211d1a)!important}
+  .ui4 #main [style*="color:#0f172a"],.ui4 #main [style*="color:#334155"],.ui4 #main [style*="color:#1e293b"],.ui4 #main [style*="color:#344054"]{color:var(--ink)!important}
+  .ui4 #main [style*="color:#64748b"],.ui4 #main [style*="color:#94a3b8"],.ui4 #main [style*="color:#475569"]{color:var(--muted)!important}
+  .ui4 #main [style*="border:1px solid #cbd5e1"],.ui4 #main [style*="border:1px solid #e2e8f0"]{border-color:rgba(255,255,255,.1)!important}
+  .ui4 #main [style*="background:#2563eb"],.ui4 #main [style*="background:#1d4ed8"]{background:var(--accent)!important;color:#fff!important}
+  .ui4 #main [style*="border:2px solid #1d4ed8"]{border-color:var(--accent)!important}
+  .ui4 .leaflet-tile-pane{filter:brightness(.78) contrast(1.05) saturate(.75)}
+  .ui4 .leaflet-popup-content-wrapper,.ui4 .leaflet-popup-tip{background:#2a2522;color:var(--ink)}
+  @media (min-width:861px){
+    .ui4 header{left:14px;top:14px;bottom:14px;width:calc(var(--ui2-side) - 28px);border-radius:26px;box-shadow:0 14px 44px rgba(0,0,0,.55)}
+    .ui4 main{margin-left:calc(var(--ui2-side) + 4px);padding-top:30px}
+    .ui4 #rs-wrap{margin-left:calc(var(--ui2-side) - 14px)}
+  }
+  @media (max-width:860px){
+    .ui4 header{background:rgba(26,23,21,.96);border:0;border-bottom:1px solid rgba(255,255,255,.07)}
+    .ui4 nav{background:rgba(26,23,21,.97);border-top:1px solid rgba(255,255,255,.08);border-radius:20px 20px 0 0}
+    .ui4 .panel{padding:16px 14px;border-radius:18px}
+  }
+  @media print{ .ui4 body{background:#fff !important;color:#000 !important} .ui4 .panel{background:#fff !important;box-shadow:none !important;border-color:#ccc !important;color:#000 !important} }
   @media print{ .ui2 header{display:none !important} .ui2 main,.ui2 #rs-wrap{margin-left:0 !important;padding:0 !important} }
 </style>
 </head>
@@ -717,7 +767,7 @@ const BRAND_KEY = WB ? 'mrf-name-wb' : 'mrf-name', BRAND_DEF = WB ? 'PTS Dashboa
 const ACCENTS = ['#2563eb', '#0ea5e9', '#14b8a6', '#16a34a', '#e2701a', '#ef4444', '#db2777', '#7c3aed', '#334155'];
 const EMOJIS = ['♻️', '🏭', '📦', '🚛', '🌿', '🔧', '⚙️', '🌏'];
 function uiRefreshHdr(){ document.documentElement.style.setProperty('--hdr', document.querySelector('header').offsetHeight + 'px'); }
-function setLook(mode){ const h = document.documentElement.classList; if (mode === true) mode = 'new'; if (mode === false) mode = 'classic'; h.toggle('ui2', mode !== 'classic'); h.toggle('ui3', mode === 'glass'); LS.set('mrf-ui', mode); uiRefreshHdr(); }
+function setLook(mode){ const h = document.documentElement.classList; if (mode === true) mode = 'new'; if (mode === false) mode = 'classic'; h.toggle('ui2', mode !== 'classic'); h.toggle('ui3', mode === 'glass'); h.toggle('ui4', mode === 'studio'); LS.set('mrf-ui', mode); uiRefreshHdr(); }
 function setAccent(c){ if (c){ document.documentElement.style.setProperty('--accent', c); LS.set('mrf-accent', c); } else { document.documentElement.style.removeProperty('--accent'); LS.set('mrf-accent', null); } }
 function applyBrand(){
   const e = document.getElementById('brand-emb'), n = document.getElementById('brand-name'); if (!e || !n) return;
@@ -738,10 +788,10 @@ function emblemFile(inp){
   r.readAsDataURL(f);
 }
 function openCustomise(){
-  const modern = document.documentElement.classList.contains('ui2'), glass = document.documentElement.classList.contains('ui3'), cur = LS.get('mrf-accent') || (glass ? '#7c3aed' : modern ? '#2563eb' : '#e2701a');
+  const modern = document.documentElement.classList.contains('ui2'), glass = document.documentElement.classList.contains('ui3'), studio = document.documentElement.classList.contains('ui4'), cur = LS.get('mrf-accent') || (studio ? '#f97316' : glass ? '#7c3aed' : modern ? '#2563eb' : '#e2701a');
   openDlg('Customise', `
     <label>Look</label>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="${glass ? 'primary' : ''}" onclick="setLook('glass');openCustomise()">Glass</button><button class="${modern && !glass ? 'primary' : ''}" onclick="setLook('new');openCustomise()">Modern</button><button class="${modern ? '' : 'primary'}" onclick="setLook('classic');openCustomise()">Classic</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="${studio ? 'primary' : ''}" onclick="setLook('studio');openCustomise()">Studio (dark)</button><button class="${glass ? 'primary' : ''}" onclick="setLook('glass');openCustomise()">Glass</button><button class="${modern && !glass && !studio ? 'primary' : ''}" onclick="setLook('new');openCustomise()">Modern</button><button class="${modern ? '' : 'primary'}" onclick="setLook('classic');openCustomise()">Classic</button></div>
     <label>Accent colour</label>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       ${ACCENTS.map(c => `<button onclick="setAccent('${c}');openCustomise()" title="${c}" style="width:34px;height:34px;padding:0;border-radius:50%;background:${c};border:3px solid ${c.toLowerCase() === cur.toLowerCase() ? '#101828' : '#fff'};box-shadow:0 0 0 1px #d0d5dd"></button>`).join('')}
