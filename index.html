@@ -696,6 +696,7 @@ function load(){
   for (let i = S.bays.length; i < BAY_COUNT; i++) S.bays.push(newBay(i+1));
 }
 function save(){
+  dropUnusedContainers();
   if (CLOUD && CLOUD.loaded) return cloudPush();
   try { localStorage.setItem(KEY, JSON.stringify(S)); autoSnapshot(); }
   catch(e){ toast('Could not save — browser storage is blocked'); }
@@ -720,8 +721,17 @@ function orderSeq(m, no){
   return /^\d+$/.test(n) ? parseInt(n, 10) : null;
 }
 const estNet = b =>(b.bales||0) * (mat(b.material).baleKg||0);
-const spares = (forBay, forArr) => S.containers.filter(c => !bayOf(c.id) && !S.bays.some(b => b.visit && b.visit.inId === c.id && b.n !== forBay)
-  && !(S.arrivals || []).some(a => a.inId === c.id && a.id !== forArr));
+/* Container numbers are NOT kept for later. The only "spare" is the empty a truck has already been logged with
+   (on this bay's saved weigh-in, or on this arrival), so it can be picked again while finishing that swap. */
+const spares = (forBay, forArr) => S.containers.filter(c => !bayOf(c.id) && (
+  (forBay && bay(forBay)?.visit?.inId === c.id) || (forArr && (S.arrivals || []).some(a => a.id === forArr && a.inId === c.id))));
+/* drop every container that is not in a bay, saved on a weigh-in, or on a truck that has arrived */
+function dropUnusedContainers(){
+  const keep = c => bayOf(c.id) || S.bays.some(b => b.visit && b.visit.inId === c.id) || (S.arrivals || []).some(a => a.inId === c.id);
+  const before = S.containers.length;
+  S.containers = S.containers.filter(keep);
+  return before - S.containers.length;
+}
 
 /* ---------- prefix tares ----------
    Longest saved prefix that the container number starts with wins,
@@ -1178,7 +1188,7 @@ function doArrive(){
 }
 function delArrival(id){
   const a = arrOf(id); if (!a) return;
-  if (!confirm(`Remove ${a.rego || 'this truck'} from the list?\n\nThe truck left without collecting, or it was logged by mistake.${a.inId ? ` ${a.inId} stays in the container register.` : ''}`)) return;
+  if (!confirm(`Remove ${a.rego || 'this truck'} from the list?\n\nThe truck left without collecting, or it was logged by mistake.`)) return;
   S.arrivals = S.arrivals.filter(x => x.id !== id); save(); render();
 }
 function pickBayFor(id){
@@ -1560,7 +1570,7 @@ function openClear(n){
     <div class="clear-opts">
       <button onclick="doClear(${n},'bales')"><b>Reset bales to 0</b><small>Keeps the container in the bay. Also clears the booking and any saved weigh-in.</small></button>
       <button onclick="doClear(${n},'remove')"><b>Take the container out of the bay</b><small>Bay becomes empty. ${esc(c.id)} is not kept (only containers in a bay are stored).</small></button>
-      <button class="danger" onclick="doClear(${n},'delete')"><b>Remove and delete ${esc(c.id)}</b><small>Bay becomes empty and the container is deleted from the register. Past loads in Reports are kept.</small></button>
+      <button class="danger" onclick="doClear(${n},'delete')"><b>Remove and delete ${esc(c.id)}</b><small>Bay becomes empty and the container number is not kept. Past loads in Reports are kept.</small></button>
     </div>`,
     `<button class="primary" onclick="closeDlg()">Cancel</button>`);
 }
@@ -1707,11 +1717,11 @@ function openPlace(n){
       <div>
         <label>Container</label>
         <select id="pl-sel" onchange="$('#pl-new').classList.toggle('hidden', this.value!=='__new')" style="width:100%">
-          ${cur ? '<option value="__none">— leave bay empty —</option>' : ''}
+          ${cur ? `<option value="__keep" selected>Keep ${esc(cur.id)}</option><option value="__none">— leave bay empty —</option>` : ''}
           ${opts}
-          <option value="__new" ${opts?'':'selected'}>+ New container…</option>
+          <option value="__new" ${opts || cur ? '' : 'selected'}>+ New container…</option>
         </select>
-        <div id="pl-new" class="${opts?'hidden':''}">${newContFields('pl')}</div>
+        <div id="pl-new" class="${opts || cur ? 'hidden' : ''}">${newContFields('pl')}</div>
       </div>
       <div>
         <label>Material</label><select id="pl-mat" style="width:100%">${matOptions(b.material)}</select>
@@ -1728,7 +1738,8 @@ function doPlace(n){
     if (typeof r === 'string') return toast(r);
     if (bayOf(r.id) && bayOf(r.id).n !== +n) return toast(`${r.id} is already in Bay ${bayOf(r.id).n}`);
     id = commitNewCont(r).id;
-  } else if (sel !== '__none') id = sel;
+  } else if (sel === '__keep') id = b.containerId;
+  else if (sel !== '__none') id = sel;
   if (id){ const c = cont(id); delete c.outSince; }
   b.containerId = id;
   b.material = $('#pl-mat').value;
@@ -2539,7 +2550,7 @@ function secContainers(){
   return `
     <div class="panel" id="s-tares">
       <h2>Container tares (by prefix)</h2>
-      <p class="muted">Store one tare per container prefix (e.g. <b>AFDB → 4.60 t</b>). Any container whose number starts with that prefix uses this tare automatically, unless it has its own tare in the register below.
+      <p class="muted">Store one tare per container prefix (e.g. <b>AFDB → 4.60 t</b>). Any container whose number starts with that prefix uses this tare automatically, unless it has its own tare in the list below.
       All weights are in tonnes.</p>
       <div class="row" style="margin-bottom:14px">
         <div><label>Prefix</label><input id="p-pre" placeholder="AFDB" style="width:110px;text-transform:uppercase" onkeydown="if(event.key==='Enter')$('#p-tare').focus()"></div>
@@ -2559,13 +2570,8 @@ function secContainers(){
       </table></div>
     </div>
     <div class="panel" id="s-register">
-      <h2>Container register</h2>
-      <p class="muted">Only containers that are in a bay (or waiting on a weigh-in) are kept: once a loaded container goes out it is dropped from here, and the load stays in Reports with its number and tare. ${list.some(c => !bayOf(c.id) && !S.bays.some(b => b.visit && b.visit.inId === c.id)) ? '<button class="small danger" onclick="pruneContainers()">Remove all containers not in a bay</button> ' : ''}Containers are added here automatically when they come into a bay. Leave a container's tare blank to use its prefix tare, or type one in to override it for that container only.</p>
-      <div class="row" style="margin-bottom:14px;align-items:flex-start">
-        <div style="width:260px">${newContFields('c')}</div>
-        <div><label>Notes</label><input id="c-notes" placeholder="optional" style="width:220px"></div>
-        <div style="padding-top:26px"><button class="primary" onclick="addContainer()">Add container</button></div>
-      </div>
+      <h2>Containers in the yard</h2>
+      <p class="muted">Container numbers are not kept for later. Only containers that are in a bay (or on a truck that has arrived / is waiting on a weigh-out) are listed; once a loaded container goes out it is dropped, and the load stays in Reports with its number and tare. Nothing here pre-fills the next container that comes in.</p>
       <div class="tbl-wrap"><table>
         <tr><th>Container</th><th class="n">Own tare (t)</th><th class="n">Tare used</th><th>Where</th><th>Notes</th><th></th></tr>
         ${list.length ? list.map(c => `<tr>
@@ -2575,16 +2581,9 @@ function secContainers(){
           <td>${esc(where(c))}</td>
           <td><input class="wide" value="${esc(c.notes||'')}" onchange="setNotes('${esc(c.id)}',this.value)"></td>
           <td><button class="small danger" onclick="delContainer('${esc(c.id)}')">Delete</button></td>
-        </tr>`).join('') : `<tr><td colspan="6" class="muted">No containers yet — add them here or straight from a bay.</td></tr>`}
+        </tr>`).join('') : `<tr><td colspan="6" class="muted">No containers in the yard.</td></tr>`}
       </table></div>
     </div>`;
-}
-function addContainer(){
-  const r = readNewCont('c');
-  if (typeof r === 'string') return toast(r);
-  if (cont(r.id)) return toast(`${r.id} is already in the register`);
-  commitNewCont(r).notes = $('#c-notes').value.trim();
-  save(); render(); toast(`${r.id} added`);
 }
 function setTare(id, v){
   const c = cont(id);
@@ -2611,15 +2610,9 @@ function delPrefix(pre){
   S.prefixes = S.prefixes.filter(p => p.prefix !== pre); save(); render();
 }
 function setNotes(id, v){ cont(id).notes = v.trim(); save(); }
-function pruneContainers(){
-  const keep = c => bayOf(c.id) || S.bays.some(b => b.visit && b.visit.inId === c.id) || (S.arrivals || []).some(a => a.inId === c.id);
-  const n = S.containers.filter(c => !keep(c)).length;
-  if (!n || !confirm(`Remove ${n} container${n === 1 ? '' : 's'} that are not in a bay?\n\nPast loads in Reports are kept.`)) return;
-  S.containers = S.containers.filter(keep); save(); render(); toast(`${n} removed`);
-}
 function delContainer(id){
   const b = bayOf(id);
-  if (!confirm(`Delete ${id} from the register?${b ? `\n\nIt's in Bay ${b.n} with ${b.bales} bales — the bay will be emptied.` : ''}\n\nPast loads in Reports are kept.`)) return;
+  if (!confirm(`Delete ${id}?${b ? `\n\nIt's in Bay ${b.n} with ${b.bales} bales — the bay will be emptied.` : ''}\n\nPast loads in Reports are kept.`)) return;
   if (b){ b.containerId = null; b.bales = 0; b.startedAt = null; b.log = []; b.booking = null; b.visit = null; }
   S.containers = S.containers.filter(c => c.id !== id); save(); render(); toast(`${id} deleted`);
 }
@@ -3256,7 +3249,7 @@ function printPrices(){
    SETUP — all the background data in one place
    ========================================================= */
 const SETUP_SECTIONS = [['s-materials','Materials'],['s-locations','Delivery locations'],['s-linfox','Linfox bookings'],
-  ['s-tares','Container tares'],['s-register','Container register'],['s-vehicles','Vehicles'],['s-setups','Truck setups'],['s-companies','Companies'],['s-prices','Prices'],['s-naus','naus sites'],['s-backup','Backup']];
+  ['s-tares','Container tares'],['s-register','Containers in yard'],['s-vehicles','Vehicles'],['s-setups','Truck setups'],['s-companies','Companies'],['s-prices','Prices'],['s-naus','naus sites'],['s-backup','Backup']];
 function renderSetup(){
   $('#main').innerHTML = `
     <div class="setup-nav">${SETUP_SECTIONS.map(([id, t]) => `<a href="#" onclick="jumpTo('${id}');return false">${t}</a>`).join('')}</div>
@@ -3544,7 +3537,7 @@ function startListeners(){
 function firstLoad(confirmed){
   CLOUD.loaded = true;
   const empty = COLS.every(c => CLOUD.remote[c].size === 0);
-  if (!empty || !confirmed){ S = fromRemote(); autoSnapshot(); render(); return; }
+  if (!empty || !confirmed){ S = fromRemote(); if (!YARD && dropUnusedContainers()) cloudPush(); autoSnapshot(); render(); return; }
   /* brand-new project (confirmed by the server): seed it, offering to bring this device's data up */
   let local = null; try { local = JSON.parse(localStorage.getItem(KEY)); } catch(e) {}
   const hasLocal = local && ((local.containers||[]).length || (local.history||[]).length || (local.prefixes||[]).length);
