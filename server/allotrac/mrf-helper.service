@@ -1,0 +1,16 @@
+[Unit]
+Description=MRF Life helper (Allotrac run sheet, Cleanaway and MAMS trackers)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@DIR@
+ExecStart=/usr/bin/node allotrac-fetch.js
+Environment=HEADLESS=true
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target
