@@ -968,6 +968,7 @@ function yardLock(){
     if (/^DAY=/.test(el.getAttribute('onclick') || '')) return;          // links that only open another day
     const nv = /data-v=(\w+)/.exec(el.getAttribute('onclick') || ''); if (nv && document.querySelector(`#nav [data-v="${nv[1]}"]`)) return;   // Go to … tabs the yard has
     if (view === 'yard' && el.classList.contains('fill')) return;
+    if (view === 'yard' && /^(openSwap|openArrive|pickBayFor|collectArrival|delArrival)\(/.test(el.getAttribute('onclick') || '')) return;      // truck swaps and trucks in
     el.classList.add('yard-hide');
   });
 }
@@ -975,10 +976,9 @@ function yardSetup(){
   document.body.classList.add('yardmode');
   document.title = 'MRF Life · Yard';
   $('#yard-tag').textContent = 'Yard';
-  $('#btn-swap').remove();
   document.querySelectorAll('#nav button').forEach(b => { if (!['daysheet','runsheet','yard','cleanaway'].includes(b.dataset.v)) b.remove(); });
-  /* the shortcuts that open office dialogs */
-  ['openSwap','openBook','openPlace','openClear'].forEach(f => { window[f] = () => {}; });
+  /* the yard can do truck swaps / log trucks in; booking, changing a bay and clearing it stay in the office */
+  ['openBook','openPlace','openClear'].forEach(f => { window[f] = () => {}; });
 }
 function wbSetup(){
   document.body.classList.add('yardmode');
@@ -1182,7 +1182,7 @@ function doArrive(){
   } else if (sel) inId = sel;
   if (!rego && !inId) return toast('Enter the truck rego or the empty container it brought');
   if (inId){ const c = cont(inId); if (c) delete c.outSince; }
-  rememberCompany(company); S.settings.swapCompany = company;
+  rememberCompany(company); if (!YARD) S.settings.swapCompany = company;
   (S.arrivals = S.arrivals || []).push({ id: uid(), rego, company, inId, weighIn, at: new Date().toISOString() });
   save(); closeDlg(); render(); toast(`${rego || inId} logged in — drag it onto the bay it is collecting`);
 }
@@ -1227,7 +1227,7 @@ function bayCard(b){
   return `
     <div class="bay" data-n="${b.n}" style="--mc:${esc(m.color)}">
       <div class="bay-head">
-        <span class="bay-no" title="Drag to another bay to move this container (or swap with the one there)">⋮⋮ Bay ${b.n}</span>
+        <span class="bay-no" ${YARD ? 'style="cursor:default;touch-action:auto"' : 'title="Drag to another bay to move this container (or swap with the one there)"'}>${YARD ? '' : '⋮⋮ '}Bay ${b.n}</span>
         <span style="display:flex;gap:6px;align-items:center">
         <button class="small clr" onclick="openClear(${b.n})" title="Clear this bay">✕</button>
         <select onchange="setMat(${b.n},this.value)" title="Material">${bothOpts(b.material)}</select>
@@ -1673,9 +1673,10 @@ function dragHover(){
   if (card && over !== DR.n) card.classList.add('drop');
 }
 document.addEventListener('pointerdown', e => {
-  if (YARD || view !== 'yard' || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  if (view !== 'yard' || (e.pointerType === 'mouse' && e.button !== 0)) return;
   const ah = e.target.closest && e.target.closest('.arr-drag');
   if (ah){ DR = { arr: ah.closest('.arr').dataset.arr, n: null, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, on: false, over: null }; return; }
+  if (YARD) return;      // moving containers between bays is an office job
   const h = e.target.closest && e.target.closest('.bay-no'), card = h && h.closest('.bay[data-n]');
   if (!card || card.classList.contains('empty')) return;
   DR = { n: +card.dataset.n, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, on: false, over: null };
@@ -3446,15 +3447,18 @@ function fromRemote(){
 }
 
 /* write only the docs that changed since the last snapshot */
+/* what the yard screen is allowed to write: bays + the records a truck swap touches */
+const YARD_COLS = new Set(['bays', 'containers', 'prefixes', 'trucks', 'history', 'settings']);
+const YARD_SETTINGS = new Set(['daynotes', 'arrivals', 'companies']);
 function cloudPush(){
   if (WB) return;      // weighbridge screens never write the MRF data (the Tracker saves its own truck list)
   const L = toDocs(S), R = CLOUD.remote, F = CLOUD.F, ops = [];
   COLS.forEach(c => {
     if (CLOUD.blocked && CLOUD.blocked.has(c)) return;
     if (SELF_WRITTEN.has(c)) return;
-    if (YARD && c !== 'bays' && c !== 'settings') return;      // the yard screen only saves bale counts and day sheet notes
-    L[c].forEach((obj, id) => { if (YARD && c === 'settings' && id !== 'daynotes' && !(YARD_EDIT && id === 'runsheet')) return; const j = stable(clean(obj)); if (R[c].get(id) !== j) ops.push(['set', c, id, j]); });
-    if (!YARD) R[c].forEach((_, id) => { if (!L[c].has(id)) ops.push(['del', c, id]); });
+    if (YARD && !YARD_COLS.has(c)) return;      // the yard screen saves bale counts, day sheet notes and truck swaps — nothing else
+    L[c].forEach((obj, id) => { if (YARD && c === 'settings' && !YARD_SETTINGS.has(id) && !(YARD_EDIT && id === 'runsheet')) return; const j = stable(clean(obj)); if (R[c].get(id) !== j) ops.push(['set', c, id, j]); });
+    if (!YARD || c === 'containers') R[c].forEach((_, id) => { if (!L[c].has(id)) ops.push(['del', c, id]); });      // the yard only removes containers (a loaded one that went out)
   });
   for (let i = 0; i < ops.length; i += 400){
     const batch = F.writeBatch(CLOUD.db);
