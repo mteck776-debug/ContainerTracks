@@ -51,6 +51,15 @@
   .yard{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px}
   .bay{background:var(--panel);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px;border-top:6px solid var(--mc,#999);display:flex;flex-direction:column;gap:8px}
   .bay.empty{border-top-color:#c3c9d0;background:repeating-linear-gradient(45deg,#fff,#fff 10px,#f6f7f9 10px,#f6f7f9 20px);align-items:center;justify-content:center;min-height:250px;text-align:center}
+  .bay-no{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+  .bay.dragging{opacity:.4;outline:2px dashed var(--muted);outline-offset:2px}
+  .bay.drop{outline:3px solid var(--accent);outline-offset:2px;transform:scale(1.015);transition:transform .1s}
+  body.dragging-bay{user-select:none;-webkit-user-select:none;cursor:grabbing}
+  body.dragging-bay *{cursor:grabbing !important}
+  #drag-ghost{position:fixed;z-index:9999;pointer-events:none;background:#1c2530;color:#fff;padding:8px 12px;border-radius:10px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.35);transform:translate(-50%,-130%);white-space:nowrap}
+  #drag-ghost small{display:block;font-weight:500;opacity:.75;font-size:11px}
+  #toast.act{pointer-events:auto}
+  #toast a{color:#ffd29a;font-weight:700;margin-left:10px;text-decoration:underline;cursor:pointer}
   .bay-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
   .bay-no{font-weight:800;font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--muted)}
   .chip{display:inline-block;padding:2px 9px;border-radius:999px;color:#fff;background:var(--mc,#888);font-weight:700;font-size:12px}
@@ -1104,8 +1113,8 @@ function renderYard(){
 function bayCard(b){
   const c = cont(b.containerId);
   if (!c) return `
-    <div class="bay empty">
-      <div class="bay-no">Bay ${b.n}</div>
+    <div class="bay empty" data-n="${b.n}">
+      <div class="bay-no" style="cursor:default;touch-action:auto">Bay ${b.n}</div>
       <div style="font-size:18px;font-weight:700;margin:6px 0">No container</div>
       <button class="primary" onclick="openPlace(${b.n})">Place container</button>
     </div>`;
@@ -1119,9 +1128,9 @@ function bayCard(b){
     : state === 'hit'   ? '<b class="pos">✓ Target reached</b>'
     :                     `<b class="warn">${-left} over target</b>`;
   return `
-    <div class="bay" style="--mc:${esc(m.color)}">
+    <div class="bay" data-n="${b.n}" style="--mc:${esc(m.color)}">
       <div class="bay-head">
-        <span class="bay-no">Bay ${b.n}</span>
+        <span class="bay-no" title="Drag to another bay to move this container (or swap with the one there)">⋮⋮ Bay ${b.n}</span>
         <span style="display:flex;gap:6px;align-items:center">
         <button class="small clr" onclick="openClear(${b.n})" title="Clear this bay">✕</button>
         <select onchange="setMat(${b.n},this.value)" title="Material">${bothOpts(b.material)}</select>
@@ -1510,6 +1519,86 @@ function setTarget(n, v){
   save(); render();
 }
 function setMat(n, code){ bay(n).material = code; save(); render(); }
+
+/* ---------- drag a container to another bay (move, or swap if the bay is taken) ---------- */
+let DR = null;      // {n, x, y, on, over, ghost}
+function swapBays(a, b, how){
+  const A = bay(a), B = bay(b);
+  if (!A || !B || A === B) return;
+  const idA = A.containerId, idB = B.containerId;
+  const take = o => { const x = {}; Object.keys(o).forEach(k => { if (k !== 'n'){ x[k] = o[k]; delete o[k]; } }); return x; };
+  const ax = take(A), bx = take(B);
+  Object.assign(A, bx); Object.assign(B, ax);
+  save(); render();
+  const msg = idA && idB ? `Swapped ${idA} (Bay ${a}) and ${idB} (Bay ${b})` : `${idA || idB} moved to Bay ${idA ? b : a}`;
+  if (how === 'undo') return toast('Put back');
+  toastUndo(msg, () => swapBays(a, b, 'undo'));
+}
+function toastUndo(msg, fn){
+  const t = $('#toast'); t.textContent = msg + ' ';
+  const a = document.createElement('a'); a.textContent = 'Undo';
+  a.onclick = () => { clearTimeout(t._h); t.classList.remove('show', 'act'); fn(); };
+  t.appendChild(a); t.classList.add('show', 'act');
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show', 'act'), 7000);
+}
+function dragEnd(){
+  if (!DR) return;
+  const d = DR; DR = null;
+  cancelAnimationFrame(d.raf);
+  if (d.ghost) d.ghost.remove();
+  document.body.classList.remove('dragging-bay');
+  document.querySelectorAll('.bay.dragging, .bay.drop').forEach(el => el.classList.remove('dragging', 'drop'));
+  if (d.on && d.over && d.over !== d.n) swapBays(d.n, d.over);
+  else if (pendingRender) scheduleRender();
+}
+function dragScroll(){
+  if (!DR || !DR.on) return;
+  const y = DR.y, h = innerHeight, edge = 70;
+  const dy = y < edge ? -Math.ceil((edge - y) / 5) : y > h - edge ? Math.ceil((y - (h - edge)) / 5) : 0;
+  if (dy) { scrollBy(0, dy); dragHover(); }
+  DR.raf = requestAnimationFrame(dragScroll);
+}
+function dragHover(){
+  if (!DR || !DR.on) return;
+  DR.ghost.style.left = DR.x + 'px'; DR.ghost.style.top = DR.y + 'px';
+  const el = document.elementFromPoint(DR.x, DR.y);
+  let card = el && el.closest('.bay[data-n]');
+  if (!card){      // in the gap between two bays: still count as the bay it is next to
+    card = [...document.querySelectorAll('.bay[data-n]')].find(c => {
+      const r = c.getBoundingClientRect(); return DR.x >= r.left - 16 && DR.x <= r.right + 16 && DR.y >= r.top - 16 && DR.y <= r.bottom + 16;
+    }) || null;
+  }
+  const over = card ? +card.dataset.n : null;
+  document.querySelectorAll('.bay.drop').forEach(x => x.classList.remove('drop'));
+  DR.over = over;
+  if (card && over !== DR.n) card.classList.add('drop');
+}
+document.addEventListener('pointerdown', e => {
+  if (YARD || view !== 'yard' || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  const h = e.target.closest && e.target.closest('.bay-no'), card = h && h.closest('.bay[data-n]');
+  if (!card || card.classList.contains('empty')) return;
+  DR = { n: +card.dataset.n, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, on: false, over: null };
+});
+document.addEventListener('pointermove', e => {
+  if (!DR) return;
+  DR.x = e.clientX; DR.y = e.clientY;
+  if (!DR.on){
+    if (Math.hypot(DR.x - DR.sx, DR.y - DR.sy) < 8) return;
+    const b = bay(DR.n); if (!b || !b.containerId) return dragEnd();
+    DR.on = true;
+    DR.ghost = document.createElement('div'); DR.ghost.id = 'drag-ghost';
+    DR.ghost.innerHTML = `${esc(b.containerId)}<small>from Bay ${b.n} · drop on a bay</small>`;
+    document.body.appendChild(DR.ghost);
+    document.body.classList.add('dragging-bay');
+    const card = document.querySelector(`.bay[data-n="${DR.n}"]`); if (card) card.classList.add('dragging');
+    DR.raf = requestAnimationFrame(dragScroll);
+  }
+  e.preventDefault();
+  dragHover();
+}, { passive: false });
+document.addEventListener('pointerup', e => { if (DR && DR.on){ DR.x = e.clientX; DR.y = e.clientY; dragHover(); } dragEnd(); });
+document.addEventListener('pointercancel', () => { if (DR) DR.over = null; dragEnd(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && DR){ DR.over = null; dragEnd(); } });
 
 /* place / change container in a bay */
 function openPlace(n){
@@ -3289,6 +3378,7 @@ function cloudErr(e){
 
 /* don't yank an input out from under someone who is typing */
 function scheduleRender(){
+  if (typeof DR !== 'undefined' && DR && DR.on){ pendingRender = true; return; }
   const a = document.activeElement;
   if (a && $('#main').contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)){ pendingRender = true; return; }
   pendingRender = false; render();
