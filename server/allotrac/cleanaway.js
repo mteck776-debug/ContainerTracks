@@ -32,7 +32,7 @@ function start(db, E, log, headless) {
     log('Cleanaway: signing in' + (attempt > 1 ? ' (try ' + attempt + ')' : ''));
     await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' }).catch(e => log('Cleanaway: page load:', String(e.message || e).slice(0, 100)));
     const pw = page.locator('input[type=password]:visible');
-    const un = page.locator('input[name*=user i]:visible, input[id*=user i]:visible, input[name*=email i]:visible, input[id*=email i]:visible, input[name*=login i]:visible, input[type=email]:visible');
+    const un = page.locator('input[name*=user i]:visible:not([readonly]):not([disabled]), input[id*=user i]:visible:not([readonly]):not([disabled]), input[name*=email i]:visible:not([readonly]):not([disabled]), input[id*=email i]:visible:not([readonly]):not([disabled]), input[name*=login i]:visible:not([readonly]):not([disabled]), input[type=email]:visible:not([readonly]):not([disabled])');
     const shot = async () => { try { await page.screenshot({ path: path.join(__dirname, 'cleanaway-login.png') }); } catch (e) {} };
     const onAuth = () => /\/auth\//i.test(page.url());
     // give the sign-in page time to appear (slow after a network drop); a button such as "Sign in" / "Continue" may need a click first
@@ -49,17 +49,36 @@ function start(db, E, log, headless) {
       throw new Error('ECHO sign-in page never showed a login form (see cleanaway-login.png)');
     }
     if (!E.CLEANAWAY_USER || !E.CLEANAWAY_PASS) throw new Error('ECHO asked for a login but CLEANAWAY_USER / CLEANAWAY_PASS are not in .env');
-    if (await un.count()) await un.first().fill(E.CLEANAWAY_USER);
-    else if (await pw.count()) await page.locator('input[type=text]:visible, input:not([type]):visible').first().fill(E.CLEANAWAY_USER);
+    await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {});       // the form can still be redirecting / re-rendering
+    /* type into a box; if Playwright says it is not editable, click it and type with the keyboard instead */
+    const fillBox = async (loc, val) => {
+      try { await loc.first().fill(val, { timeout: 8000 }); return true; } catch (e) { log('Cleanaway: fill failed:', String(e.message || e).split('\n')[0].slice(0, 120)); }
+      try { await loc.first().click({ timeout: 4000, force: true }); await page.keyboard.press('Control+A'); await page.keyboard.type(val, { delay: 25 }); return true; } catch (e) {}
+      return false;
+    };
+    /* what the sign-in page actually contains - written to the log and cleanaway-login.png so a failure can be diagnosed */
+    const describe = async () => {
+      const info = await page.evaluate(() => [...document.querySelectorAll('input,button')].slice(0, 14).map(e => [e.tagName[0], e.type, e.name, e.id, e.readOnly ? 'ro' : '', e.disabled ? 'dis' : '', e.offsetParent ? 'vis' : 'hid', (e.placeholder || e.innerText || '').slice(0, 20)].join(':'))).catch(() => []);
+      log('Cleanaway: page', page.url().slice(0, 100), '| fields:', JSON.stringify(info).slice(0, 500));
+      await shot();
+    };
+    let typed = false;
+    if (await un.count()) typed = await fillBox(un, E.CLEANAWAY_USER);
+    else if (await pw.count()) typed = await fillBox(page.locator('input[type=text]:visible, input:not([type]):visible'), E.CLEANAWAY_USER);
+    if (!typed && (await un.count() || !(await pw.count()))) {
+      await describe();
+      if (attempt < 3) { log('Cleanaway: could not type the username - clearing the saved session and trying again'); await ctx.clearCookies().catch(() => {}); await page.waitForTimeout(2000); return login(attempt + 1); }
+      throw new Error('ECHO login: could not type into the username box (see cleanaway-login.png and the "fields:" line above)');
+    }
     if (!(await pw.count())) {                                       // two-step login: username first, password on the next screen
       await page.keyboard.press('Enter'); await page.waitForTimeout(2500);
       await pw.first().waitFor({ state: 'visible', timeout: 12000 }).catch(() => {});
     }
-    if (!(await pw.count())) { await shot(); throw new Error('ECHO login: could not find the password box (see cleanaway-login.png)'); }
-    await pw.first().fill(E.CLEANAWAY_PASS);
+    if (!(await pw.count())) { await describe(); throw new Error('ECHO login: could not find the password box (see cleanaway-login.png)'); }
+    if (!(await fillBox(pw, E.CLEANAWAY_PASS))) { await describe(); throw new Error('ECHO login: could not type the password (see cleanaway-login.png)'); }
     await page.keyboard.press('Enter');
     await page.waitForLoadState('domcontentloaded').catch(() => {}); await page.waitForTimeout(4000);
-    if (await page.locator('input[type=password]:visible').count()) { await shot(); throw new Error('ECHO login was refused (wrong user/password, or it wants a code? see cleanaway-login.png)'); }
+    if (await page.locator('input[type=password]:visible').count()) { await describe(); throw new Error('ECHO login was refused (wrong user/password, or it wants a code? see cleanaway-login.png)'); }
     log('Cleanaway: signed in, now at', page.url());
   }
   /* ECHO's own call: every truck on the contract */
