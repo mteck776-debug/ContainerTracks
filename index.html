@@ -51,7 +51,12 @@
   .yard{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px}
   .bay{background:var(--panel);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px;border-top:6px solid var(--mc,#999);display:flex;flex-direction:column;gap:8px}
   .bay.empty{border-top-color:#c3c9d0;background:repeating-linear-gradient(45deg,#fff,#fff 10px,#f6f7f9 10px,#f6f7f9 20px);align-items:center;justify-content:center;min-height:250px;text-align:center}
-  .bay-no{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+  .bay-no{white-space:nowrap;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+  .arrivals{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+  .arr{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--accent);border-radius:12px;padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;box-shadow:var(--shadow)}
+  .arr.dragging{opacity:.4}
+  .arr-drag{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;font-size:15px}
+  .ui2 .arr,.ui3 .arr,.ui4 .arr,.ui5 .arr{border-left:5px solid var(--accent);border-radius:14px}
   .bay.dragging{opacity:.4;outline:2px dashed var(--muted);outline-offset:2px}
   .bay.drop{outline:3px solid var(--accent);outline-offset:2px;transform:scale(1.015);transition:transform .1s}
   body.dragging-bay{user-select:none;-webkit-user-select:none;cursor:grabbing}
@@ -344,7 +349,7 @@
   .ui2 #rs-wrap{margin-left:var(--ui2-side);height:100vh}
   .ui2 .panel{border:1px solid var(--line);border-radius:14px;padding:20px 22px;box-shadow:var(--shadow)}
   .ui2 h2{font-weight:700;letter-spacing:-.01em}
-  .ui2 .stat,.ui2 .bay{border:1px solid var(--line);border-radius:14px}
+  .ui2 .stat,.ui2 .bay,.ui2 .arr{border:1px solid var(--line);border-radius:14px}
   .ui2 button,.ui2 .btn{border-radius:10px;border-color:var(--line);font-weight:550}
   .ui2 button:hover{border-color:#c9d0db;background:#fafbfc}
   .ui2 button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);box-shadow:0 1px 2px rgba(16,24,40,.1)}
@@ -386,7 +391,7 @@
   /* ---- Glass look: soft white/purple gradient, frosted-glass cards, dark floating sidebar, glowing accents (layered on Modern) ---- */
   .ui3{--accent:#7c3aed;--bg:#f3f0ff;--ink:#1e1b3a;--muted:#6b6a8f;--line:rgba(124,106,220,.16);--shadow:0 8px 32px rgba(99,70,200,.10);--glass:rgba(255,255,255,.62);--tint:color-mix(in srgb,var(--accent) 12%,#fff)}
   .ui3 body{background:radial-gradient(900px 600px at 12% 8%,#e4dcff 0,transparent 60%),radial-gradient(800px 600px at 92% 4%,#d6e6ff 0,transparent 55%),radial-gradient(900px 700px at 80% 100%,#f1ddff 0,transparent 60%),#f6f4ff;background-attachment:fixed;color:var(--ink)}
-  .ui3 .panel,.ui3 .stat,.ui3 .bay{background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);border:1px solid rgba(255,255,255,.75);border-radius:20px;box-shadow:var(--shadow)}
+  .ui3 .panel,.ui3 .stat,.ui3 .bay,.ui3 .arr{background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);border:1px solid rgba(255,255,255,.75);border-radius:20px;box-shadow:var(--shadow)}
   .ui3 .panel{padding:22px 24px}
   .ui3 .stat b{background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 55%,#3b82f6));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
   .ui3 .addload,.ui3 .target,.ui3 .calc{background:rgba(255,255,255,.5);border-radius:14px}
@@ -424,7 +429,7 @@
   /* ---- Studio look: warm charcoal, soft spotlight, raised dark cards, orange accent (layered on Modern) ---- */
   .ui4{--accent:#f97316;--bg:#14110f;--ink:#f4efe8;--muted:#a1978b;--line:rgba(255,255,255,.08);--shadow:0 10px 30px rgba(0,0,0,.45);--tint:color-mix(in srgb,var(--accent) 16%,#211d1a);--tint2:color-mix(in srgb,var(--accent) 28%,#211d1a);color-scheme:dark}
   .ui4 body{background:radial-gradient(520px 380px at 72% -40px,rgba(255,176,96,.22),transparent 70%),radial-gradient(800px 600px at 10% 100%,rgba(249,115,22,.06),transparent 60%),#14110f;background-attachment:fixed;color:var(--ink)}
-  .ui4 .panel,.ui4 .stat,.ui4 .bay{background:linear-gradient(180deg,#262220,#1b1816);border:1px solid rgba(255,255,255,.07);border-radius:22px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),var(--shadow);color:var(--ink)}
+  .ui4 .panel,.ui4 .stat,.ui4 .bay,.ui4 .arr{background:linear-gradient(180deg,#262220,#1b1816);border:1px solid rgba(255,255,255,.07);border-radius:22px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),var(--shadow);color:var(--ink)}
   .ui4 .panel{padding:22px 24px}
   .ui4 .addload,.ui4 .target,.ui4 .calc{background:rgba(255,255,255,.04);border-radius:14px}
   .ui4 h1,.ui4 h2,.ui4 h3,.ui4 b,.ui4 strong,.ui4 td,.ui4 label{color:inherit}
@@ -474,7 +479,7 @@
   /* ---- Smoke look: smoked-glass cards over a blurred warm backdrop, floating icon pill, orange accent (layered on Studio) ---- */
   .ui5{--bgimg:none}
   .ui5 body{background:var(--bgimg) center/cover fixed,radial-gradient(260px 260px at 78% 12%,rgba(255,196,120,.55),transparent 70%),radial-gradient(420px 420px at 8% 32%,rgba(255,150,60,.25),transparent 70%),radial-gradient(520px 420px at 90% 90%,rgba(249,115,22,.28),transparent 70%),radial-gradient(700px 500px at 40% 60%,rgba(90,60,40,.45),transparent 70%),#0e0a08;background-attachment:fixed}
-  .ui5 .panel,.ui5 .stat,.ui5 .bay{background:rgba(54,46,41,.5);-webkit-backdrop-filter:blur(26px) saturate(1.25);backdrop-filter:blur(26px) saturate(1.25);border:1px solid rgba(255,255,255,.14);border-radius:24px;box-shadow:0 18px 50px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.1)}
+  .ui5 .panel,.ui5 .stat,.ui5 .bay,.ui5 .arr{background:rgba(54,46,41,.5);-webkit-backdrop-filter:blur(26px) saturate(1.25);backdrop-filter:blur(26px) saturate(1.25);border:1px solid rgba(255,255,255,.14);border-radius:24px;box-shadow:0 18px 50px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.1)}
   .ui5 .addload,.ui5 .target,.ui5 .calc{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08)}
   .ui5 input,.ui5 select,.ui5 textarea{background:rgba(20,15,12,.55);border:1px solid rgba(255,255,255,.16)}
   .ui5 button{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);box-shadow:none}
@@ -630,7 +635,7 @@ function migrate(st){
     if (m.deliveryTo === undefined) Object.assign(m, DELIVERY_DEFAULTS[m.code] || { deliveryTo:GRG, deliveryInstr:'' });
   });
   st.settings = Object.assign({}, BOOKING_DEFAULTS, st.settings || {});
-  st.loads = st.loads || []; st.companies = st.companies || []; st.forms = st.forms || {};
+  st.loads = st.loads || []; st.arrivals = st.arrivals || []; st.companies = st.companies || []; st.forms = st.forms || {};
   st.lots = st.lots || []; st.dayNotes = st.dayNotes || []; st.reports = st.reports || []; st.crsSheets = st.crsSheets || []; st.crsBagWeights = st.crsBagWeights || {}; st.crsManifests = st.crsManifests || []; st.crsManMats = st.crsManMats || [];
   if (typeof st.runsheet !== 'string') st.runsheet = '';
   if (!st.priceSheets || !st.priceSheets.length) st.priceSheets = [DEFAULT_PRICES()];
@@ -715,7 +720,8 @@ function orderSeq(m, no){
   return /^\d+$/.test(n) ? parseInt(n, 10) : null;
 }
 const estNet = b =>(b.bales||0) * (mat(b.material).baleKg||0);
-const spares = (forBay) => S.containers.filter(c => !bayOf(c.id) && !S.bays.some(b => b.visit && b.visit.inId === c.id && b.n !== forBay));
+const spares = (forBay, forArr) => S.containers.filter(c => !bayOf(c.id) && !S.bays.some(b => b.visit && b.visit.inId === c.id && b.n !== forBay)
+  && !(S.arrivals || []).some(a => a.inId === c.id && a.id !== forArr));
 
 /* ---------- prefix tares ----------
    Longest saved prefix that the container number starts with wins,
@@ -1098,6 +1104,7 @@ function renderYard(){
   const monthNet = monthLoads.reduce((s,h) => { const c=hCalc(h); return s + (c.actualNet ?? h.estNet); }, 0);
 
   $('#main').innerHTML = `
+    ${arrivalsBar()}
     <div class="summary">
       <div class="stat"><span>Containers in yard</span><b>${placed} / ${BAY_COUNT}</b></div>
       <div class="stat"><span>At target</span><b class="${atTarget?'pos':''}">${atTarget}</b></div>
@@ -1108,6 +1115,86 @@ function renderYard(){
       <div class="stat"><span>Tonnes out this month</span><b>${tn(monthNet)}</b></div>
     </div>
     <div class="yard">${S.bays.map(bayCard).join('')}</div>`;
+}
+
+/* ---------- trucks that have arrived (empty container known, the one they collect isn't yet) ---------- */
+const arrOf = id => (S.arrivals || []).find(a => a.id === id);
+function arrivalsBar(){
+  const chips = (S.arrivals || []).map(a => `
+    <div class="arr" data-arr="${esc(a.id)}">
+      <span class="arr-drag" title="Drag onto the bay of the container this truck is collecting">⋮⋮ 🚛 <b>${esc(a.rego || 'Truck')}</b></span>
+      <span class="muted">${esc(a.company || '')}${a.inId ? ` · brought <b>${esc(a.inId)}</b>` : ' · came in bare'}${a.weighIn != null ? ` · in ${kg(a.weighIn)}` : ''} · ${new Date(a.at).toLocaleTimeString('en-AU', { hour:'2-digit', minute:'2-digit' })}</span>
+      <button class="small" onclick="pickBayFor('${esc(a.id)}')">Collect…</button>
+      <button class="small clr" onclick="delArrival('${esc(a.id)}')" title="Remove this truck">✕</button>
+    </div>`).join('');
+  return `<div class="arrivals"><button class="primary" onclick="openArrive()">＋ New truck in</button>${chips
+    || '<span class="muted">Log a truck when it arrives with its empty — drag it onto a bay (or tap Collect…) once you know which container it is taking.</span>'}</div>`;
+}
+function openArrive(){
+  const spareOpts = spares().map(x => `<option value="${esc(x.id)}">${esc(x.id)} — tare ${kg(tareOf(x))}</option>`).join('');
+  const regos = Object.keys(S.trucks).sort().map(r => `<option value="${esc(r)}">`).join('');
+  openDlg('New truck in', `
+    <p class="muted" style="margin-top:0">Log the truck and the empty container it brought. Which full container it collects is picked later.</p>
+    <div class="cols">
+      <div>
+        <label>Truck rego</label>
+        <input id="ar-rego" list="ar-regos" placeholder="e.g. 123ABC" autocomplete="off" style="width:100%">
+        <datalist id="ar-regos">${regos}</datalist>
+        <label>Company</label>
+        <input id="ar-co" list="ar-cos" value="${esc(S.settings.swapCompany ?? 'Linfox')}" autocomplete="off" style="width:100%">
+        <datalist id="ar-cos">${[...new Set(['Linfox', ...S.companies])].map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+      </div>
+      <div>
+        <label>Empty container it brought</label>
+        <select id="ar-in" onchange="$('#ar-new').classList.toggle('hidden', this.value!=='__new')" style="width:100%">
+          <option value="">— none, truck came in bare —</option>
+          ${spareOpts}
+          <option value="__new" ${spareOpts ? '' : 'selected'}>+ New container…</option>
+        </select>
+        <div id="ar-new" class="${spareOpts ? 'hidden' : ''}">${newContFields('ar-new')}</div>
+        <label>1st weigh — truck in (t) <span class="muted">(optional, can be entered later)</span></label>
+        <input id="ar-win" type="number" step="any" inputmode="decimal" placeholder="e.g. 18.60" style="width:100%;font-size:18px;font-weight:700">
+      </div>
+    </div>`,
+    `<button onclick="closeDlg()">Cancel</button><button class="primary" onclick="doArrive()">Truck in</button>`);
+  setTimeout(() => $('#ar-rego') && $('#ar-rego').focus(), 50);
+}
+function doArrive(){
+  const rego = normRego($('#ar-rego').value), company = $('#ar-co').value.trim();
+  const sel = $('#ar-in').value, weighIn = toKg($('#ar-win').value);
+  let inId = null;
+  if (sel === '__new'){
+    const r = readNewCont('ar-new');
+    if (typeof r === 'string') return toast(r);
+    if (bayOf(r.id)) return toast(`${r.id} is already in Bay ${bayOf(r.id).n}`);
+    if ((S.arrivals || []).some(a => a.inId === r.id)) return toast(`${r.id} is already on another truck`);
+    inId = commitNewCont(r).id;
+  } else if (sel) inId = sel;
+  if (!rego && !inId) return toast('Enter the truck rego or the empty container it brought');
+  if (inId){ const c = cont(inId); if (c) delete c.outSince; }
+  rememberCompany(company); S.settings.swapCompany = company;
+  (S.arrivals = S.arrivals || []).push({ id: uid(), rego, company, inId, weighIn, at: new Date().toISOString() });
+  save(); closeDlg(); render(); toast(`${rego || inId} logged in — drag it onto the bay it is collecting`);
+}
+function delArrival(id){
+  const a = arrOf(id); if (!a) return;
+  if (!confirm(`Remove ${a.rego || 'this truck'} from the list?\n\nThe truck left without collecting, or it was logged by mistake.${a.inId ? ` ${a.inId} stays in the container register.` : ''}`)) return;
+  S.arrivals = S.arrivals.filter(x => x.id !== id); save(); render();
+}
+function pickBayFor(id){
+  const a = arrOf(id); if (!a) return;
+  const full = S.bays.filter(b => b.containerId);
+  if (!full.length) return toast('No containers in the yard yet');
+  openDlg(`${a.rego || 'Truck'} — which container is it collecting?`,
+    full.map(b => `<button style="display:block;width:100%;text-align:left;margin-bottom:8px" onclick="collectArrival('${esc(a.id)}',${b.n})"><b>Bay ${b.n}</b> — ${esc(b.containerId)} <span class="muted">${esc(b.material)} · ${b.bales} bales${b.booking ? ' · booked' : ''}${b.visit ? ' · truck already on site' : ''}</span></button>`).join(''),
+    `<button onclick="closeDlg()">Cancel</button>`);
+}
+function collectArrival(id, n){
+  const a = arrOf(id), b = bay(n);
+  if (!a || !b) return;
+  if (!b.containerId) return toast(`Bay ${n} is empty — drop the truck on the bay of the container it is collecting`);
+  if (b.visit) return toast(`Bay ${n} already has a truck on site`);
+  openSwap(n, id);
 }
 
 function bayCard(b){
@@ -1547,8 +1634,9 @@ function dragEnd(){
   cancelAnimationFrame(d.raf);
   if (d.ghost) d.ghost.remove();
   document.body.classList.remove('dragging-bay');
-  document.querySelectorAll('.bay.dragging, .bay.drop').forEach(el => el.classList.remove('dragging', 'drop'));
-  if (d.on && d.over && d.over !== d.n) swapBays(d.n, d.over);
+  document.querySelectorAll('.bay.dragging, .bay.drop, .arr.dragging').forEach(el => el.classList.remove('dragging', 'drop'));
+  if (d.on && d.over && d.arr) collectArrival(d.arr, d.over);
+  else if (d.on && d.over && d.over !== d.n) swapBays(d.n, d.over);
   else if (pendingRender) scheduleRender();
 }
 function dragScroll(){
@@ -1568,6 +1656,7 @@ function dragHover(){
       const r = c.getBoundingClientRect(); return DR.x >= r.left - 16 && DR.x <= r.right + 16 && DR.y >= r.top - 16 && DR.y <= r.bottom + 16;
     }) || null;
   }
+  if (card && DR.arr && card.classList.contains('empty')) card = null;      // a truck can only collect a container that is there
   const over = card ? +card.dataset.n : null;
   document.querySelectorAll('.bay.drop').forEach(x => x.classList.remove('drop'));
   DR.over = over;
@@ -1575,6 +1664,8 @@ function dragHover(){
 }
 document.addEventListener('pointerdown', e => {
   if (YARD || view !== 'yard' || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  const ah = e.target.closest && e.target.closest('.arr-drag');
+  if (ah){ DR = { arr: ah.closest('.arr').dataset.arr, n: null, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, on: false, over: null }; return; }
   const h = e.target.closest && e.target.closest('.bay-no'), card = h && h.closest('.bay[data-n]');
   if (!card || card.classList.contains('empty')) return;
   DR = { n: +card.dataset.n, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, on: false, over: null };
@@ -1584,13 +1675,19 @@ document.addEventListener('pointermove', e => {
   DR.x = e.clientX; DR.y = e.clientY;
   if (!DR.on){
     if (Math.hypot(DR.x - DR.sx, DR.y - DR.sy) < 8) return;
-    const b = bay(DR.n); if (!b || !b.containerId) return dragEnd();
-    DR.on = true;
     DR.ghost = document.createElement('div'); DR.ghost.id = 'drag-ghost';
-    DR.ghost.innerHTML = `${esc(b.containerId)}<small>from Bay ${b.n} · drop on a bay</small>`;
+    if (DR.arr){
+      const a = arrOf(DR.arr); if (!a) return dragEnd();
+      DR.ghost.innerHTML = `🚛 ${esc(a.rego || 'Truck')}<small>drop on the bay it is collecting</small>`;
+      const chip = document.querySelector(`.arr[data-arr="${DR.arr}"]`); if (chip) chip.classList.add('dragging');
+    } else {
+      const b = bay(DR.n); if (!b || !b.containerId) return dragEnd();
+      DR.ghost.innerHTML = `${esc(b.containerId)}<small>from Bay ${b.n} · drop on a bay</small>`;
+      const card = document.querySelector(`.bay[data-n="${DR.n}"]`); if (card) card.classList.add('dragging');
+    }
+    DR.on = true;
     document.body.appendChild(DR.ghost);
     document.body.classList.add('dragging-bay');
-    const card = document.querySelector(`.bay[data-n="${DR.n}"]`); if (card) card.classList.add('dragging');
     DR.raf = requestAnimationFrame(dragScroll);
   }
   e.preventDefault();
@@ -1651,21 +1748,24 @@ function doPlace(n){
    (and as an expected weigh-out while the truck is still on site).
    ========================================================= */
 let SW = null;
-function openSwap(n){
+function openSwap(n, arrId){
+  const arr = arrId ? arrOf(arrId) : null;
   const full = S.bays.filter(b => b.containerId);
   if (!full.length) return toast('No containers in the yard to swap out');
   n = n ?? (full.find(b => b.visit) || full[0]).n;
   const b = bay(n); if (!b.containerId) return openPlace(n);
-  const c = cont(b.containerId), m = mat(b.material), v = b.visit;
-  SW = { n };
-  const spareOpts = spares(+n).map(x => `<option value="${esc(x.id)}">${esc(x.id)} — tare ${kg(tareOf(x))}</option>`).join('');
+  const c = cont(b.containerId), m = mat(b.material);
+  if (arr && b.visit) return toast(`Bay ${n} already has a truck on site`);
+  const v = b.visit || (arr ? { rego: arr.rego, company: arr.company, inId: arr.inId, weighIn: arr.weighIn, at: arr.at } : null);
+  SW = { n, arr: arr ? arr.id : null };
+  const spareOpts = spares(+n, arr && arr.id).map(x => `<option value="${esc(x.id)}">${esc(x.id)} — tare ${kg(tareOf(x))}</option>`).join('');
   const regos = Object.keys(S.trucks).sort().map(r => `<option value="${esc(r)}">`).join('');
   const noSpare = !spareOpts && !v;
 
   openDlg(v ? `Weigh out — Bay ${n}` : 'Truck swap', `
     <div class="row" style="margin-bottom:10px">
       <div><label>Bay being collected</label>
-        <select onchange="openSwap(+this.value)">${full.map(x => `<option value="${x.n}" ${x.n===+n?'selected':''}>Bay ${x.n} — ${esc(x.containerId)} (${esc(x.material)}, ${x.bales} bales)${x.visit?' · truck on site':''}</option>`).join('')}</select>
+        <select onchange="openSwap(+this.value${arr ? `,'${esc(arr.id)}'` : ''})">${full.map(x => `<option value="${x.n}" ${x.n===+n?'selected':''}>Bay ${x.n} — ${esc(x.containerId)} (${esc(x.material)}, ${x.bales} bales)${x.visit?' · truck on site':''}</option>`).join('')}</select>
       </div>
     </div>
     <div class="cols">
@@ -1812,6 +1912,7 @@ function saveVisit(){
   rememberCompany(r.company);
   r.b.visit = { rego: r.rego, company: r.company, inId: r.inId, weighIn: r.weighIn, nextMat: $('#sw-mat').value, at: new Date().toISOString() };
   r.b.bales = r.bales;
+  if (SW.arr) S.arrivals = (S.arrivals || []).filter(a => a.id !== SW.arr);
   if (r.rego && r.truckTare!=null) S.trucks[r.rego] = Object.assign({}, S.trucks[r.rego], { tare: r.truckTare, updated: r.b.visit.at });
   save(); closeDlg(); render(); toast(`Weigh-in saved — Bay ${r.b.n} waiting for weigh-out`);
 }
@@ -1844,6 +1945,7 @@ function doSwap(){
   }
   const b = r.b;
   b.containerId = r.inId; b.material = $('#sw-mat').value; b.bales = 0; b.startedAt = null; b.log = []; b.booking = null; b.visit = null;
+  if (SW.arr) S.arrivals = (S.arrivals || []).filter(a => a.id !== SW.arr);
   save(); closeDlg(); render();
   toast(r.net != null ? `${r.c.id} out · net ${kg(r.net)}` : `${r.c.id} dispatched — add the weigh-out in Reports`);
 }
@@ -2510,7 +2612,7 @@ function delPrefix(pre){
 }
 function setNotes(id, v){ cont(id).notes = v.trim(); save(); }
 function pruneContainers(){
-  const keep = c => bayOf(c.id) || S.bays.some(b => b.visit && b.visit.inId === c.id);
+  const keep = c => bayOf(c.id) || S.bays.some(b => b.visit && b.visit.inId === c.id) || (S.arrivals || []).some(a => a.inId === c.id);
   const n = S.containers.filter(c => !keep(c)).length;
   if (!n || !confirm(`Remove ${n} container${n === 1 ? '' : 's'} that are not in a bay?\n\nPast loads in Reports are kept.`)) return;
   S.containers = S.containers.filter(keep); save(); render(); toast(`${n} removed`);
@@ -3311,6 +3413,7 @@ function toDocs(st){
   out.settings.set('locations', { list: st.deliveryLocations || [] });
   out.settings.set('reports', { list: st.reports || [] });
   out.settings.set('daynotes', { list: st.dayNotes || [] });
+  out.settings.set('arrivals', { list: st.arrivals || [] });
   out.settings.set('prices', { sheets: st.priceSheets || [] });
   if (st.runsheet) out.settings.set('runsheet', { state: st.runsheet });
   (st.crsManifests || []).forEach(m => out.settings.set('crsman-' + m.id, m));     // one doc per CRS manifest
@@ -3337,6 +3440,7 @@ function fromRemote(){
   s.crsSheets = vals('crsSheets');
   s.reports = sdoc('reports')?.list || [];
   s.dayNotes = sdoc('daynotes')?.list || [];
+  s.arrivals = sdoc('arrivals')?.list || [];
   const ps = sdoc('prices')?.sheets; if (ps && ps.length) s.priceSheets = ps;
   const locs = sdoc('locations')?.list; if (locs && locs.length) s.deliveryLocations = locs;
   s.runsheet = (RS_DIRTY && S && S.runsheet) || sdoc('runsheet')?.state || (S && S.runsheet) || '';   // unsaved typing wins
