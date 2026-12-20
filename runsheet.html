@@ -629,7 +629,24 @@ $('yardOk').addEventListener('change',function(){
   st.yardOk=st.yardOk||{};if(this.checked){st.yardOk[st.date]=1;if(!(st.confirm&&st.confirm[st.date]))confW().on=true;}else delete st.yardOk[st.date];
   var cut=new Date(Date.now()-30*864e5).toISOString().slice(0,10);Object.keys(st.yardOk).forEach(function(d){if(d<cut)delete st.yardOk[d];});
   save();render();});
-$('dateIn').addEventListener('change',function(){if(this.value){st.date=this.value;save();render();}});
+/* change the day: the sheet you leave is kept in Past run sheets; a day with a saved sheet opens it, any other day opens blank */
+function gotoDate(iso){
+  if(!iso||iso===st.date)return;
+  if(VIEWING){$('dateIn').value=st.date;$('impMsg').innerHTML='<span class="bad">You are viewing a saved sheet. Press “Back to my current sheet” first.</span>';return;}
+  recordPast();                                           // keep what is on the sheet under its own date (skipped if it is empty)
+  var e=(st.past||[]).filter(function(x){return x.date===iso;})[0],offAll=st.off||{};
+  if(e){
+    setDay(e.data);st.date=iso;
+    st.off=Object.assign({},offAll);if(e.data.off&&e.data.off[iso])st.off[iso]=e.data.off[iso];else delete st.off[iso];
+  }else{
+    st.date=iso;st.cells={};st.over={};st.comm={};st.notes='';st.bins='0';st.extra={a:'',b:'',c:''};   // drivers, trucks and sites stay
+    st.off=Object.assign({},offAll);delete st.off[iso];
+  }
+  save();render();
+  $('impMsg').innerHTML=e?'Opened the saved sheet for <b>'+fmtD(iso)+'</b>.':'Blank sheet for <b>'+fmtD(iso)+'</b>: nothing saved for that day yet.';
+  var sp=$('shotPane');if(sp&&!e){sp.classList.remove('has');$('shot').removeAttribute('src');}
+}
+$('dateIn').addEventListener('change',function(){gotoDate(this.value);});
 $('btnEdit').addEventListener('click',function(){editing=!editing;render();});
 $('btnClean').addEventListener('click',function(){CLEAN=!CLEAN;try{localStorage.setItem('mams-runsheet-clean',CLEAN?'1':'0');}catch(e){}applyClean();fit();});
 $('btnFit').addEventListener('click',function(){FIT=!FIT;try{localStorage.setItem('mams-runsheet-fit',FIT?'1':'0');}catch(e){}fit();});
@@ -825,7 +842,7 @@ $('btnClip').addEventListener('click',function(){
 $('impText').addEventListener('paste',function(){setTimeout(runImport,60);});
 $('btnTom').addEventListener('click',function(){
   var d=dateObj();do{d.setDate(d.getDate()+1);}while(d.getDay()===0||d.getDay()===6);
-  st.date=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');save();render();
+  gotoDate(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'));
 });
 
 render();
