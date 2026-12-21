@@ -388,11 +388,11 @@ function invUpMatch(inv){
   inv.pool = pool; const used = new Set();
   inv.lines.forEach(l => {
     l.on = true; l.tid = '';
-    let t = null;
+    let t = null; const nz = x => String(x || '').toUpperCase().replace(/O/g, '0').replace(/[^A-Z0-9]/g, '');   // Mandalay order numbers sometimes have the letter O where Linfox prints a zero
     if (l.match === 'ticket') t = pool.find(x => x.id === l.ticket);
-    else if (l.match === 'order') t = pool.find(x => x.order && l.connote && x.order.trim().toLowerCase() === l.connote.toLowerCase());
-    else { const d0 = new Date(l.date + 'T12:00').getTime(), c = pool.filter(x => !used.has(x.id) && Math.abs(x.tonnes - l.invT) <= INV.rates.tolT && l.date && (new Date(x.date + 'T12:00').getTime() - d0) / 864e5 >= -3 && (new Date(x.date + 'T12:00').getTime() - d0) / 864e5 <= 5 && (!x.inv || x.inv === inv.no));
-      c.sort((a, b) => Math.abs(a.tonnes - l.invT) - Math.abs(b.tonnes - l.invT)); t = c[0]; if (c.length > 1) l.warnTxt = c.length + ' tickets fit, check the right one is picked'; }
+    else if (l.match === 'order') t = pool.find(x => x.order && l.connote && nz(x.order) === nz(l.connote));
+    if (!t && l.match !== 'ticket'){ const d0 = new Date(l.date + 'T12:00').getTime(), dd = x => (new Date(x.date + 'T12:00').getTime() - d0) / 864e5, c = pool.filter(x => !used.has(x.id) && l.date && l.invT != null && Math.abs(x.tonnes - l.invT) <= INV.rates.tolT && dd(x) >= -3 && dd(x) <= 5 && (!x.inv || x.inv === inv.no));
+      c.sort((a, b) => Math.abs(a.tonnes - l.invT) - Math.abs(b.tonnes - l.invT)); t = c[0]; if (c.length > 1) l.warnTxt = c.length + ' tickets fit, check the right one is picked'; else if (t && l.match === 'order') l.warnTxt = 'Matched by weight and date (order number differs)'; }
     if (t){ l.tid = t.id; used.add(t.id); if (t.inv && t.inv !== inv.no){ l.on = false; l.warnTxt = 'Ticket already has invoice ' + t.inv; } }
     else { l.on = false; l.warnTxt = l.match === 'ticket' ? 'Ticket ' + l.ticket + ' is not in the tickets (import it first)' : l.match === 'order' ? 'No ticket with order number ' + l.connote : 'No ticket fits this weight and date'; }
   });
