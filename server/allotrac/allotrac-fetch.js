@@ -3,7 +3,7 @@
  *  - Watches Firestore doc  allotrac/request  (written by the Run Sheet's "☁ Fetch from Allotrac" button)
  *  - Logs in to Allotrac, opens the Reorganizer for the asked date, copies the page text
  *  - Writes it to  allotrac/result  (the Run Sheet fills itself from that text, same as a paste)
- *  - Every morning at AUTO_TIME it does today's date by itself
+ *  - Every morning from AUTO_TIME (04:00) it does today's date by itself, but only if today has no run sheet yet
  *  - Writes allotrac/heartbeat every minute so the Run Sheet can tell the server is alive
  *  Run once to test:  node allotrac-fetch.js --once [YYYY-MM-DD]      Run for real:  node allotrac-fetch.js
  */
@@ -179,13 +179,37 @@ async function main() {
   const beat = () => db.collection('allotrac').doc('heartbeat').set({ at: Date.now() }).catch(e => log('heartbeat', e.message));
   beat(); setInterval(beat, 60000);
 
-  setInterval(() => {                                              // morning auto-fill
+  /* does the shared Run Sheet already have something for this date? (open sheet or a saved past one) */
+  const sheetExists = async iso => {
+    try {
+      const snap = await db.collection('settings').doc('runsheet').get();
+      const st = snap.exists ? JSON.parse((snap.data() || {}).state || 'null') : null; if (!st) return false;
+      const filled = d => d && ((d.cells && Object.keys(d.cells).length) || (d.over && Object.keys(d.over).length));
+      if (st.date === iso && filled(st)) return true;
+      return (st.past || []).some(e => e.date === iso && filled(e.data));
+    } catch (e) { log('could not check the Run Sheet:', e.message); return false; }   // can't tell: fetch anyway
+  };
+  /* morning auto-fill: from AUTO_TIME (default 04:00) until AUTO_UNTIL (default 12:00), once per day, only if the day has no sheet yet.
+     A failed attempt is retried every 15 minutes (up to 6 tries); starting the helper late in the morning still catches up. */
+  let autoTries = 0, autoLast = 0;
+  setInterval(() => {
     if (!E.AUTO_TIME) return;
-    const n = new Date(), hhmm = pad(n.getHours()) + ':' + pad(n.getMinutes());
+    const n = new Date(), mins = n.getHours() * 60 + n.getMinutes();
+    const hm = t => { const m = String(t || '').match(/^(\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : null; };
+    const from = hm(E.AUTO_TIME), until = hm(E.AUTO_UNTIL || '12:00');
     const days = (E.AUTO_DAYS || '1,2,3,4,5,6').split(',').map(Number);
-    if (hhmm === E.AUTO_TIME && days.includes(n.getDay()) && lastAuto !== todayISO()) {
-      lastAuto = todayISO(); queue(() => runFetch(db, 'auto-' + todayISO(), todayISO(), true));
-    }
+    if (from === null || mins < from || mins >= until || !days.includes(n.getDay())) return;
+    const today = todayISO();
+    if (lastAuto === today || Date.now() - autoLast < 15 * 60000) return;
+    if (autoTries >= 6) return;
+    autoLast = Date.now();
+    queue(async () => {
+      if (lastAuto === today) return;
+      if (await sheetExists(today)) { lastAuto = today; log('morning run: today already has a run sheet, nothing to fetch'); return; }
+      autoTries++;
+      const out = await runFetch(db, 'auto-' + today, today, true);
+      if (out.ok) { lastAuto = today; autoTries = 0; }
+    });
   }, 20000);
   log('Allotrac helper running. Morning run:', E.AUTO_TIME || 'off');
   if (E.CLEANAWAY_USER) require('./cleanaway').start(db, E, log, HEADLESS);   // optional: Cleanaway truck tracker

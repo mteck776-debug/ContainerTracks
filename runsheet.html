@@ -825,11 +825,26 @@ window.addEventListener('message',function(ev){
   var mine=!!ALT.req&&m.reqId===ALT.req;
   if(mine){clearTimeout(ALT.t);ALT.req=null;}
   if(!m.ok){if(mine)altMsg('<span class="bad">Allotrac fetch failed: '+esc(m.error||'unknown error')+'</span>');return;}
-  var empty=!Object.keys(st.cells||{}).length&&!Object.keys(st.over||{}).length;
-  /* an answer to my button always fills; the server's morning run only fills an empty sheet for the same day */
+  /* an answer to my button always fills; the server's 4am run fills today's sheet only if today has none yet */
   if(locked()||!m.text)return;
-  if(mine||(m.auto&&m.date===st.date&&empty)){$('impText').value=m.text;runImport();}
+  if(mine){$('impText').value=m.text;runImport();return;}
+  if(m.auto){if(!SYNCED){AUTOQ=m;return;}autoFill(m);}
 });
+var AUTOQ=null;
+function runAutoQ(){if(AUTOQ&&SYNCED){var m=AUTOQ;AUTOQ=null;autoFill(m);}}
+function autoFill(m){
+  if(!m||!m.auto||!m.ok||!m.text||RO()||locked()||VIEWING)return;
+  var t=todayISO();
+  if(m.date!==t||st.autoDone===m.reqId)return;
+  var has=function(d){return !!d&&(Object.keys(d.cells||{}).length>0||Object.keys(d.over||{}).length>0);};
+  var pe=(st.past||[]).filter(function(x){return x.date===t;})[0];
+  if(st.date===t){if(has(st))return;}                 // today's sheet already has jobs
+  else if(pe&&has(pe.data))return;                    // a saved sheet for today exists
+  else if(st.date>t)return;                           // someone is working on a later day: leave it
+  else gotoDate(t);                                   // the open sheet is an old day: keep it in Past run sheets, open today
+  st.autoDone=m.reqId;
+  $('impText').value=m.text;runImport();
+}
 /* one click: read whatever was copied from Allotrac and fill the sheet (the browser asks once for clipboard access) */
 $('btnClip').addEventListener('click',function(){
   var bad=function(m){$('impMsg').innerHTML='<span class="bad">'+m+'</span>';};
@@ -895,10 +910,10 @@ $('viewBar').addEventListener('click',function(ev){
 window.addEventListener('message',function(ev){
   if(ev.origin!==location.origin||ev.source!==window.parent)return;
   var m=ev.data||{};
-  if(m.type==='runsheet-go'){SYNCED=true;return;}
+  if(m.type==='runsheet-go'){SYNCED=true;setTimeout(runAutoQ,120);return;}
   if(m.type!=='runsheet-load'||!m.state)return;
   var s;try{s=JSON.parse(m.state);}catch(e){return;}
-  if(!SYNCED){SYNCED=true;m.soft=false;}   // first copy from the app always wins over this browser's saved one
+  if(!SYNCED){SYNCED=true;m.soft=false;setTimeout(runAutoQ,120);}   // first copy from the app always wins over this browser's saved one
   if(JSON.stringify(st)===m.state)return;
   /* don't pull a box out from under someone typing: apply when they leave it */
   var a=document.activeElement;if(m.soft&&a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){PEND=s;return;}

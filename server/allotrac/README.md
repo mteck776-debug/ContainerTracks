@@ -6,7 +6,7 @@ Fetches the day's jobs from Allotrac for the MRF Life **Run Sheet** so nobody ha
 Run Sheet button  →  Firebase (allotrac/request)  →  this script  →  Allotrac
 Run Sheet fills   ←  Firebase (allotrac/result)   ←  page text
 ```
-It also runs by itself each morning (AUTO_TIME) and fills the sheet if it is still empty for that day.
+It also runs by itself each morning from AUTO_TIME (04:00) for today's date, but only if there is no run sheet for today yet (it retries every 15 minutes until AUTO_UNTIL if Allotrac fails). The Run Sheet then fills itself the next time MRF Life is open.
 
 ## Set up (Windows now, same steps on the Pi later)
 1. Install Node.js (LTS). On the Pi: `sudo apt install nodejs npm`.
