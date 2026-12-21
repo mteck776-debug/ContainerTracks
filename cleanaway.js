@@ -59,8 +59,19 @@ function cleanawayLoadLeaflet(){
 /* which trucks show on a weekday (0 = Sunday): that day's own list if the office made one, else the default list, else all */
 const CL_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const cleanawayNamesFor = dow => { const d = CLEAN.sched && CLEAN.sched[dow]; if (Array.isArray(d) && d.length) return d; return CLEAN.picks && CLEAN.picks.length ? CLEAN.picks : null; };
+/* "Track recycling": ignore the chosen-trucks list, show every truck, but only the ones whose round/job is tagged Recycling */
+let CL_RECY = false; try { CL_RECY = localStorage.getItem('trk-recy') === '1'; } catch (e) {}
+const cleanawayIsRecy = t => /recycl/i.test([t.round, t.job, t.type].filter(Boolean).join(' '));
+const cleanawayRecyBtn = () => `<button id="cl-recy" onclick="cleanawayRecy()" title="Show every truck on a recycling round, whatever trucks are chosen" style="border:0;border-radius:6px;padding:4px 10px;font-weight:600;cursor:pointer;background:${CL_RECY ? '#16a34a' : '#eef1f4'};color:${CL_RECY ? '#fff' : '#334155'}">♻ Track recycling${CL_RECY ? ' (' + CLEAN.trucks.filter(cleanawayIsRecy).length + ')' : ''}</button>`;
+function cleanawayRecy(){
+  CL_RECY = !CL_RECY; try { localStorage.setItem('trk-recy', CL_RECY ? '1' : '0'); } catch (e) {}
+  CLEAN.sel = null; CLEAN.fitted = false;
+  const b = document.getElementById('cl-recybox'); if (b) b.innerHTML = cleanawayRecyBtn();
+  cleanawayDrawList(); cleanawayDrawMap();
+}
 const cleanawayShown = () => {
   const all = CLEAN.trucks.slice().sort((a, b) => a.name.localeCompare(b.name)), names = cleanawayNamesFor(new Date().getDay());
+  if (CL_RECY) return all.filter(cleanawayIsRecy);
   return names ? all.filter(t => names.includes(t.name)) : all;
 };
 function cleanawayState(t){
@@ -92,7 +103,7 @@ function renderCleanaway(){
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
       <h2 style="margin:0">${WB ? 'Portsmith Weighbridge · Cleanaway' : 'Trackers'}</h2>
       <span style="display:${WB ? 'none' : 'inline-flex'};gap:4px;background:#eef1f4;border-radius:10px;padding:3px">${['cleanaway', 'mams'].map(k => `<button onclick="cleanawaySrc('${k}')" style="border:0;border-radius:8px;padding:6px 16px;font-weight:700;cursor:pointer;background:${CL_SRC === k ? '#1d4ed8' : 'transparent'};color:${CL_SRC === k ? '#fff' : '#334155'}">${CL_LABEL[k]}</button>`).join('')}</span>
-      <span id="cl-status"></span><span id="cl-lblbox" style="display:inline-flex;gap:4px;align-items:center">${cleanawayLblBtns()}</span><span style="flex:1"></span>
+      <span id="cl-status"></span><span id="cl-lblbox" style="display:inline-flex;gap:4px;align-items:center">${cleanawayLblBtns()}</span>${WB ? '' : '<span id="cl-recybox">' + cleanawayRecyBtn() + '</span>'}<span style="flex:1"></span>
       ${CL_RO ? '' : (CL_NOSPOT ? '' : '<button id="cl-yardbtn" onclick="cleanawayYardMode()">Set '+CL_SPOT+' spot</button>') + '<button id="cl-pick" onclick="CLEAN.panel=!CLEAN.panel;cleanawayDrawList()">Choose trucks' + (CL_SRC === 'mams' ? '' : ' &amp; regos') + '</button>'}
     </div>
     <div id="cl-err" class="bad" style="color:#b91c1c;margin:4px 0"></div>
@@ -161,7 +172,8 @@ function cleanawayDrawList(){
       ${t.driver ? `<div style="font-size:12px;color:#334155">${esc(t.driver)}${CL_SRC !== 'mams' || t.loggedOn === undefined ? '' : ` <span style="color:${t.loggedOn ? '#16a34a' : '#9ca3af'}">${t.loggedOn ? '● logged on' : '○ logged off'}</span>`}${t.round ? ` <span style="color:#64748b">· ${esc(t.round)}</span>` : ''}</div>` : ''}
       ${t.job ? `<div style="font-size:12px;color:#64748b">${esc(t.job)}</div>` : ''}
       ${t.total ? `<div style="font-size:12px;color:#64748b">Round ${t.done ?? 0} / ${t.total} jobs</div>` : ''}</div>`;
-  }).join('') : `<p style="color:#64748b">${CLEAN.at ? 'No trucks to show.' : 'No positions yet.'}</p>`;
+  }).join('') : `<p style="color:#64748b">${CLEAN.at ? (CL_RECY ? 'No trucks are on a recycling round right now.' : 'No trucks to show.') : 'No positions yet.'}</p>`;
+  const rb = document.getElementById('cl-recybox'); if (rb && CL_RECY) rb.innerHTML = cleanawayRecyBtn();
 }
 let CL_VT = 'all';
 const CL_CLASSES = [['all', 'All', null], ['front', 'Front lifts', /front/i], ['side', 'Side lifts', /side/i], ['back', 'Back lifts', /back|rear/i]];
