@@ -7,11 +7,18 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // INVOICES: only people signed in with an email + password account that is on this list. Anonymous sessions are refused.
-    // Add each person's email (lower case) here, then Publish. Also turn OFF "Enable create (sign-up)" in Firebase console →
-    // Authentication → Settings → User actions, and add users yourself under Authentication → Users → Add user.
+    // Add each person's email (lower case) here, then Publish, and add each user under Authentication → Users → Add user.
+    // Keep "Enable create (sign-up)" (Authentication → Settings → User actions) TURNED ON: the app's silent anonymous sign-in
+    // needs it. Strangers who make their own account still can't read this, because they aren't on the list.
     function invoiceUsers() { return ['admin@mrflife.com.au']; }
     match /invoices/{docId} {
       allow read, write: if request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email.lower() in invoiceUsers();
+    }
+    // SITE DASHBOARDS (Sites tab): same people as Invoices, read-only. The Raspberry Pi writes them with its service account.
+    match /sitestats/{docId} {
+      allow read: if request.auth != null
         && request.auth.token.firebase.sign_in_provider == 'password'
         && request.auth.token.email.lower() in invoiceUsers();
     }

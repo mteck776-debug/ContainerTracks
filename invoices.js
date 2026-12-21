@@ -59,13 +59,14 @@ function invBind(){
   CLOUD.A.onAuthStateChanged(CLOUD.auth, u => {
     if (!(u && !u.isAnonymous)) invStop();
     if (view === 'invoices') renderInvoices();
+    if (typeof sitesAuth === 'function') sitesAuth(u);
   });
   ['click', 'keydown', 'input'].forEach(ev => document.addEventListener(ev, invIdle, true));
   document.addEventListener('focusout', () => { if (INV.pending) setTimeout(() => { if (INV.pending && !document.activeElement.closest('#inv')) { INV.pending = false; if (view === 'invoices') invRefresh(); } }, 50); });
 }
 /* sign out after 30 minutes of no use, so an unattended screen doesn't stay open */
 function invIdle(){
-  const u = CLOUD && CLOUD.auth.currentUser; if (!u || u.isAnonymous || view !== 'invoices') return;
+  const u = CLOUD && CLOUD.auth.currentUser; if (!u || u.isAnonymous || (view !== 'invoices' && view !== 'sites')) return;
   clearTimeout(INV.idle); INV.idle = setTimeout(() => { const x = CLOUD.auth.currentUser; if (x && !x.isAnonymous) { CLOUD.A.signOut(CLOUD.auth); toast('Invoices signed out after 30 minutes idle'); } }, 30 * 60000);
 }
 function invStop(){
@@ -82,9 +83,9 @@ function renderInvoices(){
   if (!INV.loaded){ el.innerHTML = '<div class="panel">Loading invoices…</div>'; return; }
   invMain();
 }
-function invLogin(msg){
-  $('#main').innerHTML = `<div class="panel" style="max-width:430px;margin:28px auto"><h2 style="margin-top:0">🧾 Invoices</h2>
-    <p style="color:var(--muted)">Transport reconciliation. Sign in with your invoices account to continue.</p>
+function invLogin(msg, title, blurb){
+  $('#main').innerHTML = `<div class="panel" style="max-width:430px;margin:28px auto"><h2 style="margin-top:0">${title || '🧾 Invoices'}</h2>
+    <p style="color:var(--muted)">${blurb || 'Transport reconciliation. Sign in with your invoices account to continue.'}</p>
     <form onsubmit="invSignIn(event)" style="display:grid;gap:10px">
       <label>Email<input id="iv-email" type="email" autocomplete="username" required style="width:100%"></label>
       <label>Password<input id="iv-pass" type="password" autocomplete="current-password" required style="width:100%"></label>
