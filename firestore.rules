@@ -20,8 +20,8 @@ service cloud.firestore {
     // sees only the sites listed for their email below (lower case email -> site codes: MRF, CA, SF, GV, BB).
     // The Raspberry Pi writes these with its service account. Revenue figures are part of each site's data.
     function siteAccess() { return {
-      'site.person@cairns.qld.gov.au': ['CA', 'SF'],
-      'another.person@cairns.qld.gov.au': ['MRF']
+      'admin@mrflife.com.au'': ['CA', 'SF'],
+      'admin@mrflife.com.au'': ['MRF']
     }; }
     match /sitestats/{docId} {
       allow read: if request.auth != null
