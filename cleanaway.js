@@ -61,6 +61,7 @@ const CL_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const cleanawayNamesFor = dow => { const d = CLEAN.sched && CLEAN.sched[dow]; if (Array.isArray(d) && d.length) return d; return CLEAN.picks && CLEAN.picks.length ? CLEAN.picks : null; };
 /* "Track recycling": ignore the chosen-trucks list, show every truck, but only the ones whose round/job is tagged Recycling */
 let CL_RECY = false; try { CL_RECY = localStorage.getItem('trk-recy') === '1'; } catch (e) {}
+const cleanawayIsRefuse = t => /refuse/i.test([t.round, t.job, t.type].filter(Boolean).join(' '));
 const cleanawayIsRecy = t => /recycl/i.test([t.round, t.job, t.type].filter(Boolean).join(' '));
 const cleanawayRecyBtn = () => `<button id="cl-recy" onclick="cleanawayRecy()" title="Show every truck on a recycling round, whatever trucks are chosen" style="border:0;border-radius:6px;padding:4px 10px;font-weight:600;cursor:pointer;background:${CL_RECY ? '#16a34a' : '#eef1f4'};color:${CL_RECY ? '#fff' : '#334155'}">♻ Track recycling${CL_RECY ? ' (' + CLEAN.trucks.filter(cleanawayIsRecy).length + ')' : ''}</button>`;
 function cleanawayRecy(){
@@ -72,7 +73,8 @@ function cleanawayRecy(){
 const cleanawayShown = () => {
   const all = CLEAN.trucks.slice().sort((a, b) => a.name.localeCompare(b.name)), names = cleanawayNamesFor(new Date().getDay());
   if (CL_RECY) return all.filter(cleanawayIsRecy);
-  return names ? all.filter(t => names.includes(t.name)) : all;
+  const chosen = names ? all.filter(t => names.includes(t.name)) : all;
+  return WB ? chosen.filter(cleanawayIsRefuse) : chosen;      // Portsmith screens: only trucks on a Refuse round
 };
 function cleanawayState(t){
   const mins = t.seen ? Math.round((Date.now() - t.seen) / 60000) : 99999;
@@ -172,7 +174,7 @@ function cleanawayDrawList(){
       ${t.driver ? `<div style="font-size:12px;color:#334155">${esc(t.driver)}${CL_SRC !== 'mams' || t.loggedOn === undefined ? '' : ` <span style="color:${t.loggedOn ? '#16a34a' : '#9ca3af'}">${t.loggedOn ? '● logged on' : '○ logged off'}</span>`}${t.round ? ` <span style="color:#64748b">· ${esc(t.round)}</span>` : ''}</div>` : ''}
       ${t.job ? `<div style="font-size:12px;color:#64748b">${esc(t.job)}</div>` : ''}
       ${t.total ? `<div style="font-size:12px;color:#64748b">Round ${t.done ?? 0} / ${t.total} jobs</div>` : ''}</div>`;
-  }).join('') : `<p style="color:#64748b">${CLEAN.at ? (CL_RECY ? 'No trucks are on a recycling round right now.' : 'No trucks to show.') : 'No positions yet.'}</p>`;
+  }).join('') : `<p style="color:#64748b">${CLEAN.at ? (CL_RECY ? 'No trucks are on a recycling round right now.' : WB ? 'No trucks are on a Refuse round right now.' : 'No trucks to show.') : 'No positions yet.'}</p>`;
   const rb = document.getElementById('cl-recybox'); if (rb && CL_RECY) rb.innerHTML = cleanawayRecyBtn();
 }
 let CL_VT = 'all';
