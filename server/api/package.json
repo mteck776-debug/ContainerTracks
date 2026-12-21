@@ -1,0 +1,10 @@
+{
+  "name": "mrf-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MRF Life data server for the Raspberry Pi (replaces Firebase Firestore, one area at a time)",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "test": "node test.js" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "better-sqlite3": "^11.7.0", "ws": "^8.18.0" }
+}

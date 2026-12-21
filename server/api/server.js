@@ -1,0 +1,278 @@
+'use strict';
+/*
+  MRF Life data server (runs on the Raspberry Pi, behind a Cloudflare Tunnel).
+
+  A small document store (collection / id -> JSON) in SQLite with live updates over WebSocket, so the MRF Life web app can use it
+  the same way it uses Firestore, but with no read/write quotas. See README.md.
+
+  Security model (all enforced HERE, never in the browser):
+   - Listens on 127.0.0.1 only. The only way in from outside is the Cloudflare Tunnel (HTTPS, DDoS filtering).
+   - Passwords: scrypt + per-user salt. Sessions: random 256-bit tokens, only their hash is stored, 30 min idle / 12 h absolute.
+   - Roles: admin (everything), site (read the dashboards of the sites listed for them), anonymous (yard collections only,
+     exactly like the app works today), machine (the Pi's own helpers, secret key file, refused if the request came via the tunnel).
+   - Collection allow-list, id / size limits, per-IP rate limits, login lockout, CORS + Origin checks, audit log of logins and invoice writes.
+*/
+const http = require('http');
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const Database = require('better-sqlite3');
+const { WebSocketServer } = require('ws');
+
+const CFG = {
+  port: +process.env.PORT || 8787,
+  host: process.env.HOST || '127.0.0.1',
+  dataDir: process.env.MRF_DATA || path.join(os.homedir(), 'mrf-data'),
+  origins: (process.env.ALLOWED_ORIGINS || 'https://mteck776-debug.github.io').split(',').map(s => s.trim()).filter(Boolean),
+  idleMs: 30 * 60e3, absMs: 12 * 3600e3,
+  maxBody: 1.5 * 1024 * 1024, maxDoc: 1024 * 1024,
+};
+fs.mkdirSync(CFG.dataDir, { recursive: true, mode: 0o700 });
+
+/* ---------- which collections exist, and who may do what ---------- */
+const YARD = new Set(['bays', 'containers', 'prefixes', 'materials', 'trucks', 'history', 'settings', 'loads', 'crsSheets', 'nausButtons', 'nausSites', 'nausRequests', 'allotrac', 'cleanaway']);
+const PRIVATE = new Set(['invoices', 'sitestats']);
+const SITES = ['BB', 'CA', 'GV', 'MRF', 'SF'];
+const COL_OK = c => YARD.has(c) || PRIVATE.has(c);
+const ID_OK = /^[A-Za-z0-9._\-~ ]{1,200}$/;
+
+function can(u, op, col, id) {            // op: 'read' | 'write'
+  if (!COL_OK(col)) return false;
+  if (u.role === 'machine') return true;
+  if (YARD.has(col)) return true;          // yard data stays open, as in the app today
+  if (col === 'invoices') return u.role === 'admin';
+  if (col === 'sitestats') {
+    if (op !== 'read') return false;       // only the Pi's helpers write the figures
+    if (u.role === 'admin') return true;
+    if (u.role === 'site' && id) return u.sites.includes(String(id).split('-')[0]);
+    return u.role === 'site';              // collection-level read is filtered per document below
+  }
+  return false;
+}
+
+/* ---------- storage ---------- */
+const db = new Database(path.join(CFG.dataDir, 'mrf.db'));
+db.pragma('journal_mode = WAL'); db.pragma('synchronous = NORMAL'); db.pragma('busy_timeout = 5000');
+db.exec(`
+CREATE TABLE IF NOT EXISTS docs (col TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1, updated INTEGER NOT NULL, PRIMARY KEY (col, id)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, hash TEXT NOT NULL, role TEXT NOT NULL, sites TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL, disabled INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sessions (th TEXT PRIMARY KEY, email TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL, ip TEXT);
+CREATE TABLE IF NOT EXISTS audit (ts INTEGER NOT NULL, who TEXT, ip TEXT, action TEXT, col TEXT, id TEXT);
+`);
+const q = {
+  get: db.prepare('SELECT data, rev FROM docs WHERE col=? AND id=?'),
+  all: db.prepare('SELECT id, data FROM docs WHERE col=?'),
+  put: db.prepare('INSERT INTO docs (col,id,data,rev,updated) VALUES (?,?,?,1,?) ON CONFLICT(col,id) DO UPDATE SET data=excluded.data, rev=rev+1, updated=excluded.updated'),
+  del: db.prepare('DELETE FROM docs WHERE col=? AND id=?'),
+  user: db.prepare('SELECT * FROM users WHERE email=?'),
+  sessNew: db.prepare('INSERT INTO sessions (th,email,created,seen,ip) VALUES (?,?,?,?,?)'),
+  sessGet: db.prepare('SELECT * FROM sessions WHERE th=?'),
+  sessSeen: db.prepare('UPDATE sessions SET seen=? WHERE th=?'),
+  sessDel: db.prepare('DELETE FROM sessions WHERE th=?'),
+  sessClean: db.prepare('DELETE FROM sessions WHERE seen<? OR created<?'),
+  audit: db.prepare('INSERT INTO audit (ts,who,ip,action,col,id) VALUES (?,?,?,?,?,?)'),
+};
+const audit = (who, ip, action, col, id) => { try { q.audit.run(Date.now(), who || '', ip || '', action, col || '', id || ''); } catch (e) {} };
+
+/* ---------- machine key (the Pi's own helpers) ---------- */
+const KEY_FILE = path.join(CFG.dataDir, 'machine.key');
+if (!fs.existsSync(KEY_FILE)) fs.writeFileSync(KEY_FILE, crypto.randomBytes(32).toString('hex') + '\n', { mode: 0o600 });
+const MACHINE_KEY = fs.readFileSync(KEY_FILE, 'utf8').trim();
+const safeEq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+
+/* ---------- passwords + sessions ---------- */
+const hashPw = (pw, salt = crypto.randomBytes(16)) => 'scrypt$' + salt.toString('hex') + '$' + crypto.scryptSync(pw, salt, 64, { N: 16384, r: 8, p: 1 }).toString('hex');
+const checkPw = (pw, stored) => { const [t, s, h] = String(stored).split('$'); if (t !== 'scrypt') return false; return safeEq(crypto.scryptSync(pw, Buffer.from(s, 'hex'), 64, { N: 16384, r: 8, p: 1 }).toString('hex'), h); };
+const DUMMY = hashPw('not-a-real-password');
+const th = t => crypto.createHash('sha256').update(t).digest('hex');
+function userOf(row) { return { email: row.email, role: row.role, sites: JSON.parse(row.sites || '[]') }; }
+function sessionUser(token) {
+  if (!token || typeof token !== 'string' || token.length > 100) return null;
+  const s = q.sessGet.get(th(token)); if (!s) return null;
+  const now = Date.now();
+  if (now - s.seen > CFG.idleMs || now - s.created > CFG.absMs) { q.sessDel.run(s.th); return null; }
+  const u = q.user.get(s.email); if (!u || u.disabled) { q.sessDel.run(s.th); return null; }
+  q.sessSeen.run(now, s.th);
+  return userOf(u);
+}
+
+/* ---------- rate limits ---------- */
+const buckets = new Map();
+function limit(key, max, windowMs) {
+  const now = Date.now(); let b = buckets.get(key);
+  if (!b || now > b.reset) b = { n: 0, reset: now + windowMs };
+  b.n++; buckets.set(key, b); return b.n <= max;
+}
+setInterval(() => { const n = Date.now(); for (const [k, b] of buckets) if (n > b.reset) buckets.delete(k); q.sessClean.run(n - CFG.idleMs, n - CFG.absMs); }, 60e3).unref();
+const fails = new Map();     // login failures per ip|email, 5 per 15 min
+function lockedOut(k) { const f = fails.get(k); return f && Date.now() < f.until && f.n >= 5; }
+function noteFail(k) { const f = fails.get(k); const now = Date.now(); if (!f || now > f.until) fails.set(k, { n: 1, until: now + 15 * 60e3 }); else f.n++; }
+
+/* ---------- request helpers ---------- */
+const isLoop = a => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+function clientIp(req) { const cf = req.headers['cf-connecting-ip']; return (cf && isLoop(req.socket.remoteAddress)) ? String(cf) : req.socket.remoteAddress; }
+const viaTunnel = req => !!(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.headers['cf-ray']);
+function identify(req) {
+  const mk = req.headers['x-machine-key'];
+  if (mk) { if (!viaTunnel(req) && isLoop(req.socket.remoteAddress) && safeEq(mk, MACHINE_KEY)) return { role: 'machine', email: 'machine', sites: SITES }; return null; }
+  const a = req.headers.authorization || '';
+  if (a.startsWith('Bearer ')) return sessionUser(a.slice(7)) || null;
+  return { role: 'anon', email: '', sites: [] };
+}
+function cors(req, res) {
+  const o = req.headers.origin;
+  if (o && CFG.origins.includes(o)) { res.setHeader('Access-Control-Allow-Origin', o); res.setHeader('Vary', 'Origin'); res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type'); res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS'); res.setHeader('Access-Control-Max-Age', '600'); }
+}
+const originOk = req => !req.headers.origin || CFG.origins.includes(req.headers.origin);
+function send(res, code, obj) { const b = JSON.stringify(obj); res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }); res.end(b); }
+function body(req) {
+  return new Promise((ok, no) => {
+    let n = 0; const parts = [];
+    req.on('data', c => { n += c.length; if (n > CFG.maxBody) { no(Object.assign(new Error('too large'), { code: 413 })); req.destroy(); } else parts.push(c); });
+    req.on('end', () => { try { ok(parts.length ? JSON.parse(Buffer.concat(parts).toString('utf8')) : {}); } catch (e) { no(Object.assign(new Error('bad json'), { code: 400 })); } });
+    req.on('error', no);
+  });
+}
+
+/* ---------- document operations (Firestore-like semantics) ---------- */
+const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+function deepMerge(base, patch) {
+  const out = { ...base };
+  for (const [k, v] of Object.entries(patch)) out[k] = isObj(v) && isObj(out[k]) ? deepMerge(out[k], v) : v;
+  return out;
+}
+function resolveSentinels(data, cur) {      // {"$inc":n} and {"$del":1} come from the client's increment() / deleteField()
+  const out = Array.isArray(data) ? [] : {};
+  for (const [k, v] of Object.entries(data)) {
+    if (isObj(v) && '$del' in v) continue;
+    if (isObj(v) && '$inc' in v) { out[k] = (typeof (cur && cur[k]) === 'number' ? cur[k] : 0) + Number(v.$inc); continue; }
+    out[k] = isObj(v) ? resolveSentinels(v, cur && isObj(cur[k]) ? cur[k] : {}) : v;
+  }
+  return out;
+}
+function applyPatchPaths(cur, patch) {       // updateDoc: keys may be "a.b.c"
+  let out = JSON.parse(JSON.stringify(cur));
+  for (const [k, v] of Object.entries(patch)) {
+    const parts = k.split('.'); let o = out;
+    for (let i = 0; i < parts.length - 1; i++) { if (!isObj(o[parts[i]])) o[parts[i]] = {}; o = o[parts[i]]; }
+    const last = parts[parts.length - 1];
+    if (isObj(v) && '$del' in v) delete o[last];
+    else if (isObj(v) && '$inc' in v) o[last] = (typeof o[last] === 'number' ? o[last] : 0) + Number(v.$inc);
+    else o[last] = isObj(v) ? resolveSentinels(v, {}) : v;
+  }
+  return out;
+}
+const subs = new Set();     // live listeners: { ws, sid, col, id, user }
+function notify(col, id, data) {
+  for (const s of subs) {
+    if (s.col !== col || (s.id && s.id !== id)) continue;
+    if (!can(s.user, 'read', col, id)) continue;
+    try { s.ws.send(JSON.stringify({ t: 'upd', sid: s.sid, id, data })); } catch (e) {}
+  }
+}
+function opWrite(u, ip, op, out) {      // out collects change notices, sent only after the write has committed
+  const { kind, col, id } = op;
+  if (!COL_OK(col) || !ID_OK.test(String(id || ''))) throw Object.assign(new Error('bad path'), { code: 400 });
+  if (!can(u, 'write', col, id)) throw Object.assign(new Error('forbidden'), { code: 403 });
+  const row = q.get.get(col, id); const cur = row ? JSON.parse(row.data) : null;
+  let next;
+  if (kind === 'delete') { q.del.run(col, id); if (col === 'invoices') audit(u.email, ip, 'delete', col, id); out.push([col, id, null]); return; }
+  if (!isObj(op.data)) throw Object.assign(new Error('data must be an object'), { code: 400 });
+  if (kind === 'set') next = op.merge && cur ? deepMerge(cur, resolveSentinels(op.data, cur)) : resolveSentinels(op.data, cur || {});
+  else if (kind === 'update') { if (!cur) throw Object.assign(new Error('no such document'), { code: 404 }); next = applyPatchPaths(cur, op.data); }
+  else throw Object.assign(new Error('bad op'), { code: 400 });
+  const json = JSON.stringify(next);
+  if (Buffer.byteLength(json) > CFG.maxDoc) throw Object.assign(new Error('document too large'), { code: 413 });
+  q.put.run(col, id, json, Date.now());
+  if (col === 'invoices') audit(u.email, ip, kind, col, id);
+  out.push([col, id, next]);
+}
+const flush = out => out.forEach(([c, i, d]) => notify(c, i, d));
+const batchTx = db.transaction((u, ip, ops, out) => { for (const op of ops) opWrite(u, ip, op, out); });
+
+/* ---------- HTTP ---------- */
+const server = http.createServer(async (req, res) => {
+  cors(req, res);
+  const ip = clientIp(req), url = new URL(req.url, 'http://x'), p = url.pathname;
+  try {
+    if (req.method === 'OPTIONS') { res.writeHead(originOk(req) ? 204 : 403); return res.end(); }
+    if (!originOk(req)) return send(res, 403, { error: 'origin not allowed' });
+    if (!limit('ip:' + ip, 300, 60e3)) return send(res, 429, { error: 'slow down' });
+    if (p === '/health') return send(res, 200, { ok: true });
+
+    if (p === '/auth/login' && req.method === 'POST') {
+      const { email, password } = await body(req); const e = String(email || '').trim().toLowerCase();
+      const k = ip + '|' + e;
+      if (!limit('login:' + ip, 20, 15 * 60e3) || lockedOut(k)) return send(res, 429, { error: 'Too many tries. Wait 15 minutes.' });
+      const row = e.length < 255 ? q.user.get(e) : null;
+      const ok = checkPw(String(password || '').slice(0, 200), row ? row.hash : DUMMY) && row && !row.disabled;   // always runs scrypt, so timing doesn't reveal which emails exist
+      if (!ok) { noteFail(k); audit(e, ip, 'login-fail'); await new Promise(r => setTimeout(r, 400)); return send(res, 401, { error: 'Wrong email or password.' }); }
+      fails.delete(k);
+      const token = crypto.randomBytes(32).toString('base64url'), now = Date.now();
+      q.sessNew.run(th(token), row.email, now, now, ip); audit(row.email, ip, 'login');
+      return send(res, 200, { token, user: userOf(row) });
+    }
+    if (p === '/auth/logout' && req.method === 'POST') { const a = req.headers.authorization || ''; if (a.startsWith('Bearer ')) q.sessDel.run(th(a.slice(7))); return send(res, 200, { ok: true }); }
+
+    const u = identify(req); if (!u) return send(res, 401, { error: 'not signed in' });
+    if (p === '/auth/me') return send(res, u.role === 'anon' ? 401 : 200, u.role === 'anon' ? { error: 'not signed in' } : { user: u });
+
+    let m;
+    if ((m = /^\/c\/([A-Za-z0-9]+)$/.exec(p)) && req.method === 'GET') {            // whole collection
+      const col = m[1]; if (!can(u, 'read', col)) return send(res, 403, { error: 'forbidden' });
+      const docs = q.all.all(col).filter(r => can(u, 'read', col, r.id)).map(r => ({ id: r.id, data: JSON.parse(r.data) }));
+      return send(res, 200, { docs });
+    }
+    if ((m = /^\/d\/([A-Za-z0-9]+)\/([^/]+)$/.exec(p))) {                             // one document
+      const col = m[1]; let id; try { id = decodeURIComponent(m[2]); } catch (e) { return send(res, 400, { error: 'bad id' }); }
+      if (!ID_OK.test(id) || !COL_OK(col)) return send(res, 400, { error: 'bad path' });
+      if (req.method === 'GET') { if (!can(u, 'read', col, id)) return send(res, 403, { error: 'forbidden' }); const r = q.get.get(col, id); return send(res, 200, { exists: !!r, data: r ? JSON.parse(r.data) : null }); }
+      if (req.method === 'PUT' || req.method === 'PATCH') { const b = await body(req); const out = []; opWrite(u, ip, { kind: req.method === 'PUT' ? 'set' : 'update', col, id, data: b.data, merge: !!b.merge }, out); flush(out); return send(res, 200, { ok: true }); }
+      if (req.method === 'DELETE') { const out = []; opWrite(u, ip, { kind: 'delete', col, id }, out); flush(out); return send(res, 200, { ok: true }); }
+    }
+    if (p === '/batch' && req.method === 'POST') {
+      const b = await body(req); if (!Array.isArray(b.ops) || b.ops.length > 500) return send(res, 400, { error: 'bad batch' });
+      const out = []; batchTx(u, ip, b.ops, out); flush(out); return send(res, 200, { ok: true });
+    }
+    return send(res, 404, { error: 'not found' });
+  } catch (e) {
+    const code = e.code === 400 || e.code === 403 || e.code === 404 || e.code === 413 ? e.code : 500;
+    if (code === 500) console.error(new Date().toISOString(), 'error', e);
+    return send(res, code, { error: code === 500 ? 'server error' : e.message });
+  }
+});
+
+/* ---------- WebSocket: live snapshots ---------- */
+const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+server.on('upgrade', (req, socket, head) => {
+  if (new URL(req.url, 'http://x').pathname !== '/ws' || !originOk(req) || !limit('ws:' + clientIp(req), 60, 60e3)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); return socket.destroy(); }
+  wss.handleUpgrade(req, socket, head, ws => { ws.ip = clientIp(req); ws.req = req; wss.emit('connection', ws); });
+});
+wss.on('connection', ws => {
+  let user = identify(ws.req) || { role: 'anon', email: '', sites: [] };     // machine key works here too (loopback only)
+  ws.isAlive = true; ws.on('pong', () => { ws.isAlive = true; });
+  const mine = new Set();
+  ws.on('message', raw => {
+    let m; try { m = JSON.parse(raw.toString()); } catch (e) { return; }
+    if (m.t === 'auth') { const u = sessionUser(m.token); if (u) user = u; else { ws.send(JSON.stringify({ t: 'authfail' })); } return; }
+    if (m.t === 'sub') {
+      const col = String(m.col || ''), id = m.id == null ? null : String(m.id);
+      if (!COL_OK(col) || !can(user, 'read', col, id || undefined)) return ws.send(JSON.stringify({ t: 'err', sid: m.sid, code: 'permission-denied' }));
+      const s = { ws, sid: m.sid, col, id, user }; subs.add(s); mine.add(s);
+      let docs; if (id) { const r = q.get.get(col, id); docs = r ? [{ id, data: JSON.parse(r.data) }] : []; } else docs = q.all.all(col).filter(r => can(user, 'read', col, r.id)).map(r => ({ id: r.id, data: JSON.parse(r.data) }));
+      return ws.send(JSON.stringify({ t: 'snap', sid: m.sid, docs }));
+    }
+    if (m.t === 'unsub') { for (const s of mine) if (s.sid === m.sid) { subs.delete(s); mine.delete(s); } }
+  });
+  ws.on('close', () => { for (const s of mine) subs.delete(s); });
+  ws.on('error', () => {});
+});
+setInterval(() => { for (const ws of wss.clients) { if (!ws.isAlive) { ws.terminate(); continue; } ws.isAlive = false; try { ws.ping(); } catch (e) {} } }, 30e3).unref();
+
+if (require.main === module) {
+  server.listen(CFG.port, CFG.host, () => console.log(`MRF data server on http://${CFG.host}:${CFG.port} (data: ${CFG.dataDir}, origins: ${CFG.origins.join(', ')})`));
+  const bye = () => { try { db.close(); } catch (e) {} process.exit(0); };
+  process.on('SIGTERM', bye); process.on('SIGINT', bye);
+}
+module.exports = { server, db, hashPw, CFG, MACHINE_KEY, SITES };
