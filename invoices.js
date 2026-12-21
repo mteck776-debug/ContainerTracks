@@ -13,7 +13,7 @@ const INV_DEF_RATES = () => ({ tolT: 0.5, tolC: 1, carriers: {
   'Linfox': { kind: 'container', lt14: 1563.32, gt14: 1428.34, adj: [{ from: '2026-10-01', pct: 4.914955, note: 'Annual rise & fall, Request ID-1696' }], fuel: [{ month: '2026-07', pct: 9.9 }] },
   'Blacks Transport': { kind: 'tonne', rate: 85, adj: [], fuel: [] },
   'Main Freight': { kind: 'none', adj: [], fuel: [] },
-  'Kriaris Recyclables Processing': { kind: 'none', adj: [], fuel: [] } } });
+  'Kriaris Recyclables Processing': { kind: 'tonne', rate: 100, adj: [], fuel: [{ month: '2026-11', pct: 35.86 }] } } });
 
 const invMoney = n => n == null || n === '' || isNaN(n) ? '' : (n < 0 ? '-' : '') + '$' + Math.abs(+n).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const invNum = v => { if (v == null || v === '') return null; const n = parseFloat(String(v).replace(/[$,\s]/g, '')); return isNaN(n) ? null : n; };
@@ -120,6 +120,8 @@ function invListen(){
       else if (d.id.startsWith('m-')){ if (!INV.dirty[d.id]) INV.months[d.id.slice(2)] = v; }
     });
     if (!INV.rates) INV.rates = INV_DEF_RATES();
+    { const k = Object.keys(INV.rates.carriers).find(n => /kriaris/i.test(n)), c = k && INV.rates.carriers[k];   // one-off: Kriaris was 'no rate' until the Dec 2026 invoice showed $100/t + L/Haul fuel
+      if (c && c.kind === 'none' && !(c.adj || []).length && !(c.fuel || []).length && !c.seeded){ Object.assign(c, { kind: 'tonne', rate: 100, fuel: [{ month: '2026-11', pct: 35.86 }], seeded: 1 }); invSave('rates'); } }
     INV.loaded = true; INV.err = '';
     if (view === 'invoices'){ if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#inv')) INV.pending = true; else invRefresh(); }
   }, e => { INV.unsub = null; INV.err = e.code === 'permission-denied' ? 'PERM' : (e.message || String(e)); if (view === 'invoices') renderInvoices(); });
