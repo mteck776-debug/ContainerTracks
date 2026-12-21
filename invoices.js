@@ -56,7 +56,7 @@ const INV_BG = { waiting: '#f1f5f9', ok: '#e5f4ea', approved: '#e5f4ea', check: 
 /* ---------- sign-in gate ---------- */
 function invBind(){
   if (INV.bound || !CLOUD) return; INV.bound = true;
-  CLOUD.A.onAuthStateChanged(CLOUD.auth, u => {
+  CLOUD.PA.onAuthStateChanged(CLOUD.pauth, u => {
     if (!(u && !u.isAnonymous)) invStop();
     if (view === 'invoices') renderInvoices();
     if (typeof sitesAuth === 'function') sitesAuth(u);
@@ -66,8 +66,8 @@ function invBind(){
 }
 /* sign out after 30 minutes of no use, so an unattended screen doesn't stay open */
 function invIdle(){
-  const u = CLOUD && CLOUD.auth.currentUser; if (!u || u.isAnonymous || (view !== 'invoices' && view !== 'sites')) return;
-  clearTimeout(INV.idle); INV.idle = setTimeout(() => { const x = CLOUD.auth.currentUser; if (x && !x.isAnonymous) { CLOUD.A.signOut(CLOUD.auth); toast('Invoices signed out after 30 minutes idle'); } }, 30 * 60000);
+  const u = CLOUD && CLOUD.pauth.currentUser; if (!u || u.isAnonymous || (view !== 'invoices' && view !== 'sites')) return;
+  clearTimeout(INV.idle); INV.idle = setTimeout(() => { const x = CLOUD.pauth.currentUser; if (x && !x.isAnonymous) { CLOUD.PA.signOut(CLOUD.pauth); toast('Invoices signed out after 30 minutes idle'); } }, 30 * 60000);
 }
 function invStop(){
   if (typeof INV.unsub === 'function') INV.unsub(); INV.unsub = null; INV.loaded = false; INV.rates = null; INV.months = {}; INV.err = ''; INV.ym = ''; clearTimeout(INV.idle);
@@ -76,7 +76,7 @@ function renderInvoices(){
   const el = $('#main');
   if (!CLOUD){ el.innerHTML = '<div class="panel"><h2>Invoices</h2><p>This needs the shared Firebase database (firebase-config.js).</p></div>'; return; }
   invBind();
-  const u = CLOUD.auth.currentUser;
+  const u = CLOUD.pauth.currentUser;
   if (!u || u.isAnonymous){ invLogin(); return; }
   invIdle(); invListen();
   if (INV.err) return invFail();
@@ -95,16 +95,16 @@ function invLogin(msg, title, blurb){
 }
 async function invSignIn(ev){
   ev.preventDefault(); const b = $('#iv-btn'); b.disabled = true; $('#iv-err').textContent = '';
-  try { await CLOUD.A.signInWithEmailAndPassword(CLOUD.auth, $('#iv-email').value.trim(), $('#iv-pass').value); }
+  try { await CLOUD.PA.signInWithEmailAndPassword(CLOUD.pauth, $('#iv-email').value.trim(), $('#iv-pass').value); }
   catch (e){ $('#iv-err').textContent = /invalid|wrong|not-found|credential/.test(e.code || '') ? 'Wrong email or password.' : /too-many/.test(e.code || '') ? 'Too many tries. Wait a few minutes.' : (e.message || 'Sign-in failed'); b.disabled = false; }
 }
 async function invReset(){
   const email = $('#iv-email').value.trim(); if (!email) return $('#iv-err').textContent = 'Type your email first, then click Forgot password.';
-  try { await CLOUD.A.sendPasswordResetEmail(CLOUD.auth, email); $('#iv-err').style.color = '#15803d'; $('#iv-err').textContent = 'Password reset email sent.'; } catch (e){ $('#iv-err').textContent = e.message; }
+  try { await CLOUD.PA.sendPasswordResetEmail(CLOUD.pauth, email); $('#iv-err').style.color = '#15803d'; $('#iv-err').textContent = 'Password reset email sent.'; } catch (e){ $('#iv-err').textContent = e.message; }
 }
-function invSignOut(){ CLOUD.A.signOut(CLOUD.auth); }
+function invSignOut(){ CLOUD.PA.signOut(CLOUD.pauth); }
 function invFail(){
-  const perm = INV.err === 'PERM', u = CLOUD.auth.currentUser;
+  const perm = INV.err === 'PERM', u = CLOUD.pauth.currentUser;
   $('#main').innerHTML = `<div class="panel" style="max-width:640px"><h2 style="margin-top:0">🧾 Invoices</h2>
     ${perm ? `<p><b>Signed in as ${esc(u.email)}, but Firebase won't let this account read the invoices.</b></p>
       <p>Either the latest <code>firestore.rules</code> hasn't been published yet, or this email isn't on the allow-list in it. In the file, add the email to the <code>invoiceUsers</code> list, then paste it into Firebase console → Firestore Database → Rules and Publish.</p>`
@@ -131,7 +131,7 @@ function invListen(){
 function invSave(what){      // what: 'rates' or a 'YYYY-MM'
   const id = what === 'rates' ? 'rates' : 'm-' + what; INV.dirty[id] = 1; clearTimeout(INV.timers[id]);
   INV.timers[id] = setTimeout(async () => {
-    const { F, db } = CLOUD, u = CLOUD.auth.currentUser; if (!u || u.isAnonymous) return;
+    const { F, db } = CLOUD, u = CLOUD.pauth.currentUser; if (!u || u.isAnonymous) return;
     const data = what === 'rates' ? INV.rates : INV.months[what] || [], json = JSON.stringify(data);
     if (json.length > 900000) toast('This month is getting too big to store. Split it.');
     try { await F.setDoc(F.doc(db, 'invoices', id), { json, at: Date.now(), by: u.email || '' }); delete INV.dirty[id]; }
@@ -163,7 +163,7 @@ function invMain(){
   invCss();
   const ms = invMonths(); if (!ms.includes(INV.ym)) INV.ym = ms.find(m => (INV.months[m] || []).length) || ms[0];
   const carriers = [...new Set(invAllTickets().map(t => t.carrier).filter(Boolean))].sort();
-  const u = CLOUD.auth.currentUser;
+  const u = CLOUD.pauth.currentUser;
   $('#main').innerHTML = `<div id="inv"><div class="panel" style="padding:12px">
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <h2 style="margin:0">🧾 Invoices <small style="font-weight:400;color:var(--muted)">MRF transport reconciliation</small></h2><span style="flex:1"></span>

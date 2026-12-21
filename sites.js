@@ -28,7 +28,7 @@ function renderSites(){
   const el = $('#main');
   if (!CLOUD){ el.innerHTML = '<div class="panel"><h2>Sites</h2><p>This needs the shared Firebase database (firebase-config.js).</p></div>'; return; }
   invBind();
-  const u = CLOUD.auth.currentUser;
+  const u = CLOUD.pauth.currentUser;
   if (!u || u.isAnonymous){ invLogin('', '🏭 Sites', 'Site dashboards (figures include revenue). Sign in with your invoices account to continue.'); return; }
   invIdle();
   el.innerHTML = '<div id="sites"></div>'; stDraw();
@@ -54,11 +54,11 @@ async function stProbe(){      // which sites may this account read? (the rules 
 async function stDraw(){
   const root = document.getElementById('sites'); if (!root) return;
   if (!SITES.ok){ root.innerHTML = '<div class="panel">Loading…</div>'; await stProbe(); if (!document.getElementById('sites')) return; }
-  if (!SITES.ok.length){ root.innerHTML = `<div class="panel"><h2 style="margin-top:0">🏭 Sites</h2><p><b>${esc(CLOUD.auth.currentUser.email)} isn't set up to see any site yet.</b></p><p style="color:var(--muted)">Ask the person who looks after MRF Life to add your email to that site's list (siteMRF, siteCA ...) in firestore.rules.</p><button onclick="invSignOut()">Sign out</button></div>`; return; }
+  if (!SITES.ok.length){ root.innerHTML = `<div class="panel"><h2 style="margin-top:0">🏭 Sites</h2><p><b>${esc(CLOUD.pauth.currentUser.email)} isn't set up to see any site yet.</b></p><p style="color:var(--muted)">Ask the person who looks after MRF Life to add your email to that site's list (siteMRF, siteCA ...) in firestore.rules.</p><button onclick="invSignOut()">Sign out</button></div>`; return; }
   if (!SITES.ok.includes(SITES.site)) SITES.site = SITES.ok[0];
   const tok = ++SITES.busy, { site, period } = SITES, r = stRange(period), pa = stAddMonths(r.a, -r.shift), pb = stAddMonths(r.b, -r.shift);
   const head = () => `<div class="panel" style="padding:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">🏭 Sites <small style="font-weight:400;color:var(--muted)">figures from naus</small></h2><span style="flex:1"></span>
-      <small style="color:var(--muted)">${esc(CLOUD.auth.currentUser.email)}</small><button onclick="SITES.cache={};stDraw()">Refresh</button><button onclick="invSignOut()">Sign out</button></div>
+      <small style="color:var(--muted)">${esc(CLOUD.pauth.currentUser.email)}</small><button onclick="SITES.cache={};stDraw()">Refresh</button><button onclick="invSignOut()">Sign out</button></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${SITE_LIST.filter(([c]) => SITES.ok.includes(c)).map(([c, n]) => `<button class="${c === site ? 'primary' : ''}" onclick="SITES.site='${c}';stDraw()" title="${esc(n)}">${c}</button>`).join('')}
       <span style="flex:1"></span><select onchange="SITES.period=this.value;stDraw()">${SITE_PERIODS.map(([v, l]) => `<option value="${v}" ${v === period ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     <div style="margin-top:6px;color:var(--muted);font-size:13px">${esc(SITE_LIST.find(x => x[0] === site)[1])} · ${invDateLabel(r.a)} to ${invDateLabel(r.b)} ${r.b.slice(0, 4)}</div></div>`;
@@ -68,7 +68,7 @@ async function stDraw(){
   catch (e){
     if (tok !== SITES.busy) return;
     const perm = e && e.code === 'permission-denied';
-    root.innerHTML = head() + `<div class="panel">${perm ? `<p><b>Signed in as ${esc(CLOUD.auth.currentUser.email)}, but Firebase won't let this account read the site figures.</b></p><p>Publish the latest <code>firestore.rules</code> (it adds <code>sitestats</code>) and make sure this email is on the <code>invoiceUsers</code> list.</p>` : `<p>${esc(e.message || e)}</p>`}</div>`; return; }
+    root.innerHTML = head() + `<div class="panel">${perm ? `<p><b>Signed in as ${esc(CLOUD.pauth.currentUser.email)}, but Firebase won't let this account read the site figures.</b></p><p>Publish the latest <code>firestore.rules</code> (it adds <code>sitestats</code>) and make sure this email is on the <code>invoiceUsers</code> list.</p>` : `<p>${esc(e.message || e)}</p>`}</div>`; return; }
   if (tok !== SITES.busy) return;
   if (!rows.length){ root.innerHTML = head() + `<div class="panel"><p>No figures for ${esc(site)} in this period yet.</p><p style="color:var(--muted)">They come from the Raspberry Pi: <code>.venv/bin/python naus_site_stats.py --months 14</code> fills them in, then it keeps them up to date every hour.</p></div>`; return; }
   const s = stSum(rows), p = stSum(prev), card = (l, v, d) => `<div style="flex:1;min-width:170px;background:#fff;border-radius:10px;padding:10px 14px;box-shadow:var(--shadow)"><div style="font-size:12px;color:var(--muted)">${l}</div><div style="font-size:24px;font-weight:700">${v}</div><div style="font-size:12px;margin-top:2px">${d}</div></div>`;

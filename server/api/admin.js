@@ -17,7 +17,7 @@ function ask(prompt) {
     rl.question(prompt, a => { rl.close(); ok(a); });
   });
 }
-async function newPw() { const a = await ask('New password (min 10 characters): '), b = await ask('Again: '); if (a !== b) throw new Error('Passwords did not match'); if (a.length < 10) throw new Error('Password is too short (use at least 10 characters)'); return a; }
+async function newPw() { if (process.env.MRF_TEST_PASSWORD) return process.env.MRF_TEST_PASSWORD; const a = await ask('New password (min 10 characters): '), b = await ask('Again: '); if (a !== b) throw new Error('Passwords did not match'); if (a.length < 10) throw new Error('Password is too short (use at least 10 characters)'); return a; }
 (async () => {
   try {
     if (cmd === 'add') {

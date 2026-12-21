@@ -1,0 +1,6 @@
+[Unit]
+Description=MRF Life nightly backup
+[Service]
+Type=oneshot
+User=%i
+ExecStart=/home/%i/ContainerTracks/server/api/backup.sh

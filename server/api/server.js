@@ -176,6 +176,7 @@ function opWrite(u, ip, op, out) {      // out collects change notices, sent onl
   if (!COL_OK(col) || !ID_OK.test(String(id || ''))) throw Object.assign(new Error('bad path'), { code: 400 });
   if (!can(u, 'write', col, id)) throw Object.assign(new Error('forbidden'), { code: 403 });
   const row = q.get.get(col, id); const cur = row ? JSON.parse(row.data) : null;
+  if (op.ifRev !== undefined && (row ? row.rev : 0) !== op.ifRev) throw Object.assign(new Error('changed by someone else, try again'), { code: 409 });   // optimistic concurrency for read-modify-write clients
   let next;
   if (kind === 'delete') { q.del.run(col, id); if (col === 'invoices') audit(u.email, ip, 'delete', col, id); out.push([col, id, null]); return; }
   if (!isObj(op.data)) throw Object.assign(new Error('data must be an object'), { code: 400 });
@@ -227,8 +228,8 @@ const server = http.createServer(async (req, res) => {
     if ((m = /^\/d\/([A-Za-z0-9]+)\/([^/]+)$/.exec(p))) {                             // one document
       const col = m[1]; let id; try { id = decodeURIComponent(m[2]); } catch (e) { return send(res, 400, { error: 'bad id' }); }
       if (!ID_OK.test(id) || !COL_OK(col)) return send(res, 400, { error: 'bad path' });
-      if (req.method === 'GET') { if (!can(u, 'read', col, id)) return send(res, 403, { error: 'forbidden' }); const r = q.get.get(col, id); return send(res, 200, { exists: !!r, data: r ? JSON.parse(r.data) : null }); }
-      if (req.method === 'PUT' || req.method === 'PATCH') { const b = await body(req); const out = []; opWrite(u, ip, { kind: req.method === 'PUT' ? 'set' : 'update', col, id, data: b.data, merge: !!b.merge }, out); flush(out); return send(res, 200, { ok: true }); }
+      if (req.method === 'GET') { if (!can(u, 'read', col, id)) return send(res, 403, { error: 'forbidden' }); const r = q.get.get(col, id); return send(res, 200, { exists: !!r, rev: r ? r.rev : 0, data: r ? JSON.parse(r.data) : null }); }
+      if (req.method === 'PUT' || req.method === 'PATCH') { const b = await body(req); const out = []; opWrite(u, ip, { kind: req.method === 'PUT' ? 'set' : 'update', col, id, data: b.data, merge: !!b.merge, ifRev: b.ifRev }, out); flush(out); return send(res, 200, { ok: true }); }
       if (req.method === 'DELETE') { const out = []; opWrite(u, ip, { kind: 'delete', col, id }, out); flush(out); return send(res, 200, { ok: true }); }
     }
     if (p === '/batch' && req.method === 'POST') {
@@ -237,7 +238,7 @@ const server = http.createServer(async (req, res) => {
     }
     return send(res, 404, { error: 'not found' });
   } catch (e) {
-    const code = e.code === 400 || e.code === 403 || e.code === 404 || e.code === 413 ? e.code : 500;
+    const code = e.code === 400 || e.code === 403 || e.code === 404 || e.code === 409 || e.code === 413 ? e.code : 500;
     if (code === 500) console.error(new Date().toISOString(), 'error', e);
     return send(res, code, { error: code === 500 ? 'server error' : e.message });
   }

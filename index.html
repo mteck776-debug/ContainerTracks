@@ -566,8 +566,10 @@
 <script src="crs-manifests.js?v=23"></script>
 <script src="naus.js?v=4"></script>
 <script src="cleanaway.js?v=25"></script>
-<script src="invoices.js?v=5"></script>
-<script src="sites.js?v=3"></script>
+<script src="pi-config.js?v=1"></script>
+<script src="piclient.js?v=1"></script>
+<script src="invoices.js?v=6"></script>
+<script src="sites.js?v=4"></script>
 <script>/* stale-page guard: if a newer index.html is on the server (kiosk/yard screens stay open for days), reload once to pick it up */
 (function(){ function chk(){ try { fetch(location.pathname, { cache: 'no-store' }).then(r => r.text()).then(t => {
   const m = t.match(/cleanaway\.js\?v=(\d+)/), mine = (document.querySelector('script[src^="cleanaway.js"]') || {}).src || '';
@@ -3593,7 +3595,10 @@ function restoreLocal(){ try { restoreData(JSON.parse(localStorage.getItem(KEY))
 
 /* called by the module script once the Firebase SDK has loaded */
 window.cloudStart = ctx => {
-  CLOUD = Object.assign(ctx, { loaded:false, remote:{}, meta:{}, unsubs:[] });
+  const piOn = window.PI && PI.on && PI.routes.size;      // pi-config.js: some collections live on the Pi data server
+  if (piOn) ctx = PI.wrap(ctx);
+  /* PA / pauth = sign-in used by the Invoices and Sites tabs (Pi accounts when invoices live on the Pi, else Firebase email accounts) */
+  CLOUD = Object.assign(ctx, { loaded:false, remote:{}, meta:{}, unsubs:[], PA: piOn && PI.routes.has('invoices') ? PI.A : ctx.A, pauth: piOn && PI.routes.has('invoices') ? PI.auth : ctx.auth });
   $('#sync').classList.remove('hidden');
   ctx.A.onAuthStateChanged(ctx.auth, user => {
     CLOUD.unsubs.forEach(u => u()); CLOUD.unsubs = []; CLOUD.loaded = false;

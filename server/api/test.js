@@ -18,6 +18,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
   // yard data is open (anonymous), as today
   ok((await call('PUT', '/d/containers/c1', { body: { data: { n: 'ABC', qty: 1 } } })).s === 200, 'anon writes yard');
   ok((await call('GET', '/d/containers/c1')).j.data.n === 'ABC', 'anon reads yard');
+  { const g = (await call('GET', '/d/containers/c1')).j; ok(g.rev >= 1, 'rev reported'); ok((await call('PUT', '/d/containers/c1', { body: { data: { n: 'Z' }, ifRev: g.rev + 5 } })).s === 409, 'stale ifRev refused'); ok((await call('PUT', '/d/containers/c1', { body: { data: { n: 'ABC', qty: 1 }, ifRev: g.rev } })).s === 200, 'matching ifRev accepted'); }
   // private data
   ok((await call('PUT', '/d/invoices/rates', { body: { data: { json: '{}' } } })).s === 403, 'anon cannot write invoices');
   ok((await call('GET', '/d/invoices/rates')).s === 403, 'anon cannot read invoices');

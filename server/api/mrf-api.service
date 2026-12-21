@@ -1,0 +1,28 @@
+[Unit]
+Description=MRF Life data server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=%i
+WorkingDirectory=/home/%i/ContainerTracks/server/api
+Environment=PORT=8787
+Environment=HOST=127.0.0.1
+Environment=ALLOWED_ORIGINS=https://mteck776-debug.github.io
+EnvironmentFile=-/home/%i/mrf-data/api.env
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=3
+# lock the service down: it only needs to write its own data folder
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/home/%i/mrf-data
+ProtectHome=read-only
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
