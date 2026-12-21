@@ -60,7 +60,8 @@ function cleanawayLoadLeaflet(){
 const CL_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const cleanawayNamesFor = dow => { const d = CLEAN.sched && CLEAN.sched[dow]; if (Array.isArray(d) && d.length) return d; return CLEAN.picks && CLEAN.picks.length ? CLEAN.picks : null; };
 /* "Track recycling": ignore the chosen-trucks list, show every truck, but only the ones whose round/job is tagged Recycling */
-let CL_RECY = false; try { CL_RECY = localStorage.getItem('trk-recy') === '1'; } catch (e) {}
+let CL_RECY = true; try { const v = localStorage.getItem('trk-recy'); if (v !== null) CL_RECY = v === '1'; } catch (e) {}   // on by default; remembered per device
+if (WB) CL_RECY = false;      // the Portsmith screens never use it (they share this browser's saved setting, so ignore it there)
 const cleanawayIsRefuse = t => /refuse/i.test([t.round, t.job, t.type].filter(Boolean).join(' '));
 const cleanawayIsRecy = t => /recycl/i.test([t.round, t.job, t.type].filter(Boolean).join(' '));
 const cleanawayRecyBtn = () => `<button id="cl-recy" onclick="cleanawayRecy()" title="Show every truck on a recycling round, whatever trucks are chosen" style="border:0;border-radius:6px;padding:4px 10px;font-weight:600;cursor:pointer;background:${CL_RECY ? '#16a34a' : '#eef1f4'};color:${CL_RECY ? '#fff' : '#334155'}">♻ Track recycling${CL_RECY ? ' (' + CLEAN.trucks.filter(cleanawayIsRecy).length + ')' : ''}</button>`;
