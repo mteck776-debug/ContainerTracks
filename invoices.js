@@ -1,0 +1,333 @@
+/* ===========================================================================
+   Invoices: MRF transport reconciliation (Contract 3081), behind a sign-in.
+   - Tickets come from the Mandalay "Product Sales" export (or the reconciliation workbook).
+   - The office types in each carrier invoice (invoice no., tonnes, cost, fuel levy); the page works out the expected
+     cost from the rates below and flags tonnes / cost / fuel-levy differences. OK to pay = nothing flagged.
+   - Stored in Firestore collection "invoices" (docs "rates" and "m-YYYY-MM"), readable only by signed-in email accounts
+     that are on the allow-list in firestore.rules.  Anonymous sessions can't read it.
+   =========================================================================== */
+const INV = { rates: null, months: {}, ym: '', carrier: '', status: '', q: '', ratesOpen: false, err: '', unsub: null, loaded: false,
+  dirty: {}, timers: {}, bound: false, pending: false, idle: null };
+
+const INV_DEF_RATES = () => ({ tolT: 0.5, tolC: 1, carriers: {
+  'Linfox': { kind: 'container', lt14: 1563.32, gt14: 1428.34, adj: [{ from: '2026-10-01', pct: 4.914955, note: 'Annual rise & fall, Request ID-1696' }], fuel: [{ month: '2026-07', pct: 9.9 }] },
+  'Blacks Transport': { kind: 'tonne', rate: 85, adj: [], fuel: [] },
+  'Main Freight': { kind: 'none', adj: [], fuel: [] },
+  'Kriaris Recyclables Processing': { kind: 'none', adj: [], fuel: [] } } });
+
+const invMoney = n => n == null || n === '' || isNaN(n) ? '' : (n < 0 ? '-' : '') + '$' + Math.abs(+n).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const invNum = v => { if (v == null || v === '') return null; const n = parseFloat(String(v).replace(/[$,\s]/g, '')); return isNaN(n) ? null : n; };
+const invMonthOf = d => (d || '').slice(0, 7);
+const invMonthLabel = ym => ym ? new Date(ym + '-15T12:00').toLocaleDateString('en-AU', { month: 'long', year: 'numeric' }) : '';
+const invDateLabel = d => d ? new Date(d + 'T12:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }) : '';
+const invCarrierKey = name => Object.keys(INV.rates.carriers).find(k => k.toLowerCase() === String(name || '').trim().toLowerCase()) || null;
+const invAllTickets = () => Object.values(INV.months).flat();
+
+/* ---------- the maths ---------- */
+function invCompute(t){
+  const R = INV.rates, key = invCarrierKey(t.carrier), c = key ? R.carriers[key] : null, out = { exp: null, expLevy: null, flags: [], status: 'waiting', label: 'Waiting for invoice', note: '' };
+  const hasInv = !!(t.inv || t.cost != null || t.invT != null);
+  const tonnes = t.invT != null ? t.invT : t.tonnes;
+  if (c && c.kind !== 'none' && t.date){
+    let base = null;
+    if (c.kind === 'container') base = tonnes >= 14 ? c.gt14 : c.lt14;
+    else if (c.kind === 'tonne') base = c.rate == null || tonnes == null ? null : c.rate * tonnes;
+    if (base != null){
+      (c.adj || []).filter(a => a.from && a.from <= t.date).forEach(a => { base = base * (1 + (+a.pct || 0) / 100); });
+      out.exp = Math.round(base * 100) / 100;
+      const f = (c.fuel || []).filter(x => x.month && x.month <= invMonthOf(t.date)).sort((a, b) => a.month.localeCompare(b.month)).pop();
+      if (f && c.kind === 'container') out.expLevy = Math.round(base * (+f.pct || 0)) / 100;
+    }
+  }
+  if (!hasInv){ if (t.ok === 'N'){ out.status = 'hold'; out.label = 'On hold'; } return out; }
+  if (t.invT != null && Math.abs(t.invT - t.tonnes) > R.tolT) out.flags.push('Tonnes ' + (t.invT > t.tonnes ? '+' : '') + (t.invT - t.tonnes).toFixed(2));
+  if (t.cost != null && out.exp != null && Math.abs(t.cost - out.exp) > R.tolC) out.flags.push('Cost ' + (t.cost > out.exp ? '+' : '-') + invMoney(Math.abs(t.cost - out.exp)));
+  if (t.levy != null && out.expLevy != null && Math.abs(t.levy - out.expLevy) > R.tolC) out.flags.push('Fuel levy ' + (t.levy > out.expLevy ? '+' : '-') + invMoney(Math.abs(t.levy - out.expLevy)));
+  if (!t.inv) out.flags.push('No invoice no.');
+  if (!c || c.kind === 'none') out.note = 'no rate set, cost not checked';
+  out.status = out.flags.length ? 'check' : 'ok'; out.label = out.flags.length ? 'Check' : 'OK to pay';
+  if (t.ok === 'Y'){ out.status = 'approved'; out.label = 'Approved'; }
+  if (t.ok === 'N'){ out.status = 'hold'; out.label = 'On hold'; }
+  return out;
+}
+const INV_COL = { waiting: '#64748b', ok: '#15803d', approved: '#15803d', check: '#b45309', hold: '#b91c1c' };
+const INV_BG = { waiting: '#f1f5f9', ok: '#e5f4ea', approved: '#e5f4ea', check: '#fef3c7', hold: '#fee2e2' };
+
+/* ---------- sign-in gate ---------- */
+function invBind(){
+  if (INV.bound || !CLOUD) return; INV.bound = true;
+  CLOUD.A.onAuthStateChanged(CLOUD.auth, u => {
+    if (!(u && !u.isAnonymous)) invStop();
+    if (view === 'invoices') renderInvoices();
+  });
+  ['click', 'keydown', 'input'].forEach(ev => document.addEventListener(ev, invIdle, true));
+  document.addEventListener('focusout', () => { if (INV.pending) setTimeout(() => { if (INV.pending && !document.activeElement.closest('#inv')) { INV.pending = false; if (view === 'invoices') invRefresh(); } }, 50); });
+}
+/* sign out after 30 minutes of no use, so an unattended screen doesn't stay open */
+function invIdle(){
+  const u = CLOUD && CLOUD.auth.currentUser; if (!u || u.isAnonymous || view !== 'invoices') return;
+  clearTimeout(INV.idle); INV.idle = setTimeout(() => { const x = CLOUD.auth.currentUser; if (x && !x.isAnonymous) { CLOUD.A.signOut(CLOUD.auth); toast('Invoices signed out after 30 minutes idle'); } }, 30 * 60000);
+}
+function invStop(){
+  if (typeof INV.unsub === 'function') INV.unsub(); INV.unsub = null; INV.loaded = false; INV.rates = null; INV.months = {}; INV.err = ''; INV.ym = ''; clearTimeout(INV.idle);
+}
+function renderInvoices(){
+  const el = $('#main');
+  if (!CLOUD){ el.innerHTML = '<div class="panel"><h2>Invoices</h2><p>This needs the shared Firebase database (firebase-config.js).</p></div>'; return; }
+  invBind();
+  const u = CLOUD.auth.currentUser;
+  if (!u || u.isAnonymous){ invLogin(); return; }
+  invIdle(); invListen();
+  if (INV.err) return invFail();
+  if (!INV.loaded){ el.innerHTML = '<div class="panel">Loading invoices…</div>'; return; }
+  invMain();
+}
+function invLogin(msg){
+  $('#main').innerHTML = `<div class="panel" style="max-width:430px;margin:28px auto"><h2 style="margin-top:0">🧾 Invoices</h2>
+    <p style="color:var(--muted)">Transport reconciliation. Sign in with your invoices account to continue.</p>
+    <form onsubmit="invSignIn(event)" style="display:grid;gap:10px">
+      <label>Email<input id="iv-email" type="email" autocomplete="username" required style="width:100%"></label>
+      <label>Password<input id="iv-pass" type="password" autocomplete="current-password" required style="width:100%"></label>
+      <div id="iv-err" style="color:#b91c1c;min-height:18px">${esc(msg || '')}</div>
+      <div style="display:flex;gap:10px;align-items:center"><button id="iv-btn" class="primary" type="submit">Sign in</button><a href="#" onclick="invReset();return false" style="font-size:13px">Forgot password</a></div>
+    </form></div>`;
+}
+async function invSignIn(ev){
+  ev.preventDefault(); const b = $('#iv-btn'); b.disabled = true; $('#iv-err').textContent = '';
+  try { await CLOUD.A.signInWithEmailAndPassword(CLOUD.auth, $('#iv-email').value.trim(), $('#iv-pass').value); }
+  catch (e){ $('#iv-err').textContent = /invalid|wrong|not-found|credential/.test(e.code || '') ? 'Wrong email or password.' : /too-many/.test(e.code || '') ? 'Too many tries. Wait a few minutes.' : (e.message || 'Sign-in failed'); b.disabled = false; }
+}
+async function invReset(){
+  const email = $('#iv-email').value.trim(); if (!email) return $('#iv-err').textContent = 'Type your email first, then click Forgot password.';
+  try { await CLOUD.A.sendPasswordResetEmail(CLOUD.auth, email); $('#iv-err').style.color = '#15803d'; $('#iv-err').textContent = 'Password reset email sent.'; } catch (e){ $('#iv-err').textContent = e.message; }
+}
+function invSignOut(){ CLOUD.A.signOut(CLOUD.auth); }
+function invFail(){
+  const perm = INV.err === 'PERM', u = CLOUD.auth.currentUser;
+  $('#main').innerHTML = `<div class="panel" style="max-width:640px"><h2 style="margin-top:0">🧾 Invoices</h2>
+    ${perm ? `<p><b>Signed in as ${esc(u.email)}, but Firebase won't let this account read the invoices.</b></p>
+      <p>Either the latest <code>firestore.rules</code> hasn't been published yet, or this email isn't on the allow-list in it. In the file, add the email to the <code>invoiceUsers</code> list, then paste it into Firebase console → Firestore Database → Rules and Publish.</p>`
+      : `<p>${esc(INV.err)}</p>`}
+    <button onclick="invSignOut()">Sign out</button> <button onclick="INV.err='';invStop();renderInvoices()">Try again</button></div>`;
+}
+function invListen(){
+  if (INV.unsub || !CLOUD) return;
+  const { F, db } = CLOUD; INV.unsub = true;
+  const un = F.onSnapshot(F.collection(db, 'invoices'), snap => {
+    snap.forEach(d => {
+      const x = d.data(); let v; try { v = JSON.parse(x.json); } catch (e) { return; }
+      if (d.id === 'rates'){ if (!INV.dirty.rates) INV.rates = v; }
+      else if (d.id.startsWith('m-')){ if (!INV.dirty[d.id]) INV.months[d.id.slice(2)] = v; }
+    });
+    if (!INV.rates) INV.rates = INV_DEF_RATES();
+    INV.loaded = true; INV.err = '';
+    if (view === 'invoices'){ if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#inv')) INV.pending = true; else invRefresh(); }
+  }, e => { INV.unsub = null; INV.err = e.code === 'permission-denied' ? 'PERM' : (e.message || String(e)); if (view === 'invoices') renderInvoices(); });
+  if (INV.unsub) INV.unsub = un;
+}
+function invSave(what){      // what: 'rates' or a 'YYYY-MM'
+  const id = what === 'rates' ? 'rates' : 'm-' + what; INV.dirty[id] = 1; clearTimeout(INV.timers[id]);
+  INV.timers[id] = setTimeout(async () => {
+    const { F, db } = CLOUD, u = CLOUD.auth.currentUser; if (!u || u.isAnonymous) return;
+    const data = what === 'rates' ? INV.rates : INV.months[what] || [], json = JSON.stringify(data);
+    if (json.length > 900000) toast('This month is getting too big to store. Split it.');
+    try { await F.setDoc(F.doc(db, 'invoices', id), { json, at: Date.now(), by: u.email || '' }); delete INV.dirty[id]; }
+    catch (e){ toast('Could not save: ' + (e.code === 'permission-denied' ? 'not allowed' : e.message)); }
+  }, 600);
+}
+
+/* ---------- main screen ---------- */
+function invMonths(){
+  const ms = Object.keys(INV.months).filter(m => (INV.months[m] || []).length);
+  const now = new Date().toISOString().slice(0, 7); if (!ms.includes(now)) ms.push(now);
+  return ms.sort().reverse();
+}
+function invRows(){
+  let rows = (INV.months[INV.ym] || []).slice();
+  if (INV.carrier) rows = rows.filter(t => (t.carrier || '').toLowerCase() === INV.carrier.toLowerCase());
+  const q = INV.q.trim().toLowerCase();
+  if (q) rows = rows.filter(t => [t.id, t.carrier, t.client, t.product, t.order, t.inv, t.note].join(' ').toLowerCase().includes(q));
+  rows = rows.map(t => ({ t, c: invCompute(t) }));
+  if (INV.status) rows = rows.filter(r => r.c.status === INV.status || (INV.status === 'ok' && r.c.status === 'approved'));
+  return rows.sort((a, b) => (a.t.date + (a.t.time || '')).localeCompare(b.t.date + (b.t.time || '')));
+}
+function invCss(){
+  if (document.getElementById('iv-css')) return; const st = document.createElement('style'); st.id = 'iv-css';
+  st.textContent = '#inv table.sheet td,#inv table.sheet th{padding:4px 5px;font-size:13px;white-space:nowrap;vertical-align:middle}#inv td.cl{max-width:195px;overflow:hidden;text-overflow:ellipsis}#inv td input,#inv td select{font-size:13px}#inv .c-st small{white-space:normal;display:inline-block;max-width:190px}';
+  document.head.appendChild(st);
+}
+function invMain(){
+  invCss();
+  const ms = invMonths(); if (!ms.includes(INV.ym)) INV.ym = ms.find(m => (INV.months[m] || []).length) || ms[0];
+  const carriers = [...new Set(invAllTickets().map(t => t.carrier).filter(Boolean))].sort();
+  const u = CLOUD.auth.currentUser;
+  $('#main').innerHTML = `<div id="inv"><div class="panel" style="padding:12px">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <h2 style="margin:0">🧾 Invoices <small style="font-weight:400;color:var(--muted)">MRF transport reconciliation</small></h2><span style="flex:1"></span>
+      <small style="color:var(--muted)">${esc(u.email)}</small>
+      <label class="btn" style="margin:0;display:inline-block">Import…<input id="iv-file" type="file" accept=".xlsx,.xls,.csv" multiple class="hidden" onchange="invImportFiles(this.files);this.value=''"></label>
+      <button onclick="invExport()">Export Excel</button><button onclick="INV.ratesOpen=!INV.ratesOpen;invMain()">${INV.ratesOpen ? 'Hide' : 'Rates &amp; checks'}</button><button onclick="invSignOut()">Sign out</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
+      <select onchange="INV.ym=this.value;invMain()">${ms.map(m => `<option value="${m}" ${m === INV.ym ? 'selected' : ''}>${invMonthLabel(m)}</option>`).join('')}</select>
+      <select onchange="INV.carrier=this.value;invTable()"><option value="">All carriers</option>${carriers.map(c => `<option ${c === INV.carrier ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+      <select onchange="INV.status=this.value;invTable()">${[['', 'All'], ['waiting', 'Waiting for invoice'], ['check', 'Check'], ['ok', 'OK to pay / approved'], ['hold', 'On hold']].map(([v, l]) => `<option value="${v}" ${v === INV.status ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <input placeholder="Search ticket, client, invoice…" value="${esc(INV.q)}" oninput="INV.q=this.value;invTable(true)" style="width:230px">
+      <button onclick="invAddTicket()">+ Add ticket</button></div>
+    <div id="iv-msg" style="margin-top:6px;font-size:13px;color:var(--muted)"></div></div>
+    ${INV.ratesOpen ? invRatesPanel() : ''}
+    <div id="iv-sum"></div><div class="panel" style="padding:0;overflow:auto"><table class="sheet" id="iv-table" style="min-width:1000px"></table></div></div>`;
+  invTable();
+}
+function invRefresh(){ if (view !== 'invoices') return; if (document.getElementById('inv')) invMain(); else renderInvoices(); }
+function invTable(keepFocus){
+  const tb = document.getElementById('iv-table'); if (!tb) return;
+  const rows = invRows();
+  tb.innerHTML = `<thead><tr><th>Date</th><th>Ticket</th><th>Carrier</th><th>Client · product · order</th><th style="text-align:right">Tonnes</th>
+    <th>Invoice no.</th><th style="text-align:right">Inv. t</th><th style="text-align:right">Invoice cost</th><th style="text-align:right">Fuel levy</th><th>Note</th>
+    <th style="text-align:right">Expected</th><th>Result</th><th></th></tr></thead><tbody>${rows.map(({ t, c }) => invRow(t, c)).join('') || '<tr><td colspan="13" style="padding:18px;color:var(--muted)">No tickets for this month. Use Import… to load the Mandalay Product Sales export, or the reconciliation workbook.</td></tr>'}</tbody>`;
+  invSummary(rows);
+}
+function invRow(t, c){
+  const inp = (f, v, w, cls) => `<input data-f="${f}" value="${v == null ? '' : esc(v)}" onchange="invSet(this)" style="width:${w}px;${cls || ''}padding:3px 6px !important">`;
+  return `<tr data-id="${esc(t.id)}"><td style="white-space:nowrap">${invDateLabel(t.date)} <small style="color:var(--muted)">${esc(t.time || '')}</small></td><td>${esc(t.id)}</td><td class="cl" style="max-width:105px" title="${esc(t.carrier)}">${esc(t.carrier)}</td>
+    <td class="cl" title="${esc(t.client + ' · ' + t.product)}">${esc(t.client)}<br><small style="color:var(--muted)">${esc(t.product)} · ${esc(t.order)}</small></td><td style="text-align:right">${(+t.tonnes || 0).toFixed(2)}</td>
+    <td>${inp('inv', t.inv, 84)}</td><td>${inp('invT', t.invT, 58, 'text-align:right;')}</td><td>${inp('cost', t.cost, 78, 'text-align:right;')}</td><td>${inp('levy', t.levy, 66, 'text-align:right;')}</td><td>${inp('note', t.note, 76)}</td>
+    ${invResultCells(t, c)}<td><button title="Remove this ticket" onclick="invDel(this)" style="padding:2px 7px">×</button></td></tr>`;
+}
+function invResultCells(t, c){
+  const tip = c.exp != null ? `Expected ${invMoney(c.exp)}${c.expLevy != null ? ' + fuel levy ' + invMoney(c.expLevy) : ''}` : 'No rate for this carrier';
+  return `<td class="c-exp" style="text-align:right;white-space:nowrap" title="${esc(tip)}">${c.exp != null ? invMoney(c.exp) : '<span style="color:#94a3b8">–</span>'}${c.expLevy != null ? '<br><small style="color:var(--muted)">+ ' + invMoney(c.expLevy) + ' fuel</small>' : ''}</td>
+    <td class="c-st"><span style="display:inline-block;padding:2px 8px;border-radius:10px;font-weight:600;font-size:12px;background:${INV_BG[c.status]};color:${INV_COL[c.status]}">${c.label}</span>${c.flags.length ? '<br><small style="color:#b45309">' + esc(c.flags.join(' · ')) + '</small>' : ''}${c.note ? '<br><small style="color:var(--muted)">' + esc(c.note) + '</small>' : ''}
+    <br><select data-f="ok" onchange="invSet(this)" style="font-size:11px;padding:1px 3px;margin-top:2px"><option value="">Auto</option><option value="Y" ${t.ok === 'Y' ? 'selected' : ''}>Approve</option><option value="N" ${t.ok === 'N' ? 'selected' : ''}>Hold</option></select></td>`;
+}
+function invSummary(rows){
+  const n = s => rows.filter(r => r.c.status === s || (s === 'ok' && r.c.status === 'approved')).length;
+  const inv = rows.filter(r => r.t.cost != null), sum = (a, f) => a.reduce((s, r) => s + (f(r) || 0), 0);
+  const invoiced = sum(inv, r => r.t.cost), expected = sum(inv.filter(r => r.c.exp != null), r => r.c.exp), paying = sum(rows.filter(r => r.c.status === 'ok' || r.c.status === 'approved'), r => r.t.cost);
+  const card = (l, v, col) => `<div style="flex:1;min-width:130px;background:#fff;border-radius:10px;padding:8px 12px;box-shadow:var(--shadow)"><div style="font-size:12px;color:var(--muted)">${l}</div><div style="font-size:20px;font-weight:700;color:${col || 'inherit'}">${v}</div></div>`;
+  const el = document.getElementById('iv-sum'); if (!el) return;
+  el.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${card('Tickets shown', rows.length)}${card('Waiting for invoice', n('waiting'), INV_COL.waiting)}${card('Check', n('check'), INV_COL.check)}${card('OK to pay', n('ok'), INV_COL.ok)}${card('On hold', n('hold'), INV_COL.hold)}
+    ${card('Invoiced', invMoney(invoiced))}${card('Expected for those', invMoney(expected))}${card('Difference', invMoney(invoiced - expected), Math.abs(invoiced - expected) > 1 ? INV_COL.check : INV_COL.ok)}${card('OK to pay total', invMoney(paying), INV_COL.ok)}</div>`;
+}
+function invFind(id){ for (const ym in INV.months){ const t = INV.months[ym].find(x => x.id === id); if (t) return { t, ym }; } return null; }
+function invSet(el){
+  const tr = el.closest('tr'), f = el.dataset.f, found = invFind(tr.dataset.id); if (!found) return;
+  const { t, ym } = found, v = el.value.trim();
+  if (f === 'inv' || f === 'note') t[f] = v; else if (f === 'ok') t.ok = v; else { t[f] = invNum(v); el.value = t[f] == null ? '' : t[f]; }
+  invSave(ym);
+  const c = invCompute(t), tds = tr.querySelectorAll('td'), n = tds.length;
+  const tmp = document.createElement('tbody'); tmp.innerHTML = `<tr>${invResultCells(t, c)}</tr>`;
+  tds[n - 3].replaceWith(tmp.rows[0].cells[0]); tds[n - 2].replaceWith(tmp.rows[0].cells[0]);
+  invSummary(invRows());
+}
+function invDel(b){ const id = b.closest('tr').dataset.id, f = invFind(id); if (!f || !confirm('Remove ticket ' + id + '?')) return; f.t.__gone = 1; INV.months[f.ym] = INV.months[f.ym].filter(x => x !== f.t); invSave(f.ym); invTable(); }
+function invAddTicket(){
+  const id = prompt('Ticket number?'); if (!id) return; if (invFind(id.trim())) return toast('That ticket is already here');
+  const d = prompt('Ticket date (YYYY-MM-DD)?', INV.ym + '-01'); if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return;
+  const ym = invMonthOf(d); (INV.months[ym] = INV.months[ym] || []).push(invTicket({ id: id.trim(), date: d })); INV.ym = ym; invSave(ym); invMain();
+}
+const invTicket = o => Object.assign({ id: '', date: '', time: '', carrier: '', tonnes: 0, client: '', product: '', dest: '', order: '', inv: '', invT: null, cost: null, levy: null, note: '', ok: '' }, o);
+
+/* ---------- rates & checks ---------- */
+const invEnc = s => encodeURIComponent(s).replace(/'/g, '%27');
+function invRatesPanel(){
+  const R = INV.rates, num = (v, w) => `style="width:${w || 90}px;text-align:right" value="${v == null ? '' : v}"`;
+  return `<div class="panel" style="padding:12px"><b>Rates &amp; checks</b> <small style="color:var(--muted)">Changing these re-checks every ticket straight away. Rate changes are multiplied on in date order (e.g. the annual rise &amp; fall).</small>
+    <div style="margin:8px 0">Tonnes may differ by <input type="number" step="0.1" ${num(R.tolT, 70)} onchange="INV.rates.tolT=+this.value||0;invSave('rates');invTable()"> t · cost may differ by $<input type="number" step="0.5" ${num(R.tolC, 70)} onchange="INV.rates.tolC=+this.value||0;invSave('rates');invTable()"></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:10px">${Object.keys(R.carriers).map(name => {
+      const c = R.carriers[name], e = invEnc(name);
+      return `<div style="border:1px solid var(--line);border-radius:10px;padding:8px 10px"><div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${esc(name)}</b>
+        <select onchange="invRC('${e}','kind',this.value,true)"><option value="container" ${c.kind === 'container' ? 'selected' : ''}>Per container</option><option value="tonne" ${c.kind === 'tonne' ? 'selected' : ''}>Per tonne</option><option value="none" ${c.kind === 'none' ? 'selected' : ''}>No rate (tonnes only)</option></select>
+        <button title="Remove carrier" onclick="invRCdel('${e}')" style="padding:2px 7px">×</button></div>
+      ${c.kind === 'container' ? `<div style="margin-top:6px">Container under 14 t $<input type="number" step="0.01" ${num(c.lt14)} onchange="invRC('${e}','lt14',+this.value)"><br>Container 14 t and over $<input type="number" step="0.01" ${num(c.gt14)} onchange="invRC('${e}','gt14',+this.value)"></div>` : ''}
+      ${c.kind === 'tonne' ? `<div style="margin-top:6px">Rate per tonne $<input type="number" step="0.01" ${num(c.rate)} onchange="invRC('${e}','rate',+this.value)"></div>` : ''}
+      ${c.kind !== 'none' ? `<div style="margin-top:6px"><small style="color:var(--muted)">Rate changes (from date, %)</small>${(c.adj || []).map((a, i) => `<div><input type="date" value="${esc(a.from)}" onchange="invRL('${e}','adj',${i},'from',this.value)"> <input type="number" step="0.001" ${num(a.pct, 80)} onchange="invRL('${e}','adj',${i},'pct',+this.value)">% <input value="${esc(a.note || '')}" placeholder="note" onchange="invRL('${e}','adj',${i},'note',this.value)" style="width:120px"> <button onclick="invRLdel('${e}','adj',${i})" style="padding:1px 6px">×</button></div>`).join('')}<button onclick="invRLadd('${e}','adj')" style="padding:2px 8px;margin-top:3px">+ Rate change</button></div>` : ''}
+      ${c.kind === 'container' ? `<div style="margin-top:6px"><small style="color:var(--muted)">Fuel levy % (from month)</small>${(c.fuel || []).map((a, i) => `<div><input type="month" value="${esc(a.month)}" onchange="invRL('${e}','fuel',${i},'month',this.value)"> <input type="number" step="0.1" ${num(a.pct, 80)} onchange="invRL('${e}','fuel',${i},'pct',+this.value)">% <button onclick="invRLdel('${e}','fuel',${i})" style="padding:1px 6px">×</button></div>`).join('')}<button onclick="invRLadd('${e}','fuel')" style="padding:2px 8px;margin-top:3px">+ Fuel %</button></div>` : ''}</div>`;
+    }).join('')}</div><div style="margin-top:8px"><button onclick="invRCadd()">+ Add carrier</button></div></div>`;
+}
+const invName = e => decodeURIComponent(e);
+function invRC(e, f, v, redraw){ INV.rates.carriers[invName(e)][f] = v; invSave('rates'); if (redraw) invMain(); else invTable(); }
+function invRL(e, list, i, f, v){ INV.rates.carriers[invName(e)][list][i][f] = v; invSave('rates'); invTable(); }
+function invRLdel(e, list, i){ INV.rates.carriers[invName(e)][list].splice(i, 1); invSave('rates'); invMain(); }
+function invRLadd(e, list){ const l = INV.rates.carriers[invName(e)][list] = INV.rates.carriers[invName(e)][list] || []; l.push(list === 'adj' ? { from: new Date().toISOString().slice(0, 10), pct: 0, note: '' } : { month: new Date().toISOString().slice(0, 7), pct: 0 }); invSave('rates'); invMain(); }
+function invRCdel(e){ const n = invName(e); if (!confirm('Remove ' + n + ' from the rates?')) return; delete INV.rates.carriers[n]; invSave('rates'); invMain(); }
+function invRCadd(){ const n = (prompt('Carrier name, exactly as it appears on the tickets') || '').trim(); if (!n || invCarrierKey(n)) return; INV.rates.carriers[n] = { kind: 'none', adj: [], fuel: [] }; invSave('rates'); invMain(); }
+
+/* ---------- import ---------- */
+const INV_ALIAS = { ticket: ['ticketnumber'], date: ['datein', 'ticketdate'], time: ['tickettime'], carrier: ['carriername', 'carrier'], tonnes: ['netweight', 'nettweighttonnes'], client: ['clientname'], product: ['productname'],
+  dest: ['destinationlocationname'], order: ['clientordernumber'], inv: ['invoicenumber'], invT: ['invoicetonnes'], cost: ['invoicecost'], levy: ['fuellevy'], ok: ['oktopayyn'] };
+function invColMap(hdr){
+  const norm = hdr.map(h => String(h == null ? '' : h).toLowerCase().replace(/[^a-z0-9]/g, '')), map = {};
+  Object.keys(INV_ALIAS).forEach(k => { for (const a of INV_ALIAS[k]){ const i = norm.indexOf(a); if (i >= 0){ map[k] = i; break; } } });
+  return map;
+}
+function invParseDate(v){      // -> { d:'YYYY-MM-DD', t:'HH:MM' }
+  if (v == null || v === '') return { d: '', t: '' };
+  const p = n => String(n).padStart(2, '0');
+  if (typeof v === 'number'){ const ms = Math.round((v - 25569) * 86400000), x = new Date(ms); return { d: x.getUTCFullYear() + '-' + p(x.getUTCMonth() + 1) + '-' + p(x.getUTCDate()), t: v % 1 ? p(x.getUTCHours()) + ':' + p(x.getUTCMinutes()) : '' }; }
+  if (v instanceof Date) return { d: v.getFullYear() + '-' + p(v.getMonth() + 1) + '-' + p(v.getDate()), t: '' };
+  const s = String(v).trim(); let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2}))?/);
+  if (m) return { d: m[3] + '-' + p(m[2]) + '-' + p(m[1]), t: m[4] ? p(m[4]) + ':' + m[5] : '' };
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?/); if (m) return { d: m[1] + '-' + m[2] + '-' + m[3], t: m[4] ? p(m[4]) + ':' + m[5] : '' };
+  return { d: '', t: '' };
+}
+function invParseTime(v){
+  if (v == null || v === '') return ''; const p = n => String(n).padStart(2, '0');
+  if (typeof v === 'number'){ const mins = Math.round((v % 1) * 1440); return p(Math.floor(mins / 60) % 24) + ':' + p(mins % 60); }
+  const m = String(v).match(/(\d{1,2}):(\d{2})/); return m ? p(m[1]) + ':' + m[2] : '';
+}
+const invLoadXlsx = () => window.XLSX ? Promise.resolve() : (INV._x = INV._x || new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/xlsx-0.18.5.full.min.js'; s.onload = ok; s.onerror = () => { INV._x = null; no(new Error('Could not load the Excel reader')); }; document.head.appendChild(s); }));
+async function invCsvRows(file, onRow){      // streaming CSV: the Mandalay exports are tens of MB
+  const dec = new TextDecoder('utf-8'), rd = file.stream().getReader(); let field = '', row = [], q = false, first = true, prevQ = false;
+  const endField = () => { row.push(field); field = ''; }, endRow = () => { endField(); if (row.length > 1 || row[0] !== '') onRow(row); row = []; };
+  for (;;){
+    const { value, done } = await rd.read(); let s = done ? '' : dec.decode(value, { stream: true }); if (first && s.charCodeAt(0) === 0xFEFF){ s = s.slice(1); } if (s) first = false;
+    for (let i = 0; i < s.length; i++){
+      const ch = s[i];
+      if (q){ if (ch === '"'){ if (prevQ){ field += '"'; prevQ = false; } else prevQ = true; } else { if (prevQ){ q = false; prevQ = false; i--; continue; } field += ch; } }
+      else if (ch === '"' && field === '') q = true;
+      else if (ch === ',') endField();
+      else if (ch === '\n') endRow();
+      else if (ch !== '\r') field += ch;
+    }
+    if (done){ if (q && prevQ) q = false; if (field !== '' || row.length) endRow(); break; }
+  }
+}
+async function invImportFiles(files){
+  const msg = document.getElementById('iv-msg'); let added = 0, updated = 0, skipped = 0, filled = 0; const touched = new Set();
+  for (const file of files){
+    try {
+      msg.textContent = 'Reading ' + file.name + '…'; await new Promise(r => setTimeout(r, 30));
+      let hdr = null, map = null; const rows = [];
+      const take = r => {
+        if (!hdr){ hdr = r; map = invColMap(r); if (map.ticket == null || map.carrier == null) throw new Error('This file has no Ticket Number / Carrier Name columns.'); return; }
+        const g = k => map[k] == null ? null : r[map[k]];
+        const carrier = String(g('carrier') || '').trim(), id = String(g('ticket') == null ? '' : g('ticket')).trim();
+        if (!id){ return; } if (!invCarrierKey(carrier)){ skipped++; return; }
+        const dt = invParseDate(g('date')); if (!dt.d) return;
+        rows.push({ id, date: dt.d, time: map.time != null && g('time') ? invParseTime(g('time')) : dt.t, carrier, tonnes: invNum(g('tonnes')) || 0, client: String(g('client') || '').trim(), product: String(g('product') || '').trim(), dest: String(g('dest') || '').trim(), order: String(g('order') || '').trim(),
+          inv: map.inv != null && g('inv') != null ? String(g('inv')).trim() : '', invT: invNum(g('invT')), cost: invNum(g('cost')), levy: invNum(g('levy')) });
+      };
+      if (/\.csv$/i.test(file.name)) await invCsvRows(file, take);
+      else { await invLoadXlsx(); const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' }); const ws = wb.Sheets['Reconciliation'] || wb.Sheets[wb.SheetNames[0]]; XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null }).forEach(take); }
+      rows.forEach(n => {
+        const ym = invMonthOf(n.date), f = invFind(n.id);
+        if (f){ const t = f.t; ['date', 'time', 'carrier', 'tonnes', 'client', 'product', 'dest', 'order'].forEach(k => { if (n[k] !== '' && n[k] != null) t[k] = n[k]; });
+          ['inv', 'invT', 'cost', 'levy'].forEach(k => { if ((t[k] == null || t[k] === '') && n[k] != null && n[k] !== ''){ t[k] = n[k]; filled++; } });
+          updated++; touched.add(f.ym); if (invMonthOf(t.date) !== f.ym){ INV.months[f.ym] = INV.months[f.ym].filter(x => x !== t); (INV.months[invMonthOf(t.date)] = INV.months[invMonthOf(t.date)] || []).push(t); touched.add(invMonthOf(t.date)); } }
+        else { (INV.months[ym] = INV.months[ym] || []).push(invTicket(n)); added++; touched.add(ym); }
+      });
+    } catch (e){ msg.innerHTML = '<span style="color:#b91c1c">' + esc(file.name + ': ' + (e.message || e)) + '</span>'; return; }
+  }
+  touched.forEach(ym => invSave(ym));
+  const last = [...touched].sort().pop(); if (last && !(INV.months[INV.ym] || []).length) INV.ym = last;
+  invMain(); document.getElementById('iv-msg').textContent = `Import done: ${added} new tickets, ${updated} already there${filled ? ' (' + filled + ' invoice fields filled in)' : ''}${skipped ? '. ' + skipped.toLocaleString() + ' other tickets ignored (their carrier is not in Rates)' : ''}.`;
+}
+
+/* ---------- export ---------- */
+function invExport(){
+  const rows = invRows(); if (!rows.length) return toast('Nothing to export');
+  const head = ['Ticket Number', 'Ticket Date', 'Ticket Time', 'Carrier Name', 'Net Weight', 'Client Name', 'Product Name', 'Destination Location Name', 'Client Order Number', 'Invoice Number', 'Invoice tonnes', 'Tonnes match Y/N', 'Invoice cost', 'Fuel Levy', 'Expected cost', 'Expected fuel levy', 'Difference', 'Result', 'OK to Pay Y/N', 'Note'];
+  const body = rows.map(({ t, c }) => [t.id, t.date ? { date: t.date } : '', t.time || '', t.carrier, t.tonnes, t.client, t.product, t.dest, t.order, t.inv || '', t.invT, t.invT == null ? '' : (Math.abs(t.invT - t.tonnes) <= INV.rates.tolT ? 'Y' : 'N'), t.cost, t.levy, c.exp, c.expLevy, t.cost != null && c.exp != null ? Math.round((t.cost - c.exp) * 100) / 100 : '', c.label + (c.flags.length ? ': ' + c.flags.join(', ') : ''), c.status === 'ok' || c.status === 'approved' ? 'Y' : c.status === 'hold' ? 'N' : '', t.note || '']);
+  downloadXlsx('MRF Transport Reconciliation ' + INV.ym + '.xlsx', [{ name: 'Reconciliation', rows: [head].concat(body), widths: [14, 12, 8, 18, 10, 30, 28, 16, 20, 14, 12, 10, 12, 10, 12, 12, 12, 34, 10, 24], boldRows: [0] }]);
+}

@@ -6,6 +6,15 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    // INVOICES: only people signed in with an email + password account that is on this list. Anonymous sessions are refused.
+    // Add each person's email (lower case) here, then Publish. Also turn OFF "Enable create (sign-up)" in Firebase console →
+    // Authentication → Settings → User actions, and add users yourself under Authentication → Users → Add user.
+    function invoiceUsers() { return ['REPLACE-WITH-WORK-EMAIL@example.com']; }
+    match /invoices/{docId} {
+      allow read, write: if request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email.lower() in invoiceUsers();
+    }
     match /{collection}/{docId} {
       allow read: if request.auth != null
         && collection in ['bays', 'containers', 'prefixes', 'materials', 'trucks', 'history', 'settings', 'loads', 'crsSheets', 'nausButtons', 'nausSites', 'nausRequests', 'allotrac', 'cleanaway'];
