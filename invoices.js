@@ -36,7 +36,7 @@ function invCompute(t){
       (c.adj || []).filter(a => a.from && a.from <= t.date).forEach(a => { base = base * (1 + (+a.pct || 0) / 100); });
       out.exp = Math.round(base * 100) / 100;
       const f = (c.fuel || []).filter(x => x.month && x.month <= invMonthOf(t.date)).sort((a, b) => a.month.localeCompare(b.month)).pop();
-      if (f && c.kind === 'container') out.expLevy = Math.round(base * (+f.pct || 0)) / 100;
+      if (f) out.expLevy = Math.round(base * (+f.pct || 0)) / 100;
     }
   }
   if (!hasInv){ if (t.ok === 'N'){ out.status = 'hold'; out.label = 'On hold'; } return out; }
@@ -166,6 +166,7 @@ function invMain(){
       <h2 style="margin:0">🧾 Invoices <small style="font-weight:400;color:var(--muted)">MRF transport reconciliation</small></h2><span style="flex:1"></span>
       <small style="color:var(--muted)">${esc(u.email)}</small>
       <label class="btn" style="margin:0;display:inline-block">Import…<input id="iv-file" type="file" accept=".xlsx,.xls,.csv" multiple class="hidden" onchange="invImportFiles(this.files);this.value=''"></label>
+      <label class="btn" style="margin:0;display:inline-block">Upload invoices…<input type="file" accept=".pdf,application/pdf" multiple class="hidden" onchange="invUploadPdfs(this.files);this.value=''"></label>
       <button onclick="invExport()">Export Excel</button><button onclick="INV.ratesOpen=!INV.ratesOpen;invMain()">${INV.ratesOpen ? 'Hide' : 'Rates &amp; checks'}</button><button onclick="invSignOut()">Sign out</button></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
       <select onchange="INV.ym=this.value;invMain()">${ms.map(m => `<option value="${m}" ${m === INV.ym ? 'selected' : ''}>${invMonthLabel(m)}</option>`).join('')}</select>
@@ -226,7 +227,7 @@ function invAddTicket(){
   const d = prompt('Ticket date (YYYY-MM-DD)?', INV.ym + '-01'); if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return;
   const ym = invMonthOf(d); (INV.months[ym] = INV.months[ym] || []).push(invTicket({ id: id.trim(), date: d })); INV.ym = ym; invSave(ym); invMain();
 }
-const invTicket = o => Object.assign({ id: '', date: '', time: '', carrier: '', tonnes: 0, client: '', product: '', dest: '', order: '', inv: '', invT: null, cost: null, levy: null, note: '', ok: '' }, o);
+const invTicket = o => Object.assign({ id: '', date: '', time: '', carrier: '', tonnes: 0, client: '', product: '', dest: '', order: '', inv: '', invDate: '', invT: null, cost: null, levy: null, note: '', ok: '' }, o);
 
 /* ---------- rates & checks ---------- */
 const invEnc = s => encodeURIComponent(s).replace(/'/g, '%27');
@@ -294,7 +295,7 @@ async function invCsvRows(file, onRow){      // streaming CSV: the Mandalay expo
   }
 }
 async function invImportFiles(files){
-  const msg = document.getElementById('iv-msg'); let added = 0, updated = 0, skipped = 0, filled = 0; const touched = new Set();
+  files = Array.from(files); const msg = document.getElementById('iv-msg'); let added = 0, updated = 0, skipped = 0, filled = 0; const touched = new Set();
   for (const file of files){
     try {
       msg.textContent = 'Reading ' + file.name + '…'; await new Promise(r => setTimeout(r, 30));
@@ -322,6 +323,116 @@ async function invImportFiles(files){
   touched.forEach(ym => invSave(ym));
   const last = [...touched].sort().pop(); if (last && !(INV.months[INV.ym] || []).length) INV.ym = last;
   invMain(); document.getElementById('iv-msg').textContent = `Import done: ${added} new tickets, ${updated} already there${filled ? ' (' + filled + ' invoice fields filled in)' : ''}${skipped ? '. ' + skipped.toLocaleString() + ' other tickets ignored (their carrier is not in Rates)' : ''}.`;
+}
+
+/* ---------- invoice upload (PDF) : the PDF is read in the browser and thrown away, only the figures are kept ---------- */
+const invLoadPdf = () => window.pdfjsLib ? Promise.resolve() : (INV._p = INV._p || new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/pdf-3.11.174.min.js'; s.onload = () => { pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf-3.11.174.worker.min.js'; ok(); }; s.onerror = () => { INV._p = null; no(new Error('Could not load the PDF reader')); }; document.head.appendChild(s); }));
+async function invPdfLines(file){
+  await invLoadPdf();
+  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise, out = [];
+  for (let p = 1; p <= pdf.numPages; p++){
+    const items = (await (await pdf.getPage(p)).getTextContent()).items.filter(i => i.str && i.str.trim()).map(i => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width || 0 })).sort((a, b) => b.y - a.y || a.x - b.x);
+    const lines = []; items.forEach(i => { const l = lines.find(l => Math.abs(l.y - i.y) < 3); if (l) l.it.push(i); else lines.push({ y: i.y, it: [i] }); });
+    lines.sort((a, b) => b.y - a.y).forEach(l => { l.it.sort((a, b) => a.x - b.x); let s = '', px = null; l.it.forEach(i => { if (px != null){ const g = i.x - px; s += g < 1.5 ? '' : g < 5 ? ' ' : '   '; } s += i.s; px = i.x + i.w; }); out.push(s.trim()); });
+    out.push('');
+  }
+  return out;
+}
+const invAmt = s => invNum(s);
+const invDmy = s => { const m = /(\d\d)[\/.](\d\d)[\/.](\d{2,4})/.exec(s || ''); return m ? (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + m[2] + '-' + m[1] : ''; };
+function invParsePdf(lines){
+  const text = lines.join('\n'), up = text.toUpperCase();
+  if (up.includes('BLACKS TRANSPORT') || up.includes('BLACKSTRANSPORT')){
+    const inv = { carrier: 'Blacks Transport', no: (/Tax Invoice\s+(\d{4,})/i.exec(text) || [])[1] || '', date: invDmy((/Invoice Date\s+(\d\d\/\d\d\/\d{4})/i.exec(text) || [])[1]), lines: [], warn: [] };
+    const cons = (/Consignment\s+([A-Z0-9]+)/i.exec(text) || [])[1] || '', cl = lines.find(l => /\bDate\s+\d\d\/\d\d\/\d{4}/.test(l) && !/Invoice/i.test(l)), w = /Weight\s+(\d+)\s?kg\s+[\d.]+\s?m3\s+\$([\d,]+\.\d\d)/i.exec(text), mn = /Minimum\s+\d+\s?kg\s+[\d.]+\s?m3\s+\$([\d,]+\.\d\d)/i.exec(text);
+    const base = /Total Base Price\s+\$([\d,]+\.\d\d)/i.exec(text), fu = /Fuel Levy\s+([\d.]+)\s?%\s+\$([\d,]+\.\d\d)/i.exec(text), sub = /Sub Total\s+\$([\d,]+\.\d\d)/i.exec(text);
+    if ((text.match(/Consignment\s+[A-Z0-9]+/gi) || []).length > 1) inv.warn.push('More than one consignment on this invoice. Only the first was read, check the rest by hand.');
+    inv.total = sub ? invAmt(sub[1]) : null;
+    if (w && base) inv.lines.push({ label: 'Consignment ' + cons + (mn ? ' (incl. minimum charge ' + invMoney(invAmt(mn[1])) + ')' : ''), date: invDmy(cl), invT: invAmt(w[1]) / 1000, cost: invAmt(base[1]), levy: fu ? invAmt(fu[2]) : null, pct: fu ? +fu[1] : null, note: mn ? 'Incl. min charge ' + invMoney(invAmt(mn[1])) : '', match: 'weight' });
+    return inv;
+  }
+  if (up.includes('LINFOX AUSTRALIA')){
+    const inv = { carrier: 'Linfox', no: (/Invoice No\s*:\s*(\d{6,})/i.exec(text) || [])[1] || '', date: invDmy((/Invoice Date\s*:\s*(\d\d\.\d\d\.\d{4})/i.exec(text) || [])[1]), lines: [], warn: [] };
+    let cur = null; const done = () => { if (cur && cur.sub != null && cur.freight != null) inv.lines.push({ label: 'Job ' + cur.job + ' · ' + cur.connote, connote: cur.connote, date: invDmy(cur.date), invT: cur.t, cost: cur.freight, levy: Math.round((cur.sub - cur.freight) * 100) / 100, note: '', match: 'order' }); cur = null; };
+    lines.forEach(l => {
+      const j = /^\s*\d+\s+(\d{6,9})\s+(\S+)/.exec(l);
+      if (j && !/Invoice/i.test(l)){ done(); cur = { job: j[1], connote: j[2] }; }
+      if (!cur) return;
+      let m; if ((m = /([\d.]+)\s+TON\b/i.exec(l))) cur.t = +m[1]; if ((m = /Freight Charge\s+[\d.]+\s+([\d,]+\.\d\d)/i.exec(l))) cur.freight = invAmt(m[1]);
+      if ((m = /Sub Total\s*:\s*([\d,]+\.\d\d)/i.exec(l))){ cur.sub = invAmt(m[1]); done(); }
+      if (cur && !cur.date && (m = /\b(\d\d\.\d\d\.\d\d)\b/.exec(l))) cur.date = m[1];
+    });
+    done(); const g = /Grand Total\s*:\s*([\d,]+\.\d\d)/i.exec(text), ex = /GST Exclusive value of services\s+\$?\s*([\d,]+\.\d\d)/i.exec(text);
+    inv.total = g ? invAmt(g[1]) : ex ? invAmt(ex[1]) : null; return inv;
+  }
+  if (up.includes('KRIARIS')){
+    const inv = { carrier: Object.keys(INV.rates.carriers).find(k => /kriaris/i.test(k)) || 'Kriaris Recyclables Processing', no: (/Invoice\s*#\s*:?\s*(\d{5,})/i.exec(text) || /QLD\s+4520\s+(\d{6,})/.exec(text) || /^\D*(\d{8})\s*$/m.exec(text) || [])[1] || '', date: invDmy((/Net\s*\d+\s+(\d\d\/\d\d\/\d{4})/i.exec(text) || [])[1]), lines: [], warn: [] };
+    let cur = null;
+    lines.forEach(l => {
+      let m;
+      if ((m = /^\s*([\d,]+\.\d+)\s+FREIGHT/i.exec(l))){ cur = { t: invAmt(m[1]), freight: (/\$([\d,]+\.\d\d)\s*$/.exec(l) || [])[1] }; cur.freight = cur.freight ? invAmt(cur.freight) : null; return; }
+      if (!cur) return;
+      if ((m = /TICKET\s*#\s*(\d+)/i.exec(l))) cur.ticket = m[1];
+      if (!cur.date && /^\s*\d\d\/\d\d\/\d{4}\s*$/.test(l)) cur.date = invDmy(l);
+      if ((m = /L\/HAUL.*?=\s*([\d.]+)\s?%\s+\$[\d.]+\s+\$([\d,]+\.\d\d)/i.exec(l)) || (m = /L\/HAUL.*?=\s*([\d.]+)\s?%.*?\$([\d,]+\.\d\d)\s*$/i.exec(l))){
+        inv.lines.push({ label: 'Ticket ' + (cur.ticket || '?'), ticket: cur.ticket, date: cur.date || '', invT: cur.t, cost: cur.freight, levy: invAmt(m[2]), pct: +m[1], note: '', match: 'ticket' }); cur = null; }
+    });
+    const s = /SALE AMT\.\s*\$([\d,]+\.\d\d)/i.exec(text); inv.total = s ? invAmt(s[1]) : null; return inv;
+  }
+  return null;
+}
+function invUpMatch(inv){
+  const key = invCarrierKey(inv.carrier), pool = key ? invAllTickets().filter(t => invCarrierKey(t.carrier) === key) : [];
+  inv.pool = pool; const used = new Set();
+  inv.lines.forEach(l => {
+    l.on = true; l.tid = '';
+    let t = null;
+    if (l.match === 'ticket') t = pool.find(x => x.id === l.ticket);
+    else if (l.match === 'order') t = pool.find(x => x.order && l.connote && x.order.trim().toLowerCase() === l.connote.toLowerCase());
+    else { const d0 = new Date(l.date + 'T12:00').getTime(), c = pool.filter(x => !used.has(x.id) && Math.abs(x.tonnes - l.invT) <= INV.rates.tolT && l.date && (new Date(x.date + 'T12:00').getTime() - d0) / 864e5 >= -3 && (new Date(x.date + 'T12:00').getTime() - d0) / 864e5 <= 5 && (!x.inv || x.inv === inv.no));
+      c.sort((a, b) => Math.abs(a.tonnes - l.invT) - Math.abs(b.tonnes - l.invT)); t = c[0]; if (c.length > 1) l.warnTxt = c.length + ' tickets fit, check the right one is picked'; }
+    if (t){ l.tid = t.id; used.add(t.id); if (t.inv && t.inv !== inv.no){ l.on = false; l.warnTxt = 'Ticket already has invoice ' + t.inv; } }
+    else { l.on = false; l.warnTxt = l.match === 'ticket' ? 'Ticket ' + l.ticket + ' is not in the tickets (import it first)' : l.match === 'order' ? 'No ticket with order number ' + l.connote : 'No ticket fits this weight and date'; }
+  });
+  const sum = inv.lines.reduce((s, l) => s + (l.cost || 0) + (l.levy || 0), 0); inv.sum = Math.round(sum * 100) / 100;
+  inv.totalOk = inv.total != null && Math.abs(inv.total - inv.sum) <= 0.05;
+}
+async function invUploadPdfs(files){
+  files = Array.from(files); const msg = document.getElementById('iv-msg'); INV.up = [];
+  for (const f of files){
+    try { msg.textContent = 'Reading ' + f.name + '…'; const lines = await invPdfLines(f); const inv = invParsePdf(lines);
+      if (!inv) INV.up.push({ file: f.name, err: 'Not recognised as a Linfox, Blacks Transport or Kriaris invoice.' });
+      else if (!inv.lines.length) INV.up.push({ file: f.name, err: 'Recognised as ' + inv.carrier + ' invoice ' + inv.no + ' but no charge lines could be read.' });
+      else { inv.file = f.name; invUpMatch(inv); INV.up.push(inv); }
+    } catch (e){ INV.up.push({ file: f.name, err: String(e.message || e) }); }
+  }
+  msg.textContent = ''; invUpShow();
+}
+function invUpShow(){
+  let m = document.getElementById('iv-up'); if (!m){ m = document.createElement('div'); m.id = 'iv-up'; m.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:30px 12px;overflow:auto'; document.body.appendChild(m); }
+  const opt = (inv, l) => `<option value="">— no ticket —</option>` + inv.pool.filter(t => t.id === l.tid || !t.inv || t.inv === inv.no).sort((a, b) => a.date.localeCompare(b.date)).map(t => `<option value="${esc(t.id)}" ${t.id === l.tid ? 'selected' : ''}>${esc(t.id)} · ${invDateLabel(t.date)} · ${(+t.tonnes).toFixed(2)} t${t.order ? ' · ' + esc(t.order) : ''}</option>`).join('');
+  const body = INV.up.map((inv, i) => inv.err ? `<div style="background:#fee2e2;color:#b91c1c;padding:8px 12px;border-radius:8px;margin-bottom:10px"><b>${esc(inv.file)}</b>: ${esc(inv.err)}</div>` : `
+    <div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;margin-bottom:12px">
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:baseline"><b style="font-size:15px">${esc(inv.carrier)} · invoice ${esc(inv.no)}</b><span style="color:var(--muted)">${invDateLabel(inv.date)} · ${esc(inv.file)}</span><span style="flex:1"></span>
+        <span style="font-weight:600;color:${inv.totalOk ? INV_COL.ok : INV_COL.check}">${inv.total != null ? 'Invoice ' + invMoney(inv.total) + ' ex GST · lines add to ' + invMoney(inv.sum) + (inv.totalOk ? ' ✓' : ' ⚠') : 'Invoice total not read, lines add to ' + invMoney(inv.sum)}</span></div>
+      ${inv.warn.map(w => `<div style="color:#b45309;font-size:13px;margin-top:4px">⚠ ${esc(w)}</div>`).join('')}
+      <table class="sheet" style="margin-top:8px;width:100%"><thead><tr><th></th><th>Line</th><th>Ticket</th><th style="text-align:right">Tonnes</th><th style="text-align:right">Cost</th><th style="text-align:right">Fuel levy</th></tr></thead><tbody>
+      ${inv.lines.map((l, j) => `<tr><td><input type="checkbox" ${l.on ? 'checked' : ''} ${l.tid ? '' : 'disabled'} onchange="INV.up[${i}].lines[${j}].on=this.checked"></td>
+        <td style="white-space:normal">${esc(l.label)}${l.date ? '<br><small style="color:var(--muted)">' + invDateLabel(l.date) + '</small>' : ''}${l.warnTxt ? '<br><small style="color:#b45309">' + esc(l.warnTxt) + '</small>' : ''}</td>
+        <td><select onchange="invUpSel(${i},${j},this.value)" style="max-width:260px">${opt(inv, l)}</select></td>
+        <td style="text-align:right">${l.invT != null ? (+l.invT).toFixed(2) : ''}</td><td style="text-align:right">${invMoney(l.cost)}</td><td style="text-align:right">${invMoney(l.levy)}${l.pct != null ? '<br><small style="color:var(--muted)">' + l.pct + '%</small>' : l.cost ? '<br><small style="color:var(--muted)">' + (l.levy / l.cost * 100).toFixed(1) + '%</small>' : ''}</td></tr>`).join('')}</tbody></table></div>`).join('');
+  m.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:900px;width:100%;padding:16px 18px;box-shadow:0 10px 40px rgba(0,0,0,.3)"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0">Invoices read from the PDFs</h3><span style="flex:1"></span><button onclick="invUpClose()">Cancel</button></div>
+    <p style="color:var(--muted);font-size:13px;margin:6px 0 12px">Only the figures are kept, the PDFs are not stored. Tick the lines you want filled into the tickets.</p>${body}
+    <div style="text-align:right"><button class="primary" onclick="invUpApply()">Fill in the ticked lines</button></div></div>`;
+}
+function invUpClose(){ INV.up = null; const m = document.getElementById('iv-up'); if (m) m.remove(); }
+function invUpSel(i, j, v){ const inv = INV.up[i], l = inv.lines[j]; l.tid = v; const t = v && inv.pool.find(x => x.id === v); l.warnTxt = t && t.inv && t.inv !== inv.no ? 'Ticket already has invoice ' + t.inv : ''; l.on = !!t && !l.warnTxt; invUpShow(); }
+function invUpApply(){
+  let n = 0; const touched = new Set();
+  (INV.up || []).forEach(inv => { if (inv.err) return; inv.lines.forEach(l => { if (!l.on || !l.tid) return; const f = invFind(l.tid); if (!f) return; const t = f.t;
+    t.inv = inv.no; t.invDate = inv.date; if (l.invT != null) t.invT = l.invT; if (l.cost != null) t.cost = l.cost; if (l.levy != null) t.levy = l.levy; if (l.note && !t.note) t.note = l.note; touched.add(f.ym); n++; }); });
+  touched.forEach(ym => invSave(ym)); const first = [...touched].sort()[0]; if (first && !touched.has(INV.ym)) INV.ym = first;
+  invUpClose(); invMain(); document.getElementById('iv-msg').textContent = n ? n + ' ticket' + (n > 1 ? 's' : '') + ' filled in from the invoices. Check the Result column.' : 'Nothing was ticked, no tickets changed.';
 }
 
 /* ---------- export ---------- */
