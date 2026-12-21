@@ -17,17 +17,22 @@ service cloud.firestore {
         && request.auth.token.email.lower() in invoiceUsers();
     }
     // SITE DASHBOARDS (Sites tab). Read-only. Everyone on invoiceUsers() sees every site; everyone else on a password account
-    // sees only the sites listed for their email below (lower case email -> site codes: MRF, CA, SF, GV, BB).
+    // sees only the sites that list their email below. One list per site, lower case emails; leave a list as [] for nobody.
     // The Raspberry Pi writes these with its service account. Revenue figures are part of each site's data.
-    function siteAccess() { return {
-      'admin@mrflife.com.au'': ['CA', 'SF'],
-      'admin@mrflife.com.au'': ['MRF']
-    }; }
+    function siteMRF() { return ['another.person@cairns.qld.gov.au']; }
+    function siteCA()  { return ['site.person@cairns.qld.gov.au']; }
+    function siteSF()  { return ['site.person@cairns.qld.gov.au']; }
+    function siteGV()  { return []; }
+    function siteBB()  { return []; }
+    function siteAllowed(site, email) {
+      return (site == 'MRF' && email in siteMRF()) || (site == 'CA' && email in siteCA()) || (site == 'SF' && email in siteSF())
+          || (site == 'GV' && email in siteGV()) || (site == 'BB' && email in siteBB());
+    }
     match /sitestats/{docId} {
       allow read: if request.auth != null
         && request.auth.token.firebase.sign_in_provider == 'password'
         && (request.auth.token.email.lower() in invoiceUsers()
-            || docId.split('-')[0] in siteAccess().get(request.auth.token.email.lower(), []));
+            || siteAllowed(docId.split('-')[0], request.auth.token.email.lower()));
     }
     match /{collection}/{docId} {
       allow read: if request.auth != null

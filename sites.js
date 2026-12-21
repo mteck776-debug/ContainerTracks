@@ -54,7 +54,7 @@ async function stProbe(){      // which sites may this account read? (the rules 
 async function stDraw(){
   const root = document.getElementById('sites'); if (!root) return;
   if (!SITES.ok){ root.innerHTML = '<div class="panel">Loading…</div>'; await stProbe(); if (!document.getElementById('sites')) return; }
-  if (!SITES.ok.length){ root.innerHTML = `<div class="panel"><h2 style="margin-top:0">🏭 Sites</h2><p><b>${esc(CLOUD.auth.currentUser.email)} isn't set up to see any site yet.</b></p><p style="color:var(--muted)">Ask the person who looks after MRF Life to add your email to <code>siteAccess</code> in firestore.rules.</p><button onclick="invSignOut()">Sign out</button></div>`; return; }
+  if (!SITES.ok.length){ root.innerHTML = `<div class="panel"><h2 style="margin-top:0">🏭 Sites</h2><p><b>${esc(CLOUD.auth.currentUser.email)} isn't set up to see any site yet.</b></p><p style="color:var(--muted)">Ask the person who looks after MRF Life to add your email to that site's list (siteMRF, siteCA ...) in firestore.rules.</p><button onclick="invSignOut()">Sign out</button></div>`; return; }
   if (!SITES.ok.includes(SITES.site)) SITES.site = SITES.ok[0];
   const tok = ++SITES.busy, { site, period } = SITES, r = stRange(period), pa = stAddMonths(r.a, -r.shift), pb = stAddMonths(r.b, -r.shift);
   const head = () => `<div class="panel" style="padding:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">🏭 Sites <small style="font-weight:400;color:var(--muted)">figures from naus</small></h2><span style="flex:1"></span>
