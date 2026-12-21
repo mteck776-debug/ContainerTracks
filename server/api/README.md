@@ -24,7 +24,7 @@ Other commands: `passwd <email>`, `disable <email>`, `enable <email>`, `remove <
 Check it: `curl http://127.0.0.1:8787/health`  ->  `{"ok":true}`.   Logs: `journalctl -u mrf-api@$USER -f`.
 
 ## 2. Domain + Cloudflare Tunnel
-1. Buy a domain (e.g. mrflife.com.au) and add it to a free Cloudflare account (change the domain's nameservers to the two Cloudflare gives you).
+1. Buy a domain (e.g. mrflife.com) and add it to a free Cloudflare account (change the domain's nameservers to the two Cloudflare gives you).
 2. On the Pi:
 ```
 curl -L https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
@@ -32,24 +32,24 @@ echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudf
 sudo apt update && sudo apt install cloudflared
 cloudflared tunnel login
 cloudflared tunnel create mrf
-cloudflared tunnel route dns mrf api.mrflife.com.au
+cloudflared tunnel route dns mrf api.mrflife.com
 ```
 3. `sudo mkdir -p /etc/cloudflared`, then create `/etc/cloudflared/config.yml` (use the tunnel id printed by `create`):
 ```
 tunnel: <TUNNEL-ID>
 credentials-file: /home/<you>/.cloudflared/<TUNNEL-ID>.json
 ingress:
-  - hostname: api.mrflife.com.au
+  - hostname: api.mrflife.com
     service: http://127.0.0.1:8787
   - service: http_status:404
 ```
-4. `sudo cloudflared --config /etc/cloudflared/config.yml service install` then `curl https://api.mrflife.com.au/health`.
+4. `sudo cloudflared --config /etc/cloudflared/config.yml service install` then `curl https://api.mrflife.com/health`.
 5. In the Cloudflare dashboard for the domain: SSL/TLS = Full, and add a rate-limit/WAF rule if you like (free tier has basic ones).
 
 ## 3. Point the app at it
 Edit `pi-config.js` in the repo:
 ```
-window.PI_CONFIG = { url: 'https://api.mrflife.com.au', routes: ['invoices', 'sitestats'] };
+window.PI_CONFIG = { url: 'https://api.mrflife.com', routes: ['invoices', 'sitestats'] };
 ```
 Phase 1 moves just Invoices and Sites. Sign in with the accounts made by `admin.js` (Firebase email accounts are no longer used for those tabs).
 Later phases add more collection names to `routes` (trackers, cleanaway, allotrac, then the yard data). Removing a name sends it back to Firebase.
