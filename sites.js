@@ -4,7 +4,7 @@
      rows = [day, direction IN/OUT, category, product, tickets, tonnes, revenue ex tax].
    - Same email + password sign-in and allow-list as the Invoices tab (revenue is on it), see firestore.rules.
    =========================================================================== */
-const SITES = { site: 'MRF', period: 'm0', dir: 'all', cache: {}, err: '', busy: 0 };
+const SITES = { site: 'MRF', period: 'm0', dir: 'all', cache: {}, err: '', busy: 0, ok: null };
 const SITE_LIST = [['MRF', 'Materials Recovery Facility'], ['CA', 'Portsmith Transfer Station'], ['SF', 'Smithfield Transfer Station'], ['GV', 'Gordonvale Transfer Station'], ['BB', 'Babinda Transfer Station']];
 const SITE_PERIODS = [['m0', 'This month'], ['m1', 'Last month'], ['q', 'Last 3 months'], ['fy', 'This financial year'], ['y12', 'Last 12 months']];
 const SITE_IN = '#257de0', SITE_OUT = '#f47230';
@@ -23,7 +23,7 @@ function stRange(p){
 const stMonths = (a, b) => { const out = []; let c = a.slice(0, 7); while (c <= b.slice(0, 7)){ out.push(c); c = stAddMonths(c + '-01', 1).slice(0, 7); } return out; };
 const stT = n => (+n || 0).toLocaleString('en-AU', { maximumFractionDigits: 1 }) + ' t';
 
-function sitesAuth(u){ if (!(u && !u.isAnonymous)) SITES.cache = {}; if (view === 'sites') renderSites(); }
+function sitesAuth(u){ if (!(u && !u.isAnonymous)){ SITES.cache = {}; SITES.ok = null; } if (view === 'sites') renderSites(); }
 function renderSites(){
   const el = $('#main');
   if (!CLOUD){ el.innerHTML = '<div class="panel"><h2>Sites</h2><p>This needs the shared Firebase database (firebase-config.js).</p></div>'; return; }
@@ -46,12 +46,20 @@ function stDelta(cur, prev, money){
   const p = (cur - prev) / prev * 100, up = p >= 0;
   return `<span style="color:${Math.abs(p) < 0.5 ? 'var(--muted)' : up ? '#15803d' : '#b45309'}">${up ? '▲' : '▼'} ${Math.abs(p).toFixed(1)}%</span> <span style="color:var(--muted)">vs ${money ? invMoney(prev) : stT(prev)}</span>`;
 }
+async function stProbe(){      // which sites may this account read? (the rules decide; a denied read throws permission-denied)
+  const ym = stIso(new Date()).slice(0, 7), ok = [];
+  await Promise.all(SITE_LIST.map(async ([c]) => { try { await CLOUD.F.getDoc(CLOUD.F.doc(CLOUD.db, 'sitestats', c + '-' + ym)); ok.push(c); } catch (e){ if (!(e && e.code === 'permission-denied')) ok.push(c); } }));
+  SITES.ok = SITE_LIST.map(x => x[0]).filter(c => ok.includes(c));
+}
 async function stDraw(){
   const root = document.getElementById('sites'); if (!root) return;
+  if (!SITES.ok){ root.innerHTML = '<div class="panel">Loading…</div>'; await stProbe(); if (!document.getElementById('sites')) return; }
+  if (!SITES.ok.length){ root.innerHTML = `<div class="panel"><h2 style="margin-top:0">🏭 Sites</h2><p><b>${esc(CLOUD.auth.currentUser.email)} isn't set up to see any site yet.</b></p><p style="color:var(--muted)">Ask the person who looks after MRF Life to add your email to <code>siteAccess</code> in firestore.rules.</p><button onclick="invSignOut()">Sign out</button></div>`; return; }
+  if (!SITES.ok.includes(SITES.site)) SITES.site = SITES.ok[0];
   const tok = ++SITES.busy, { site, period } = SITES, r = stRange(period), pa = stAddMonths(r.a, -r.shift), pb = stAddMonths(r.b, -r.shift);
   const head = () => `<div class="panel" style="padding:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">🏭 Sites <small style="font-weight:400;color:var(--muted)">figures from naus</small></h2><span style="flex:1"></span>
       <small style="color:var(--muted)">${esc(CLOUD.auth.currentUser.email)}</small><button onclick="SITES.cache={};stDraw()">Refresh</button><button onclick="invSignOut()">Sign out</button></div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${SITE_LIST.map(([c, n]) => `<button class="${c === site ? 'primary' : ''}" onclick="SITES.site='${c}';stDraw()" title="${esc(n)}">${c}</button>`).join('')}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${SITE_LIST.filter(([c]) => SITES.ok.includes(c)).map(([c, n]) => `<button class="${c === site ? 'primary' : ''}" onclick="SITES.site='${c}';stDraw()" title="${esc(n)}">${c}</button>`).join('')}
       <span style="flex:1"></span><select onchange="SITES.period=this.value;stDraw()">${SITE_PERIODS.map(([v, l]) => `<option value="${v}" ${v === period ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     <div style="margin-top:6px;color:var(--muted);font-size:13px">${esc(SITE_LIST.find(x => x[0] === site)[1])} · ${invDateLabel(r.a)} to ${invDateLabel(r.b)} ${r.b.slice(0, 4)}</div></div>`;
   root.innerHTML = head() + '<div class="panel">Loading…</div>';

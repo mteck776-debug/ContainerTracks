@@ -16,11 +16,18 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider == 'password'
         && request.auth.token.email.lower() in invoiceUsers();
     }
-    // SITE DASHBOARDS (Sites tab): same people as Invoices, read-only. The Raspberry Pi writes them with its service account.
+    // SITE DASHBOARDS (Sites tab). Read-only. Everyone on invoiceUsers() sees every site; everyone else on a password account
+    // sees only the sites listed for their email below (lower case email -> site codes: MRF, CA, SF, GV, BB).
+    // The Raspberry Pi writes these with its service account. Revenue figures are part of each site's data.
+    function siteAccess() { return {
+      'site.person@cairns.qld.gov.au': ['CA', 'SF'],
+      'another.person@cairns.qld.gov.au': ['MRF']
+    }; }
     match /sitestats/{docId} {
       allow read: if request.auth != null
         && request.auth.token.firebase.sign_in_provider == 'password'
-        && request.auth.token.email.lower() in invoiceUsers();
+        && (request.auth.token.email.lower() in invoiceUsers()
+            || docId.split('-')[0] in siteAccess().get(request.auth.token.email.lower(), []));
     }
     match /{collection}/{docId} {
       allow read: if request.auth != null
