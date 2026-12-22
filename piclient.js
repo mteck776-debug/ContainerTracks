@@ -85,7 +85,7 @@
   const isPi = r => r && r.__pi;
 
   PI.wrap = ctx => {
-    const F = ctx.F, R = Object.create(F);
+    const F = ctx.F, R = {}; for (const k of Object.keys(F)) R[k] = F[k];      // plain copy: a Firebase module namespace is read-only, so it can't be extended in place
     R.collection = (db, name, ...rest) => PI.routes.has(name) && !rest.length ? piRef('col', name) : F.collection(db, name, ...rest);
     R.doc = (a, b, c, ...rest) => isPi(a) ? piRef('doc', a.col, b) : (PI.routes.has(b) && c !== undefined && !rest.length) ? piRef('doc', b, c) : F.doc(a, b, c, ...rest);
     R.getDoc = async (ref, ...o) => { if (!isPi(ref)) return F.getDoc(ref, ...o); const j = await http('GET', `/d/${ref.col}/${encodeURIComponent(ref.id)}`); return docSnap(ref, j.exists ? j.data : null); };
