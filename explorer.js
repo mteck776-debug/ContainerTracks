@@ -6,7 +6,7 @@
    =========================================================================== */
 const EXD = { meta: null, cfg: null, res: null, busy: false, err: '', saved: [], active: '', open: { cols: false }, sort: null, last: '' };
 const EX_PRESETS = [['m0', 'This month'], ['m1', 'Last month'], ['q', 'Last 3 months'], ['fy', 'This financial year'], ['lastfy', 'Last financial year'], ['y12', 'Last 12 months'], ['all', 'All time'], ['custom', 'Custom dates']];
-const EX_DIMS = { site: 'Site', day: 'Day', week: 'Week (Mon)', month: 'Month', fy: 'Financial year', year: 'Year', hour: 'Hour of day', weekday: 'Weekday' };
+const EX_DIMS = { all: 'Everything (one total)', site: 'Site', day: 'Day', week: 'Week (Mon)', month: 'Month', fy: 'Financial year', year: 'Year', hour: 'Hour of day', weekday: 'Weekday' };
 const EX_FN = [['sum', 'Total'], ['avg', 'Average'], ['count', 'Number of tickets'], ['countd', 'Distinct count'], ['min', 'Smallest'], ['max', 'Largest'], ['wavg', 'Ratio (A per B)']];
 const EX_LABEL = { TicketNumber: 'Ticket no.', DateIn: 'Date/time in', DateOut: 'Date/time out', ClientName: 'Customer', ClientAccountNumber: 'Customer account', CarrierName: 'Carrier', ClientOrderNumber: 'Order no.', LicensePlate: 'Rego',
   ProductName: 'Product', ProductCategory: 'Category', ProductGroup: 'Product group', Direction: 'In / Out', GrossWeight: 'Gross (kg)', TareWeight: 'Tare (kg)', NetWeight: 'Net (kg)', NettWeightTonnes: 'Net tonnes',
@@ -27,6 +27,18 @@ function exRange(c){
   if (c.preset === 'lastfy'){ const a = (m >= 6 ? y : y - 1) - 1; return [f(a, 6), exIso(new Date(a + 1, 6, 0, 12))]; }
   if (c.preset === 'y12') return [f(y, m - 11), today];
   return ['', ''];
+}
+/* type-to-search field picker: a text box with a list of every field; the stored value is the field's key */
+function exPick(list, sel, fn, ph){
+  const id = 'exdl' + (exPick.n = (exPick.n || 0) + 1), cur = (list.find(([v]) => v === sel) || [, ''])[1];
+  window.__exL = window.__exL || {}; window.__exL[id] = list;
+  return `<input list="${id}" value="${esc(cur)}" placeholder="${esc(ph || 'All — type to search…')}" style="min-width:210px" onfocus="this.select()" onchange="exPicked(this,'${id}',${fn})"><datalist id="${id}">${list.filter(([v]) => v).map(([, l]) => `<option value="${esc(l)}">`).join('')}</datalist>`;
+}
+function exPicked(el, id, fn){
+  const t = el.value.trim().toLowerCase(), list = window.__exL[id];
+  const hit = !t ? ['', ''] : list.find(([, l]) => l.toLowerCase() === t) || list.filter(([v]) => v).filter(([, l]) => l.toLowerCase().includes(t)).slice(0, 2).reduce((a, x, i, arr) => arr.length === 1 ? x : a, null);
+  if (!hit) { el.style.outline = '2px solid #d92d20'; el.title = 'No field matches'; return; }
+  fn(hit[0]);
 }
 const exOpts = (list, sel) => list.map(([v, l]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(l)}</option>`).join('');
 const exApi = (method, path, body) => window.PI && PI.api ? PI.api(method, path, body) : Promise.reject(new Error('The Pi data server is not turned on'));
@@ -60,7 +72,7 @@ function exSpec(){
   const c = EXD.cfg, [from, to] = exRange(c), filters = c.filters.filter(f => f.col && (['empty', 'notempty'].includes(f.op) || String(f.val ?? '') !== '')).map(f => ({ col: f.col, op: f.op, val: f.val }));
   if (c.dir !== 'all') filters.unshift({ col: 'Direction', op: 'eq', val: c.dir });
   const s = { sites: c.sites, from, to, filters };
-  if (c.mode === 'group'){ s.groupBy = c.groupBy.filter(Boolean); if (!s.groupBy.length) s.groupBy = ['month']; s.measures = c.measures.filter(m => m.fn === 'count' || m.col); s.orderBy = EXD.sort ? [EXD.sort] : []; s.limit = 10000; }
+  if (c.mode === 'group'){ s.groupBy = c.groupBy.filter(Boolean); if (!s.groupBy.length) s.groupBy = ['all']; s.measures = c.measures.filter(m => m.fn === 'count' || m.col); s.orderBy = EXD.sort ? [EXD.sort] : []; s.limit = 10000; }
   else { s.cols = c.cols; s.limit = 2000; s.offset = 0; s.orderBy = EXD.sort ? [EXD.sort] : []; }
   return s;
 }
@@ -72,7 +84,7 @@ async function exRun(){
 }
 
 const exFmt = (v, k) => v == null || v === '' ? '' : typeof v === 'number' ? v.toLocaleString('en-AU', { maximumFractionDigits: 2 }) : (/^\d+(\.\d+)?$/.test(String(v)) && EXD.meta && (EXD.meta.fields.find(f => f.name === k) || {}).numeric ? (+v).toLocaleString('en-AU', { maximumFractionDigits: 2 }) : String(v));
-function exHead(k, c){ const lab = EXD.cfg.mode === 'group' && c >= EXD.cfg.groupBy.filter(Boolean).length ? exMeasureLabel(EXD.cfg.measures.filter(m => m.fn === 'count' || m.col)[c - EXD.cfg.groupBy.filter(Boolean).length] || {}) : (k === '_site' ? 'Site' : exLabel(k)); return lab; }
+function exHead(k, c){ const lab = EXD.cfg.mode === 'group' && c >= Math.max(1, EXD.cfg.groupBy.filter(Boolean).length) ? exMeasureLabel(EXD.cfg.measures.filter(m => m.fn === 'count' || m.col)[c - EXD.cfg.groupBy.filter(Boolean).length] || {}) : (k === '_site' ? 'Site' : exLabel(k)); return lab; }
 
 function exDraw(){
   const root = $('#ex'); if (!root || !EXD.meta) return;
@@ -98,20 +110,20 @@ function exDraw(){
     <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
     <div><b>Filters</b> <button class="small" onclick="exAddFilter()">+ Add filter</button>
       ${c.filters.map((f, i) => `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
-        <select onchange="exFilter(${i},{col:this.value})">${exOpts([['', 'Choose a field…'], ...all], f.col)}</select>
+        ${exPick(all, f.col, `v=>exFilter(${i},{col:v})`, 'All — type to pick a field…')}
         <select onchange="exFilter(${i},{op:this.value})">${exOpts([['eq', 'is'], ['ne', 'is not'], ['in', 'is one of (a, b, c)'], ['nin', 'is none of'], ['contains', 'contains'], ['starts', 'starts with'], ['gt', 'more than'], ['ge', 'at least'], ['lt', 'less than'], ['le', 'at most'], ['empty', 'is blank'], ['notempty', 'is not blank']], f.op)}</select>
         ${['empty', 'notempty'].includes(f.op) ? '' : `<input value="${esc(f.val ?? '')}" placeholder="value" onchange="exFilter(${i},{val:this.value})" style="min-width:160px">`}
         <button class="small" onclick="exDelFilter(${i})" title="Remove">✕</button></div>`).join('')}</div>
     ${c.mode === 'group' ? `<hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
-      <div><b>Group by</b> <small class="muted">(up to 3)</small>${[0, 1, 2].map(i => `<div style="margin-top:6px"><select onchange="exGroup(${i},this.value)" style="width:100%">${exOpts(dimOpts, c.groupBy[i] || '')}</select></div>`).join('')}</div>
+      <div><b>Group by</b> <small class="muted">(up to 3)</small>${[0, 1, 2].map(i => `<div style="margin-top:6px">${exPick(dimOpts, c.groupBy[i] || '', `v=>exGroup(${i},v)`, i ? '(none)' : 'Everything (one total) — type to pick…')}</div>`).join('')}</div>
       <div><b>Measures</b> <button class="small" onclick="exAddMeasure()">+ Add</button>
         ${c.measures.map((m, i) => `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
           <select onchange="exMeasure(${i},{fn:this.value})">${exOpts(EX_FN, m.fn)}</select>
-          ${m.fn === 'count' ? '' : `<select onchange="exMeasure(${i},{col:this.value})">${exOpts(m.fn === 'countd' ? [['', 'field…'], ...all] : [['', 'field…'], ...num], m.col || '')}</select>`}
-          ${m.fn === 'wavg' ? `<span class="muted">per</span><select onchange="exMeasure(${i},{by:this.value})">${exOpts([['', 'field…'], ...num], m.by || '')}</select>` : ''}
+          ${m.fn === 'count' ? '' : `${exPick(m.fn === 'countd' ? all : num, m.col || '', `v=>exMeasure(${i},{col:v})`, 'field — type to search…')}`}
+          ${m.fn === 'wavg' ? `<span class="muted">per</span>${exPick(num, m.by || '', `v=>exMeasure(${i},{by:v})`, 'field…')}` : ''}
           <button class="small" onclick="exDelMeasure(${i})" title="Remove">✕</button></div>`).join('')}
-        <small class="muted">Ratio: e.g. Total ex tax per Net tonnes = average $ per tonne.</small></div>
+        <small class="muted">Leave Group by empty for one grand total. Ratio: e.g. Total ex tax per Net tonnes = average $ per tonne.</small></div>
     </div>` : `<hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
     <details ${EXD.open.cols ? 'open' : ''} ontoggle="EXD.open.cols=this.open"><summary><b>Columns</b> (${c.cols.length})</summary>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:2px 10px;margin-top:8px;max-height:260px;overflow:auto">${all.map(([k, l]) => `<label style="font-weight:400"><input type="checkbox" ${c.cols.includes(k) ? 'checked' : ''} onchange="exCol('${k}',this.checked)"> ${esc(l)}</label>`).join('')}</div></details>`}
@@ -123,7 +135,7 @@ function exDraw(){
 function exOut(){
   if (EXD.err) return `<div class="panel" style="color:#b91c1c"><b>${esc(EXD.err)}</b></div>`;
   const r = EXD.res; if (!r) return '<div class="panel muted">Running…</div>';
-  const c = EXD.cfg, grp = c.mode === 'group', nk = grp ? c.groupBy.filter(Boolean).length : 0, stale = EXD.resCfg !== JSON.stringify(EXD.cfg) ? '<small style="color:#b45309">Settings changed since this ran: press Run report.</small>' : '';
+  const c = EXD.cfg, grp = c.mode === 'group', nk = grp ? Math.max(1, c.groupBy.filter(Boolean).length) : 0, stale = EXD.resCfg !== JSON.stringify(EXD.cfg) ? '<small style="color:#b45309">Settings changed since this ran: press Run report.</small>' : '';
   const heads = r.keys.map((k, i) => `<th style="cursor:pointer;white-space:nowrap${grp && i >= nk ? ';text-align:right' : ''}" onclick="exSort('${esc(k)}')">${esc(exHead(k, i))}${EXD.sort && EXD.sort.key === k ? (EXD.sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('');
   const numCol = i => grp ? i >= nk : (EXD.meta.fields.find(f => f.name === r.keys[i]) || {}).numeric;
   const body = r.rows.map(row => `<tr>${row.map((v, i) => `<td style="white-space:nowrap${numCol(i) ? ';text-align:right' : ''}">${esc(grp && i >= nk ? exFmt(v) : exFmt(v, r.keys[i]))}</td>`).join('')}</tr>`).join('');
@@ -135,7 +147,7 @@ function exOut(){
     <div class="tbl-wrap" style="overflow:auto;max-height:70vh"><table class="rpt"><thead><tr>${heads}</tr></thead><tbody>${body || '<tr><td class="muted">Nothing matches.</td></tr>'}${tot}</tbody></table></div></div>`;
 }
 function exChart(r, nk){
-  if (!r.rows.length || !nk || c_none()) return '';
+  if (!r.rows.length || !nk || c_none() || (r.keys[0] === "all")) return "";
   const blank = v => (v == null || v === '') ? '(blank)' : v; r.rows.forEach(x => { x[0] = blank(x[0]); if (nk > 1) x[1] = blank(x[1]); });
   const first = r.rows.map(x => x[0]), cats = [...new Set(first)], second = nk > 1 ? [...new Set(r.rows.map(x => x[1]))] : [null], mi = nk;   // chart the first measure
   const series = second.length <= 8 ? second : [null], by = new Map(); r.rows.forEach(x => { const k = x[0] + '\u0001' + (series[0] === null ? '' : x[1]); by.set(k, (by.get(k) || 0) + (+x[mi] || 0)); });
@@ -166,7 +178,7 @@ function exCol(k, on){ const c = EXD.cfg; c.cols = on ? [...c.cols, k] : c.cols.
 function exSort(k){ const s = EXD.sort; EXD.sort = s && s.key === k ? (s.dir === 'desc' ? { key: k, dir: 'asc' } : null) : { key: k, dir: 'desc' }; exRun(); }
 function exReset(){ EXD.cfg = exDefault(); EXD.active = ''; EXD.sort = null; exSave(); exRun(); }
 function exCsv(){
-  const r = EXD.res; if (!r) return; const grp = EXD.cfg.mode === 'group', nk = grp ? EXD.cfg.groupBy.filter(Boolean).length : 0;
+  const r = EXD.res; if (!r) return; const grp = EXD.cfg.mode === 'group', nk = grp ? Math.max(1, EXD.cfg.groupBy.filter(Boolean).length) : 0;
   const q = v => { v = v == null ? '' : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   const lines = [r.keys.map((k, i) => q(exHead(k, i))).join(',')].concat(r.rows.map(row => row.map(q).join(',')));
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' })); a.download = 'naus-report-' + exIso(new Date()) + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
