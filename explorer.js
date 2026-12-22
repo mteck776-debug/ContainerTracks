@@ -86,7 +86,7 @@ async function exRun(){
   EXD.busy = false; exDraw();
 }
 
-const exFmt = (v, k) => v == null || v === '' ? '' : (k === 'day' && /^\d{4}-\d\d-\d\d$/.test(v)) ? v.split('-').reverse().join('/') : typeof v === 'number' ? v.toLocaleString('en-AU', { maximumFractionDigits: 2 }) : (/^\d+(\.\d+)?$/.test(String(v)) && EXD.meta && (EXD.meta.fields.find(f => f.name === k) || {}).numeric ? (+v).toLocaleString('en-AU', { maximumFractionDigits: 2 }) : String(v));
+const exFmt = (v, k) => v == null || v === '' ? '' : (k === 'site' && v === 'CA') ? 'PTS' : (k === 'day' && /^\d{4}-\d\d-\d\d$/.test(v)) ? v.split('-').reverse().join('/') : typeof v === 'number' ? v.toLocaleString('en-AU', { maximumFractionDigits: 2 }) : (/^\d+(\.\d+)?$/.test(String(v)) && EXD.meta && (EXD.meta.fields.find(f => f.name === k) || {}).numeric ? (+v).toLocaleString('en-AU', { maximumFractionDigits: 2 }) : String(v));
 function exHead(k, c){ const lab = EXD.cfg.mode === 'group' && c >= Math.max(1, EXD.cfg.groupBy.filter(Boolean).length) ? exMeasureLabel(EXD.cfg.measures.filter(m => m.fn === 'count' || m.col)[c - Math.max(1, EXD.cfg.groupBy.filter(Boolean).length)] || {}) : (k === '_site' ? 'Site' : exLabel(k)); return lab; }
 
 function exDraw(){
@@ -97,14 +97,14 @@ function exDraw(){
   const sav = EXD.saved.map(r => `<button class="small ${EXD.active === r.id ? 'primary' : ''}" onclick="exLoad('${esc(r.id)}')">${esc(r.name || r.id)}</button>`).join(' ');
   root.innerHTML = `
   <div class="panel noprint" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-    <h2 style="margin:0">📊 Data</h2>${window.accAvatarHTML ? accAvatarHTML(u, 30) : ''}<small class="muted">${esc(u.name || u.email)} · ${EXD.meta.sites.map(s => esc(s.site) + ' ' + (s.tickets || 0).toLocaleString('en-AU') + ' tickets').join(' · ')}</small>
+    <h2 style="margin:0">📊 Data</h2>${window.accAvatarHTML ? accAvatarHTML(u, 30) : ''}<small class="muted">${esc(u.name || u.email)} · ${EXD.meta.sites.map(s => esc(siteName(s.site)) + ' ' + (s.tickets || 0).toLocaleString('en-AU') + ' tickets').join(' · ')}</small>
     <span style="flex:1"></span><button class="small ${EXD.pts ? 'primary' : ''}" onclick="exPtsToggle()" title="Portsmith payments for this week, converted and saved every hour on the Pi">PTS Payment Summary</button><button class="small" onclick="exTemplate('crs')" title="One line per CRS delivery: site, ticket, order, date, time, rego, vehicle, source, product, destination, customer, weights">CRS deliveries report</button><button class="small" onclick="exReset()">New report</button><button class="small" onclick="invSignOut()">Sign out</button>
   </div>
   ${EXD.pts ? exPtsHTML() : ''}
   <div class="panel noprint" ${sav ? '' : 'style="display:none"'}><b>Saved reports</b> &nbsp;${sav}</div>
   <div class="panel noprint">
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px">
-      <div><label>Sites</label><div style="display:flex;gap:6px;flex-wrap:wrap">${allowed.map(s => `<button class="small ${c.sites.length ? (c.sites.includes(s) ? 'primary' : '') : 'primary'}" onclick="exSite('${s}')">${s}</button>`).join('')}</div>
+      <div><label>Sites</label><div style="display:flex;gap:6px;flex-wrap:wrap">${allowed.map(s => `<button class="small ${c.sites.length ? (c.sites.includes(s) ? 'primary' : '') : 'primary'}" onclick="exSite('${s}')">${siteName(s)}</button>`).join('')}</div>
         <small class="muted">${c.sites.length ? '' : 'All sites you can see'}</small>
         <label style="margin-top:8px">In / Out</label><div style="display:flex;gap:6px">${[['all', 'Both'], ['IN', 'In'], ['OUT', 'Out']].map(([v, l]) => `<button class="small ${c.dir === v ? 'primary' : ''}" onclick="exSet({dir:'${v}'},true)">${l}</button>`).join('')}</div></div>
       <div><label>Dates</label>
@@ -201,9 +201,10 @@ async function exPtsLoad(){
   try { const r = await exApi('GET', '/c/ptsSnapshots'); EXD.ptsDocs = r.docs.map(d => ({ id: d.id, ...d.data })); EXD.ptsErr = ''; }
   catch (e){ EXD.ptsErr = e.message || String(e); EXD.ptsDocs = []; }
   if (!EXD.ptsSel) EXD.ptsSel = 'latest';
-  exDraw();
+  exPtsRedraw();
 }
-function exPtsPick(id){ EXD.ptsSel = id; exDraw(); }
+function exPtsRedraw(){ const el = document.getElementById('st-pts'); if (el && typeof view !== 'undefined' && view === 'sites') el.innerHTML = exPtsHTML(); else exDraw(); }
+function exPtsPick(id){ EXD.ptsSel = id; exPtsRedraw(); }
 const exPtsStamps = () => (EXD.ptsDocs || []).filter(d => /^\d{4}-\d\d-\d\dT\d\d$/.test(d.id)).sort((a, b) => b.id.localeCompare(a.id));
 function exPtsCsv(){
   const d = (EXD.ptsDocs || []).find(x => x.id === (EXD.ptsSel || 'latest')); if (!d) return;
@@ -230,7 +231,7 @@ function exReset(){ EXD.cfg = exDefault(); EXD.active = ''; EXD.sort = null; exS
 function exCsv(){
   const r = EXD.res; if (!r) return; const grp = EXD.cfg.mode === 'group', nk = grp ? Math.max(1, EXD.cfg.groupBy.filter(Boolean).length) : 0;
   const q = v => { v = v == null ? '' : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const lines = [r.keys.map((k, i) => q(exHead(k, i))).join(',')].concat(r.rows.map(row => row.map((v, i) => q(r.keys[i] === 'day' ? exFmt(v, 'day') : v)).join(',')));
+  const lines = [r.keys.map((k, i) => q(exHead(k, i))).join(',')].concat(r.rows.map(row => row.map((v, i) => q(r.keys[i] === 'day' || r.keys[i] === 'site' ? exFmt(v, r.keys[i]) : v)).join(',')));
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' })); a.download = 'naus-report-' + exIso(new Date()) + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 async function exSaveReport(){

@@ -44,7 +44,7 @@ function accDraw(){
         ${accAv(x, 48)}<div style="min-width:0;flex:1">
           <div style="font-weight:700">${esc(x.name || x.email)} ${x.disabled ? accPill('Turned off', '#fee2e2') : ''}</div>
           <small class="muted" style="word-break:break-all">${esc(x.email)}</small>
-          <div style="display:flex;gap:5px;flex-wrap:wrap;margin:6px 0">${accPill(x.role === 'admin' ? 'Admin' : 'Site account', x.role === 'admin' ? '#ffe9d6' : '#e8eef7')}${x.role === 'site' ? x.sites.map(s => accPill(esc(s))).join('') : accPill('All sites')}</div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;margin:6px 0">${accPill(x.role === 'admin' ? 'Admin' : 'Site account', x.role === 'admin' ? '#ffe9d6' : '#e8eef7')}${x.role === 'site' ? x.sites.map(s => accPill(esc(siteName(s)))).join('') : accPill('All sites')}</div>
           <div style="display:flex;gap:5px;flex-wrap:wrap">${x.tabs.map(t => accPill((ACC_TABS[t] || ['', t]).join(' '), '#eef6ee')).join('') || '<small class="muted">No screens</small>'}</div>
           <small class="muted">Last sign-in: ${ago(x.lastLogin)}</small>
         </div>
@@ -70,7 +70,7 @@ function accForm(){
       </div>
       ${self || !admin ? '' : `<div style="flex:1;min-width:280px;display:grid;gap:10px;align-content:start">
         <div><label>Role</label><select id="acc-role" onchange="accRole(this.value)"><option value="site" ${f.role === 'site' ? 'selected' : ''}>Site account: only the sites you tick</option><option value="admin" ${f.role === 'admin' ? 'selected' : ''}>Admin: all sites, can manage logins</option></select></div>
-        ${f.role === 'site' ? `<div><label>Sites they can see</label><div>${ACC.sites.map(s => ck('acc-s-' + s, f.sites.includes(s), s)).join('')}</div></div>` : ''}
+        ${f.role === 'site' ? `<div><label>Sites they can see</label><div>${ACC.sites.map(s => ck('acc-s-' + s, f.sites.includes(s), siteName(s))).join('')}</div></div>` : ''}
         <div><label>Screens they can open</label><div>${ACC.tabs.map(t => ck('acc-t-' + t, f.tabs.includes(t), (ACC_TABS[t] || ['', t]).join(' '))).join('<br>')}</div></div>
         ${f.isNew ? '' : `<div>${ck('acc-off', f.disabled, 'Turn this login off (can\u2019t sign in)', f.email === me.email ? 'disabled' : '')}</div>`}
       </div>`}

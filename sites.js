@@ -1,5 +1,5 @@
 /* ===========================================================================
-   Sites: one dashboard per site (BB, CA, GV, MRF, SF) from the naus archive on the Pi.
+   Sites: one dashboard per site (BB, PTS, GV, MRF, SF) from the naus archive on the Pi.
    - naus_site_stats.py (Pi) writes Firestore docs "sitestats/<SITE>-<YYYY-MM>" = { json: {cols,rows} }
      rows = [day, direction IN/OUT, category, product, tickets, tonnes, revenue ex tax].
    - Same email + password sign-in and allow-list as the Invoices tab (revenue is on it), see firestore.rules.
@@ -59,7 +59,7 @@ async function stDraw(){
   const tok = ++SITES.busy, { site, period } = SITES, r = stRange(period), pa = stAddMonths(r.a, -r.shift), pb = stAddMonths(r.b, -r.shift);
   const head = () => `<div class="panel" style="padding:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">🏭 Sites <small style="font-weight:400;color:var(--muted)">figures from naus</small></h2><span style="flex:1"></span>
       ${window.accAvatarHTML ? accAvatarHTML(CLOUD.pauth.currentUser, 28) : ''}<small style="color:var(--muted)">${esc(CLOUD.pauth.currentUser.name || CLOUD.pauth.currentUser.email)}</small><button onclick="SITES.cache={};stDraw()">Refresh</button><button onclick="invSignOut()">Sign out</button></div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${SITE_LIST.filter(([c]) => SITES.ok.includes(c)).map(([c, n]) => `<button class="${c === site ? 'primary' : ''}" onclick="SITES.site='${c}';stDraw()" title="${esc(n)}">${c}</button>`).join('')}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${SITE_LIST.filter(([c]) => SITES.ok.includes(c)).map(([c, n]) => `<button class="${c === site ? 'primary' : ''}" onclick="SITES.site='${c}';stDraw()" title="${esc(n)}">${siteName(c)}</button>`).join('')}
       <span style="flex:1"></span><select onchange="SITES.period=this.value;stDraw()">${SITE_PERIODS.map(([v, l]) => `<option value="${v}" ${v === period ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     <div style="margin-top:6px;color:var(--muted);font-size:13px">${esc(SITE_LIST.find(x => x[0] === site)[1])} · ${invDateLabel(r.a)} to ${invDateLabel(r.b)} ${r.b.slice(0, 4)}</div></div>`;
   root.innerHTML = head() + '<div class="panel">Loading…</div>';
@@ -70,15 +70,16 @@ async function stDraw(){
     const perm = e && e.code === 'permission-denied';
     root.innerHTML = head() + `<div class="panel">${perm ? `<p><b>Signed in as ${esc(CLOUD.pauth.currentUser.email)}, but Firebase won't let this account read the site figures.</b></p><p>Publish the latest <code>firestore.rules</code> (it adds <code>sitestats</code>) and make sure this email is on the <code>invoiceUsers</code> list.</p>` : `<p>${esc(e.message || e)}</p>`}</div>`; return; }
   if (tok !== SITES.busy) return;
-  if (!rows.length){ root.innerHTML = head() + `<div class="panel"><p>No figures for ${esc(site)} in this period yet.</p><p style="color:var(--muted)">They come from the Raspberry Pi: <code>.venv/bin/python naus_site_stats.py --months 14</code> fills them in, then it keeps them up to date every hour.</p></div>`; return; }
+  if (!rows.length){ root.innerHTML = head() + `<div class="panel"><p>No figures for ${esc(siteName(site))} in this period yet.</p><p style="color:var(--muted)">They come from the Raspberry Pi: <code>.venv/bin/python naus_site_stats.py --months 14</code> fills them in, then it keeps them up to date every hour.</p></div>`; return; }
   const s = stSum(rows), p = stSum(prev), card = (l, v, d) => `<div style="flex:1;min-width:170px;background:#fff;border-radius:10px;padding:10px 14px;box-shadow:var(--shadow)"><div style="font-size:12px;color:var(--muted)">${l}</div><div style="font-size:24px;font-weight:700">${v}</div><div style="font-size:12px;margin-top:2px">${d}</div></div>`;
   root.innerHTML = head() + `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
       ${card('<span style="color:' + SITE_IN + '">●</span> Tonnes in', stT(s.tin), stDelta(s.tin, p.tin))}${card('<span style="color:' + SITE_OUT + '">●</span> Tonnes out', stT(s.tout), stDelta(s.tout, p.tout))}
       ${card('Tickets', s.n.toLocaleString('en-AU'), stDelta(s.n, p.n).replace(/ t</g, '<'))}${card('Revenue ex tax', invMoney(s.rev), stDelta(s.rev, p.rev, true))}</div>
     <div class="panel" style="padding:12px"><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><b>Tonnes ${(stFromIso(r.b) - stFromIso(r.a)) / 864e5 > 62 ? 'per month' : 'per day'}</b><span style="flex:1"></span>
       <span><span style="color:${SITE_IN}">●</span> In</span><span><span style="color:${SITE_OUT}">●</span> Out</span></div><div id="st-chart" style="position:relative">${stChart(rows, r)}</div></div>
-    <div id="st-tables"></div><div id="st-tip" style="position:fixed;display:none;pointer-events:none;background:#101828;color:#fff;padding:6px 9px;border-radius:7px;font-size:12px;z-index:60;white-space:nowrap"></div>`;
+    ${site === 'CA' ? '<div id="st-pts"></div>' : ''}<div id="st-tables"></div><div id="st-tip" style="position:fixed;display:none;pointer-events:none;background:#101828;color:#fff;padding:6px 9px;border-radius:7px;font-size:12px;z-index:60;white-space:nowrap"></div>`;
   stTables(rows); stTip();
+  if (site === 'CA' && window.exPtsLoad && window.exPtsHTML){ if (EXD.ptsDocs) exPtsRedraw(); else exPtsLoad(); }
 }
 function stChart(rows, r){
   const monthly = (stFromIso(r.b) - stFromIso(r.a)) / 864e5 > 62, key = x => monthly ? x.d.slice(0, 7) : x.d, map = new Map();

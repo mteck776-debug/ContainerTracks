@@ -109,3 +109,6 @@
     return Object.assign({}, ctx, { F: R });
   };
 })();
+
+/* Site code shown to people: Portsmith is "CA" in naus but "PTS" everywhere here */
+window.siteName = c => c === 'CA' ? 'PTS' : c;
