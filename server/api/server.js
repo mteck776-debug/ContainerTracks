@@ -32,7 +32,7 @@ fs.mkdirSync(CFG.dataDir, { recursive: true, mode: 0o700 });
 
 /* ---------- which collections exist, and who may do what ---------- */
 const YARD = new Set(['bays', 'containers', 'prefixes', 'materials', 'trucks', 'history', 'settings', 'loads', 'crsSheets', 'nausButtons', 'nausSites', 'nausRequests', 'allotrac', 'cleanaway']);
-const PRIVATE = new Set(['invoices', 'sitestats', 'nausReports', 'ptsSnapshots']);
+const PRIVATE = new Set(['invoices', 'sitestats', 'nausReports', 'nausFolders', 'ptsSnapshots']);
 const NAUS = require('./naus');
 const SITES = ['BB', 'CA', 'GV', 'MRF', 'SF'];
 const ALL_TABS = ['daysheet', 'runsheet', 'cleanaway', 'yard', 'mrflots', 'lots', 'crs', 'invoices', 'sites', 'data', 'history', 'naus', 'setup'];   // 'accounts' is always admins only
@@ -66,7 +66,12 @@ function can(u, op, col, id) {            // op: 'read' | 'write'
   if (u.role === 'machine') return true;
   if (YARD.has(col)) return anyYard(u, op === 'write' ? 'edit' : 'view');       // the yard screens: each account / the not-signed-in visitor gets what the Accounts tab says
   if (col === 'invoices') return op === 'write' ? editTab(u, 'invoices') : hasTab(u, 'invoices');
-  if (col === 'nausReports') return op === 'write' ? editTab(u, 'data') : hasTab(u, 'data');      // saved report set-ups
+  if (col === 'nausReports') return op === 'write' ? editTab(u, 'data') : hasTab(u, 'data');      // saved report set-ups (who owns what is checked on the document, see reportRead / reportWrite)
+  if (col === 'nausFolders') {                                    // folder lists: your own, plus the shared one (only admins change that)
+    if (!hasTab(u, 'data')) return false; if (!id) return op === 'read';
+    const mine = id === folderKey(u.email), shared = id === 'shared';
+    return op === 'read' ? mine || shared : editTab(u, 'data') && (mine || (shared && u.role === 'admin'));
+  }
   if (col === 'ptsSnapshots') return op === 'read' && (hasTab(u, 'data') || hasTab(u, 'sites')) && siteScope(u).includes('CA');   // hourly PTS Payment Summary: only the Pi's helper writes
   if (col === 'sitestats') {
     if (op !== 'read' || !hasTab(u, 'sites')) return false;       // only the Pi's helpers write the figures
@@ -74,7 +79,18 @@ function can(u, op, col, id) {            // op: 'read' | 'write'
   }
   return false;
 }
-const reportOk = (u, d) => !d || !d.site || siteScope(u).includes(String(d.site));      // a saved report tied to a site is only for accounts that have that site
+const folderKey = email => 'u-' + String(email || '').toLowerCase().replace(/[^a-z0-9._-]/g, c => c === '@' ? '~at~' : '~' + c.charCodeAt(0).toString(16) + '~');
+const repSites = d => Array.isArray(d.sites) && d.sites.length ? d.sites.map(String) : d.site ? [String(d.site)] : [];
+function reportOk(u, d) {                                       // read: your own personal reports, and the default (shared) ones offered to a site you have
+  if (!d || u.role === 'machine') return true;
+  if (d.owner) return String(d.owner) === u.email;
+  const ss = repSites(d); return !ss.length || ss.some(x => siteScope(u).includes(x));
+}
+function reportWriteOk(u, id, d) {                              // write: a personal report only by its owner; a shared one only by an admin
+  if (!d || u.role === 'machine') return true;
+  if (d.owner) return String(d.owner) === u.email && String(id).startsWith(folderKey(u.email) + '--');
+  return u.role === 'admin';
+}
 function shape(u, col, data) {              // accounts without the revenue switch get the figures with the money zeroed
   if (col !== 'sitestats' || !data || permsOf(u).revenue) return data;
   try { const j = JSON.parse(data.json); (j.rows || []).forEach(r => { if (r.length > 6) r[6] = 0; }); return Object.assign({}, data, { json: JSON.stringify(j) }); } catch (e) { return data; }
@@ -217,7 +233,7 @@ function opWrite(u, ip, op, out) {      // out collects change notices, sent onl
   if (!COL_OK(col) || !ID_OK.test(String(id || ''))) throw Object.assign(new Error('bad path'), { code: 400 });
   if (!can(u, 'write', col, id)) throw Object.assign(new Error('forbidden'), { code: 403 });
   const row = q.get.get(col, id); const cur = row ? JSON.parse(row.data) : null;
-  if (col === 'nausReports' && u.role !== 'machine' && (!reportOk(u, cur) || (op.data && !reportOk(u, op.data)))) throw Object.assign(new Error('forbidden'), { code: 403 });
+  if (col === 'nausReports' && cur && !reportWriteOk(u, id, cur)) throw Object.assign(new Error('forbidden'), { code: 403 });
   if (op.ifRev !== undefined && (row ? row.rev : 0) !== op.ifRev) throw Object.assign(new Error('changed by someone else, try again'), { code: 409 });   // optimistic concurrency for read-modify-write clients
   let next;
   if (kind === 'delete') { q.del.run(col, id); if (col === 'invoices') audit(u.email, ip, 'delete', col, id); out.push([col, id, null]); return; }
@@ -225,6 +241,7 @@ function opWrite(u, ip, op, out) {      // out collects change notices, sent onl
   if (kind === 'set') next = op.merge && cur ? deepMerge(cur, resolveSentinels(op.data, cur)) : resolveSentinels(op.data, cur || {});
   else if (kind === 'update') { if (!cur) throw Object.assign(new Error('no such document'), { code: 404 }); next = applyPatchPaths(cur, op.data); }
   else throw Object.assign(new Error('bad op'), { code: 400 });
+  if (col === 'nausReports' && !reportWriteOk(u, id, next)) throw Object.assign(new Error('forbidden'), { code: 403 });
   const json = JSON.stringify(next);
   if (Buffer.byteLength(json) > CFG.maxDoc) throw Object.assign(new Error('document too large'), { code: 413 });
   q.put.run(col, id, json, Date.now());
@@ -387,7 +404,7 @@ wss.on('connection', ws => {
       const col = String(m.col || ''), id = m.id == null ? null : String(m.id);
       if (!COL_OK(col) || !can(user, 'read', col, id || undefined)) return ws.send(JSON.stringify({ t: 'err', sid: m.sid, code: 'permission-denied', as: user.role + (user.email ? ' ' + user.email : '') }));
       const s = { ws, sid: m.sid, col, id, user }; subs.add(s); mine.add(s);
-      let docs; if (id) { const r = q.get.get(col, id); docs = r ? [{ id, data: shape(user, col, JSON.parse(r.data)) }] : []; } else docs = q.all.all(col).filter(r => can(user, 'read', col, r.id)).map(r => ({ id: r.id, data: shape(user, col, JSON.parse(r.data)) })).filter(d => col !== 'nausReports' || reportOk(user, d.data));
+      let docs; if (id) { const r = q.get.get(col, id); docs = r && (col !== 'nausReports' || reportOk(user, JSON.parse(r.data))) ? [{ id, data: shape(user, col, JSON.parse(r.data)) }] : []; } else docs = q.all.all(col).filter(r => can(user, 'read', col, r.id)).map(r => ({ id: r.id, data: shape(user, col, JSON.parse(r.data)) })).filter(d => col !== 'nausReports' || reportOk(user, d.data));
       return ws.send(JSON.stringify({ t: 'snap', sid: m.sid, docs }));
     }
     if (m.t === 'unsub') { for (const s of mine) if (s.sid === m.sid) { subs.delete(s); mine.delete(s); } }
@@ -402,4 +419,4 @@ if (require.main === module) {
   const bye = () => { try { db.close(); } catch (e) {} process.exit(0); };
   process.on('SIGTERM', bye); process.on('SIGINT', bye);
 }
-module.exports = { server, db, hashPw, CFG, MACHINE_KEY, SITES };
+module.exports = { folderKey, server, db, hashPw, CFG, MACHINE_KEY, SITES };

@@ -14,7 +14,7 @@ process.env.NAUS_DB = path.join(process.env.MRF_DATA, 'naus.db');
    ['SF','6','2026-12-02 09:00:00','2026-12-02','T6','IN','Public','Public','','SF1','Green','Garden',3000,2000,1000,1,50,0]].forEach(r => ins.run(...r));
   D.close(); }
 process.env.PORT = '0'; process.env.ALLOWED_ORIGINS = 'https://app.example';
-const { server, db, hashPw, MACHINE_KEY } = require('./server.js');
+const { server, db, hashPw, MACHINE_KEY, folderKey } = require('./server.js');
 const WebSocket = require('ws');
 let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log('FAIL', m)); };
 (async () => {
@@ -86,7 +86,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
     ok((await call('POST', '/naus/query', { body: { cols: ['TicketNumber'] } })).s === 403, 'anon cannot query');
     const t = (await call('GET', '/naus/tickets?from=2026-12-01&to=2026-12-31')).j; ok(t.rows.length === 3 && !t.keys.includes('TotalExTax'), 'open MRF ticket list has no prices');
     ok((await call('GET', '/naus/tickets?from=bad&to=x')).s === 400, 'bad dates refused');
-    ok((await call('PUT', '/d/nausReports/r1', { token: c2, body: { data: { name: 'x' } } })).s === 200 && (await call('GET', '/d/nausReports/r1')).s === 403, 'saved reports: signed-in write, anon cannot read'); }
+    ok((await call('PUT', '/d/nausReports/' + folderKey('ca@x.com') + '--r1', { token: c2, body: { data: { name: 'x', owner: 'ca@x.com' } } })).s === 200 && (await call('GET', '/d/nausReports/' + folderKey('ca@x.com') + '--r1')).s === 403, 'saved reports: signed-in write, anon cannot read'); }
   // hourly PTS snapshots: machine writes, Portsmith people and admins read
   { const mk = { 'X-Machine-Key': MACHINE_KEY };
     ok((await call('PUT', '/d/ptsSnapshots/latest', { headers: mk, body: { data: { tickets: 5 } } })).s === 200, 'machine writes a PTS snapshot');
@@ -156,8 +156,17 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
     ok((await call('GET', '/d/nausReports/mrf1', { token: C })).s === 403, 'site user cannot open another site\u2019s report');
     ok((await call('PUT', '/d/nausReports/mrf1', { token: C, body: { data: { name: 'hijack', site: 'MRF' } } })).s === 403, 'site user cannot overwrite another site\u2019s report');
     ok((await call('PUT', '/d/nausReports/new1', { token: C, body: { data: { name: 'mine', site: 'MRF' } } })).s === 403, 'site user cannot make a report for a site they do not have');
-    ok((await call('PUT', '/d/nausReports/new2', { token: C, body: { data: { name: 'mine', site: 'SF' } } })).s === 200, 'site user can make a report for their own site');
-    ok((await call('GET', '/c/nausReports', { token: A })).j.docs.length >= 4, 'admin sees all reports');
+    ok((await call('PUT', '/d/nausReports/new2', { token: C, body: { data: { name: 'mine', site: 'SF' } } })).s === 403, 'site user cannot make a default (shared) report');
+    const ck = 'u-ca~at~x.com'; ok(ck === folderKey('ca@x.com'), 'folder key');
+    ok((await call('PUT', '/d/nausReports/' + ck + '--mine', { token: C, body: { data: { name: 'mine', owner: 'ca@x.com', folder: 'Weekly', cfg: {} } } })).s === 200, 'site user saves a personal report');
+    ok((await call('PUT', '/d/nausReports/' + ck + '--fake', { token: C, body: { data: { name: 'x', owner: 'boss@x.com' } } })).s === 403, 'cannot save a report as someone else');
+    ok((await call('PUT', '/d/nausReports/other--x', { token: C, body: { data: { name: 'x', owner: 'ca@x.com' } } })).s === 403, 'personal report ids must carry the owner key');
+    ok(!(await call('GET', '/c/nausReports', { token: A })).j.docs.some(d => d.id === ck + '--mine') && (await call('GET', '/d/nausReports/' + ck + '--mine', { token: A })).s === 403, 'admin cannot see another login\u2019s personal report');
+    ok((await call('GET', '/c/nausReports', { token: C })).j.docs.some(d => d.id === ck + '--mine'), 'owner sees their personal report');
+    ok((await call('PUT', '/d/nausFolders/' + ck, { token: C, body: { data: { names: ['Weekly'] } } })).s === 200 && (await call('PUT', '/d/nausFolders/shared', { token: C, body: { data: { names: ['x'] } } })).s === 403 && (await call('PUT', '/d/nausFolders/shared', { token: A, body: { data: { names: ['Defaults'] } } })).s === 200, 'folders: own list yes, shared list admin only');
+    ok((await call('GET', '/d/nausFolders/' + ck, { token: A })).s === 403 && (await call('GET', '/d/nausFolders/shared', { token: C })).s === 200, 'folders: private to the owner, shared one readable');
+    ok((await call('PUT', '/d/nausReports/multi', { token: A, body: { data: { name: 'Multi', sites: ['CA', 'SF'], defSites: ['CA'] } } })).s === 200 && (await call('GET', '/d/nausReports/multi', { token: C })).s === 200, 'default report offered to several sites');
+    ok((await call('GET', '/c/nausReports', { token: A })).j.docs.length >= 4, 'admin sees the shared reports');
   }
 console.log(`${pass} passed, ${fail} failed`); server.close(); db.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

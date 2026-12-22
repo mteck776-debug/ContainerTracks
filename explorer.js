@@ -4,7 +4,7 @@
    (total / average / count / distinct / weighted average of any number field), then see a table + chart, export CSV or save the set-up.
    Needs the Pi data server (/naus/meta and /naus/query) and an admin or site account (site accounts only get their own sites).
    =========================================================================== */
-const EXD = { meta: null, cfg: null, res: null, busy: false, err: '', saved: [], active: '', open: { cols: false }, sort: null, last: '' };
+const EXD = { meta: null, cfg: null, res: null, busy: false, err: '', saved: [], folders: {}, active: '', open: { cols: false }, sort: null, last: '' };
 const EX_PRESETS = [['today', 'Today'], ['yday', 'Yesterday'], ['d7', 'Last 7 days'], ['m0', 'This month'], ['m1', 'Last month'], ['q', 'Last 3 months'], ['fy', 'This financial year'], ['lastfy', 'Last financial year'], ['y12', 'Last 12 months'], ['all', 'All time'], ['custom', 'Custom dates']];
 const EX_DIMS = { all: 'Everything (one total)', site: 'Site', day: 'Date', week: 'Week (Mon)', month: 'Month', fy: 'Financial year', year: 'Year', hour: 'Hour of day', weekday: 'Weekday' };
 const EX_FN = [['sum', 'Total'], ['avg', 'Average'], ['count', 'Number of tickets'], ['countd', 'Distinct count'], ['min', 'Smallest'], ['max', 'Largest'], ['wavg', 'Ratio (A per B)']];
@@ -47,15 +47,15 @@ const exOpts = (list, sel) => list.map(([v, l]) => `<option value="${esc(v)}" ${
 const exApi = (method, path, body) => window.PI && PI.api ? PI.api(method, path, body) : Promise.reject(new Error('The Pi data server is not turned on'));
 
 const exLoadsOk = () => !!(EXD.meta && EXD.meta.sites.some(s => s.site === 'MRF') && typeof renderHistory === 'function');
-function exAutoOpen(){       // a login that has one site opens that site\u2019s default report, once
+function exAutoOpen(){       // a login that has one site opens that site's default report, once
   if (EXD.autoDone) return; EXD.autoDone = true; const u = CLOUD.pauth.currentUser; if (!u || u.role !== 'site' || (u.sites || []).length !== 1) return;
-  const d = EXD.saved.find(r => r.site === u.sites[0] && r.def); if (d && !EXD.active){ EXD.cfg = Object.assign(exDefault(), JSON.parse(JSON.stringify(d.cfg))); EXD.active = d.id; }
+  const d = EXD.saved.map(exNorm).find(r => !r.owner && r.defSites.includes(u.sites[0])); if (d && !EXD.active){ EXD.cfg = Object.assign(exDefault(), JSON.parse(JSON.stringify(d.cfg))); EXD.active = d.id; }
 }
 function exPage(p){ EXD.page = p; $('#main').innerHTML = ''; renderData(); }
 window.exSwitchHTML = () => !exLoadsOk() ? '' : `<div class="panel noprint" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px"><b>\u{1F4CA} Data</b>
   <button class="small ${EXD.page === 'loads' ? '' : 'primary'}" onclick="exPage('tickets')">Ticket reports <small>(all sites)</small></button>
   <button class="small ${EXD.page === 'loads' ? 'primary' : ''}" onclick="exPage('loads')" title="Yard loads matched with weighbridge tickets: MRF only">MRF loads <small>(MRF)</small></button></div>`;
-function dataAuth(u){ if (!(u && !u.isAnonymous)){ EXD.meta = null; EXD.res = null; EXD.saved = []; } if (view === 'data') renderData(); }
+function dataAuth(u){ if (!(u && !u.isAnonymous)){ EXD.meta = null; EXD.res = null; EXD.saved = []; EXD.folders = {}; EXD.active = ''; EXD.autoDone = false; } if (view === 'data') renderData(); }
 function renderData(){
   const el = $('#main');
   if (!CLOUD || !(window.PI && PI.on && PI.routes.has('invoices'))){ el.innerHTML = '<div class="panel"><h2>📊 Data</h2><p>This needs the Pi data server (pi-config.js).</p></div>'; return; }
@@ -72,7 +72,7 @@ function renderData(){
 async function exLoadMeta(){
   try {
     EXD.meta = await exApi('GET', '/naus/meta'); EXD.err = '';
-    exApi('GET', '/c/nausReports').then(r => { EXD.saved = (r.docs || []).map(d => ({ id: d.id, ...d.data })).sort((a, b) => (a.name || '').localeCompare(b.name || '')); exAutoOpen(); if (view === 'data') exDraw(); }).catch(() => {});
+    Promise.all([exApi('GET', '/c/nausReports'), exApi('GET', '/c/nausFolders').catch(() => ({ docs: [] }))]).then(([r, f]) => { EXD.saved = (r.docs || []).map(d => ({ id: d.id, ...d.data })).sort((a, b) => (a.name || '').localeCompare(b.name || '')); EXD.folders = {}; (f.docs || []).forEach(d => { EXD.folders[d.id] = d.data.names || []; }); exAutoOpen(); if (view === 'data') exDraw(); }).catch(() => {});
     renderData(); exRun();
   } catch (e){ EXD.err = e.message || String(e); $('#main').innerHTML = `<div class="panel" style="max-width:640px"><h2>📊 Data</h2><p><b>${esc(EXD.err)}</b></p><p class="muted">If this says the archive is not on this Pi, the hourly naus pull has not run yet.</p><button onclick="invSignOut()">Sign out</button> <button onclick="EXD.meta=null;renderData()">Try again</button></div>`; }
 }
@@ -104,8 +104,6 @@ function exDraw(){
   const c = EXD.cfg, u = CLOUD.pauth.currentUser, allowed = EXD.meta.sites.map(s => s.site), all = exAll(), num = exNum();
   const chips = (list, sel, fn) => list.map(([v, l]) => `<button class="small ${sel.includes(v) ? 'primary' : ''}" onclick="${fn}('${v}')">${esc(l)}</button>`).join(' ');
   const dimOpts = [['', '(none)'], ...Object.entries(EX_DIMS), ...all.filter(([k]) => !(k in EX_DIMS))];
-  const sel = c.sites.length ? c.sites : null, vis = EXD.saved.filter(r => !r.site || !sel || sel.includes(r.site) || EXD.active === r.id);       // reports tied to a site show when that site is picked
-  const sav = vis.map(r => `<button class="small ${EXD.active === r.id ? 'primary' : ''}" onclick="exLoad('${esc(r.id)}')" title="${r.site ? 'Report for ' + esc(siteName(r.site)) : 'Report for every site'}">${esc(r.name || r.id)}${r.site ? ' <small style="opacity:.7">' + esc(siteName(r.site)) + '</small>' : ''}${r.def ? ' \u2605' : ''}</button>`).join(' ');
   root.innerHTML = `
   <div class="panel noprint" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
     <h2 style="margin:0">📊 Data</h2>${window.accAvatarHTML ? accAvatarHTML(u, 30) : ''}<small class="muted">${esc(u.name || u.email)} · ${EXD.meta.sites.map(s => esc(siteName(s.site)) + ' ' + (s.tickets || 0).toLocaleString('en-AU') + ' tickets').join(' · ')}</small>
@@ -113,7 +111,7 @@ function exDraw(){
   </div>
   ${exSwitchHTML()}
   ${EXD.pts ? exPtsHTML() : ''}
-  <div class="panel noprint" ${sav ? '' : 'style="display:none"'}><b>Saved reports</b> &nbsp;${sav}</div>
+  ${exSavedPanel()}
   <div class="panel noprint">
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px">
       <div><label>Sites</label><div style="display:flex;gap:6px;flex-wrap:wrap">${allowed.map(s => `<button class="small ${c.sites.length ? (c.sites.includes(s) ? 'primary' : '') : 'primary'}" onclick="exSite('${s}')">${siteName(s)}</button>`).join('')}</div>
@@ -147,7 +145,7 @@ function exDraw(){
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 4px;align-items:center">${exPick(all.filter(([k]) => !c.cols.includes(k)), '', 'v=>exColAdd(v)', '+ Add a column — type to search…')}<button class="small" onclick="exColsDefault()">Reset</button></div>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:4px 10px">${c.cols.map((k, i) => `<div draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${i}')" ondragover="event.preventDefault()" ondrop="event.preventDefault();exColMove(+event.dataTransfer.getData('text/plain'),${i})" style="display:flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:8px;padding:3px 6px;background:#fff;cursor:grab"><span class="muted" style="width:20px;text-align:right">${i + 1}</span><span style="flex:1">${esc(exLabel(k))}</span><button class="small" ${i ? '' : 'disabled'} onclick="exColMove(${i},${i - 1})">▲</button><button class="small" ${i < c.cols.length - 1 ? '' : 'disabled'} onclick="exColMove(${i},${i + 1})">▼</button><button class="small" onclick="exColDel(${i})" title="Remove">✕</button></div>`).join('')}</div></div>`}
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="primary" onclick="exRun()" ${EXD.busy ? 'disabled' : ''}>${EXD.busy ? 'Running…' : 'Run report'}</button>
-      ${axLevel('data') === 'edit' ? `<button onclick="exSaveReport()">Save this report…</button>${EXD.active ? '<button onclick="exDelReport()">Delete saved report</button>' : ''}` : ''}</div>
+      ${axLevel('data') === 'edit' ? `<button onclick="exSaveReport()">Save this report…</button>${EXD.active && exCanEdit(exNorm(EXD.saved.find(r => r.id === EXD.active) || {})) ? '<button onclick="exMove()">Move to folder…</button><button onclick="exDelReport()">Delete saved report</button>' : ''}` : ''}</div>
   </div>
   <div id="ex-out">${exOut()}</div>`;
 }
@@ -246,25 +244,91 @@ function exCsv(){
   const lines = [r.keys.map((k, i) => q(exHead(k, i))).join(',')].concat(r.rows.map(row => row.map((v, i) => q(r.keys[i] === 'day' || r.keys[i] === 'site' ? exFmt(v, r.keys[i]) : v)).join(',')));
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' })); a.download = 'naus-report-' + exIso(new Date()) + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+/* ---- saved reports: default (shared) reports set up by an admin, and personal reports that stay with the login; both can sit in folders ---- */
+const exMe = () => CLOUD.pauth.currentUser;
+const exKey = em => 'u-' + String(em || '').toLowerCase().replace(/[^a-z0-9._-]/g, c => c === '@' ? '~at~' : '~' + c.charCodeAt(0).toString(16) + '~');      // same rule as the server
+const exNorm = r => Object.assign({}, r, { sites: Array.isArray(r.sites) && r.sites.length ? r.sites : r.site ? [r.site] : [], defSites: Array.isArray(r.defSites) ? r.defSites : (r.def && r.site ? [r.site] : []), folder: r.folder || '' });
+const exMine = r => r.owner && r.owner === exMe().email;
+const exCanEdit = r => exMine(r) || (!r.owner && exMe().role === 'admin');
+const exFolderDoc = shared => shared ? 'shared' : exKey(exMe().email);
+const exFolderNames = shared => { const d = (EXD.folders || {})[exFolderDoc(shared)] || [], used = EXD.saved.map(exNorm).filter(r => shared ? !r.owner : exMine(r)).map(r => r.folder).filter(Boolean); return [...new Set([...d, ...used])].sort((x, y) => x.localeCompare(y)); };
+async function exFolderSave(shared, names){ await exApi('PUT', '/d/nausFolders/' + encodeURIComponent(exFolderDoc(shared)), { data: { names } }); (EXD.folders = EXD.folders || {})[exFolderDoc(shared)] = names; }
+function exSavedPanel(){
+  const me = exMe(), sel = EXD.cfg.sites.length ? EXD.cfg.sites : null, all = EXD.saved.map(exNorm);
+  const shared = all.filter(r => !r.owner && (!sel || !r.sites.length || r.sites.some(x => sel.includes(x)) || EXD.active === r.id)), mine = all.filter(exMine);
+  const chip = r => `<button class="small ${EXD.active === r.id ? 'primary' : ''}" onclick="exLoad('${esc(r.id)}')" title="${r.owner ? 'Only you can see this report' : r.sites.length ? 'Default report for ' + esc(r.sites.map(siteName).join(', ')) : 'Default report for every site'}">${esc(r.name || r.id)}${!r.owner && r.sites.length ? ' <small style="opacity:.7">' + esc(r.sites.map(siteName).join(' ')) + '</small>' : ''}${r.defSites.length ? ' \u2605' : ''}</button>`;
+  const section = (title, list, isShared, canMake) => {
+    const folders = exFolderNames(isShared), loose = list.filter(r => !r.folder), editFolder = isShared ? me.role === 'admin' : true;
+    const inF = f => list.filter(r => r.folder === f);
+    if (!list.length && !folders.length) return '';
+    return `<div style="margin-top:8px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${title}</b>${canMake ? `<button class="small" onclick="exFolderNew(${isShared})">+ New folder</button>` : ''}</div>
+      ${folders.map(f => `<details open style="margin:6px 0 0 4px"><summary style="cursor:pointer">\u{1F4C1} ${esc(f)} <small class="muted">${inF(f).length}</small>${editFolder ? ` <button class="small" onclick="event.preventDefault();exFolderRename(${isShared},'${esc(f).replace(/'/g, "\\'")}')" title="Rename folder">\u270E</button><button class="small" onclick="event.preventDefault();exFolderDel(${isShared},'${esc(f).replace(/'/g, "\\'")}')" title="Delete folder (its reports move out)">\u2715</button>` : ''}</summary><div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 0 18px">${inF(f).map(chip).join(' ') || '<small class="muted">Empty</small>'}</div></details>`).join('')}
+      ${loose.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 0 4px">${loose.map(chip).join(' ')}</div>` : ''}</div>`;
+  };
+  const body = section('Default reports', shared, true, me.role === 'admin') + section('My reports', mine, false, axLevel('data') === 'edit');
+  return `<div class="panel noprint" ${body ? '' : 'style="display:none"'}><b style="font-size:15px">Saved reports</b>${body}</div>`;
+}
+function exAsk(title, label, value, ok){ openDlg(title, `<label>${label}</label><input id="rp-ask" style="width:100%" value="${esc(value || '')}" maxlength="40">`, `<button onclick="closeDlg()">Cancel</button><button class="primary" onclick="(async()=>{const v=document.getElementById('rp-ask').value.trim(); if(!v) return; closeDlg(); await (${ok.name})(v);})()">OK</button>`); setTimeout(() => { const n = document.getElementById('rp-ask'); n && n.focus(); }, 50); }
+function exFolderNew(shared){ window.__exShared = shared; exAsk('New folder', 'Folder name', '', exFolderMake); }
+async function exFolderMake(name){ const sh = window.__exShared; const names = exFolderNames(sh); if (!names.includes(name)) names.push(name); try { await exFolderSave(sh, names); exDraw(); } catch (e){ toast('Could not make the folder: ' + e.message); } }
+function exFolderRename(shared, old){ window.__exShared = shared; window.__exOld = old; exAsk('Rename folder', 'Folder name', old, exFolderRenamed); }
+async function exFolderRenamed(name){
+  const sh = window.__exShared, old = window.__exOld; if (name === old) return;
+  try { const names = exFolderNames(sh).map(x => x === old ? name : x); await exFolderSave(sh, [...new Set(names)]);
+    for (const r of EXD.saved.filter(x => (sh ? !x.owner : exMine(x)) && (x.folder || '') === old)){ const d = { ...r }; delete d.id; d.folder = name; await exApi('PUT', '/d/nausReports/' + encodeURIComponent(r.id), { data: d }); r.folder = name; }
+    exDraw(); } catch (e){ toast('Could not rename: ' + e.message); }
+}
+async function exFolderDel(shared, name){
+  if (!confirm(`Delete the folder "${name}"? Its reports stay, they just move out of the folder.`)) return;
+  try { await exFolderSave(shared, exFolderNames(shared).filter(x => x !== name));
+    for (const r of EXD.saved.filter(x => (shared ? !x.owner : exMine(x)) && (x.folder || '') === name)){ const d = { ...r }; delete d.id; d.folder = ''; await exApi('PUT', '/d/nausReports/' + encodeURIComponent(r.id), { data: d }); r.folder = ''; }
+    exDraw(); } catch (e){ toast('Could not delete the folder: ' + e.message); }
+}
 function exSaveReport(){
-  const cur = EXD.saved.find(r => r.id === EXD.active) || {}, allowed = EXD.meta.sites.map(s => s.site), pick = EXD.cfg.sites.length === 1 ? EXD.cfg.sites[0] : (cur.site || '');
-  openDlg('Save report', `<label>Name</label><input id="rp-name" style="width:100%" value="${esc(cur.name || '')}" placeholder="e.g. Daily payments">
-    <label>This report is for</label><select id="rp-site" style="width:100%" onchange="document.getElementById('rp-def').disabled=!this.value"><option value="">All the sites I can see</option>${allowed.map(s => `<option value="${esc(s)}" ${pick === s ? 'selected' : ''}>${esc(siteName(s))} only</option>`).join('')}</select>
-    <label class="ck" style="display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" id="rp-def" ${cur.def ? 'checked' : ''} ${pick ? '' : 'disabled'}> Open this first for logins that only have that site</label>
-    <p class="muted">A report tied to a site is only offered to logins that have that site, and it keeps just that site selected.</p>`,
+  const me = exMe(), admin = me.role === 'admin', cur = EXD.saved.map(exNorm).find(r => r.id === EXD.active) || null, allowed = EXD.meta.sites.map(s => s.site);
+  const asShared = admin && (!cur || !cur.owner) && !!cur, offer = cur && !cur.owner ? cur.sites : (EXD.cfg.sites.length === 1 ? EXD.cfg.sites : []);
+  window.__exSaveCur = cur;
+  const fold = (isShared, sel) => `<select id="rp-folder" style="width:100%"><option value="">No folder</option>${exFolderNames(isShared).map(f => `<option value="${esc(f)}" ${sel === f ? 'selected' : ''}>${esc(f)}</option>`).join('')}<option value="__new">+ New folder…</option></select><input id="rp-newfolder" style="width:100%;margin-top:4px;display:none" placeholder="Folder name" maxlength="40">`;
+  openDlg('Save report', `<label>Name</label><input id="rp-name" style="width:100%" value="${esc(cur && exCanEdit(cur) ? cur.name : '')}" placeholder="e.g. Daily payments">
+    ${admin ? `<label>Save as</label><select id="rp-kind" style="width:100%" onchange="exSaveKind()"><option value="mine" ${asShared ? '' : 'selected'}>My report: only I can see it</option><option value="shared" ${asShared ? 'selected' : ''}>Default report: offered to the sites below</option></select>` : '<p class="muted" style="margin:6px 0">Saved as your own report: only you can see it.</p>'}
+    <div id="rp-folderbox"><label>Folder</label>${fold(asShared, cur ? cur.folder : '')}</div>
+    <div id="rp-sharedbox" style="display:${asShared ? 'block' : 'none'}"><label>Default for these sites <small class="muted">(none ticked = every site)</small></label>
+      <table class="rpt" style="width:100%"><thead><tr><th>Site</th><th style="text-align:center">Offer</th><th style="text-align:center" title="Logins that have only this site open this report first">Opens first</th></tr></thead><tbody>${allowed.map(x => `<tr><td>${esc(siteName(x))}</td><td style="text-align:center"><input type="checkbox" class="rp-offer" value="${esc(x)}" ${offer.includes(x) ? 'checked' : ''}></td><td style="text-align:center"><input type="checkbox" class="rp-first" value="${esc(x)}" ${cur && cur.defSites.includes(x) ? 'checked' : ''}></td></tr>`).join('')}</tbody></table></div>`,
     `<button onclick="closeDlg()">Cancel</button><button class="primary" onclick="exDoSave()">Save</button>`);
+  document.getElementById('rp-folder').onchange = e => { document.getElementById('rp-newfolder').style.display = e.target.value === '__new' ? 'block' : 'none'; };
   setTimeout(() => { const n = document.getElementById('rp-name'); n && n.focus(); }, 50);
 }
+function exSaveKind(){
+  const shared = document.getElementById('rp-kind').value === 'shared', cur = window.__exSaveCur;
+  document.getElementById('rp-sharedbox').style.display = shared ? 'block' : 'none';
+  document.getElementById('rp-folderbox').innerHTML = `<label>Folder</label><select id="rp-folder" style="width:100%"><option value="">No folder</option>${exFolderNames(shared).map(f => `<option value="${esc(f)}">${esc(f)}</option>`).join('')}<option value="__new">+ New folder…</option></select><input id="rp-newfolder" style="width:100%;margin-top:4px;display:none" placeholder="Folder name" maxlength="40">`;
+  document.getElementById('rp-folder').onchange = e => { document.getElementById('rp-newfolder').style.display = e.target.value === '__new' ? 'block' : 'none'; };
+}
 async function exDoSave(){
+  const me = exMe(), kindEl = document.getElementById('rp-kind'), shared = !!kindEl && kindEl.value === 'shared';
   const name = (document.getElementById('rp-name').value || '').trim(); if (!name) return;
-  const site = document.getElementById('rp-site').value, def = !!site && document.getElementById('rp-def').checked;
-  const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'report', cfg = JSON.parse(JSON.stringify(EXD.cfg)); if (site) cfg.sites = [site];
+  let folder = document.getElementById('rp-folder').value; if (folder === '__new') folder = (document.getElementById('rp-newfolder').value || '').trim();
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'report', cfg = JSON.parse(JSON.stringify(EXD.cfg));
+  const offer = [...document.querySelectorAll('.rp-offer:checked')].map(x => x.value), first = [...document.querySelectorAll('.rp-first:checked')].map(x => x.value);
+  const sites = shared ? offer : [], defSites = shared ? first.filter(x => !sites.length || sites.includes(x)) : [];
+  if (shared && sites.length === 1) cfg.sites = [sites[0]];
+  const id = shared ? slug : exKey(me.email) + '--' + slug, rec = shared ? { name, cfg, sites, defSites, folder, by: me.email, at: Date.now() } : { name, cfg, owner: me.email, folder, by: me.email, at: Date.now() };
   try {
-    if (def) for (const o of EXD.saved.filter(r => r.def && r.site === site && r.id !== id)){ const d = { ...o }; delete d.id; d.def = false; await exApi('PUT', '/d/nausReports/' + encodeURIComponent(o.id), { data: d }); o.def = false; }
-    await exApi('PUT', '/d/nausReports/' + encodeURIComponent(id), { data: { name, cfg, site, def, by: CLOUD.pauth.currentUser.email, at: Date.now() } });
-    const i = EXD.saved.findIndex(r => r.id === id), rec = { id, name, cfg, site, def }; if (i >= 0) EXD.saved[i] = rec; else EXD.saved.push(rec); EXD.saved.sort((x, y) => x.name.localeCompare(y.name)); EXD.active = id;
+    if (folder && !exFolderNames(shared).includes(folder)) await exFolderSave(shared, [...exFolderNames(shared), folder]);
+    if (shared) for (const o of EXD.saved.map(exNorm).filter(r => !r.owner && r.id !== id && r.defSites.some(x => defSites.includes(x)))){ const d = { ...o }; delete d.id; delete d.def; delete d.site; d.sites = o.sites; d.defSites = o.defSites.filter(x => !defSites.includes(x)); await exApi('PUT', '/d/nausReports/' + encodeURIComponent(o.id), { data: d }); delete o.site; delete o.def; o.defSites = d.defSites; }
+    await exApi('PUT', '/d/nausReports/' + encodeURIComponent(id), { data: rec });
+    const i = EXD.saved.findIndex(r => r.id === id); if (i >= 0) EXD.saved[i] = { id, ...rec }; else EXD.saved.push({ id, ...rec }); EXD.saved.sort((x, y) => (x.name || '').localeCompare(y.name || '')); EXD.active = id;
     closeDlg(); toast('Saved'); exDraw();
   } catch (e){ toast('Could not save: ' + e.message); }
 }
+function exMove(){
+  const r = EXD.saved.map(exNorm).find(x => x.id === EXD.active); if (!r || !exCanEdit(r)) return; const shared = !r.owner;
+  openDlg('Move to a folder', `<select id="rp-folder" style="width:100%"><option value="">No folder</option>${exFolderNames(shared).map(f => `<option value="${esc(f)}" ${r.folder === f ? 'selected' : ''}>${esc(f)}</option>`).join('')}<option value="__new">+ New folder…</option></select><input id="rp-newfolder" style="width:100%;margin-top:4px;display:none" placeholder="Folder name" maxlength="40">`, `<button onclick="closeDlg()">Cancel</button><button class="primary" onclick="exDoMove()">Move</button>`);
+  document.getElementById('rp-folder').onchange = e => { document.getElementById('rp-newfolder').style.display = e.target.value === '__new' ? 'block' : 'none'; };
+}
+async function exDoMove(){
+  const r = EXD.saved.find(x => x.id === EXD.active); if (!r) return; const shared = !r.owner; let f = document.getElementById('rp-folder').value; if (f === '__new') f = (document.getElementById('rp-newfolder').value || '').trim();
+  try { if (f && !exFolderNames(shared).includes(f)) await exFolderSave(shared, [...exFolderNames(shared), f]); const d = { ...r }; delete d.id; d.folder = f; await exApi('PUT', '/d/nausReports/' + encodeURIComponent(r.id), { data: d }); r.folder = f; closeDlg(); exDraw(); } catch (e){ toast('Could not move: ' + e.message); }
+}
 function exLoad(id){ const r = EXD.saved.find(x => x.id === id); if (!r) return; EXD.cfg = Object.assign(exDefault(), JSON.parse(JSON.stringify(r.cfg))); EXD.active = id; EXD.sort = null; exSave(); exRun(); }
-async function exDelReport(){ const r = EXD.saved.find(x => x.id === EXD.active); if (!r || !confirm('Delete the saved report "' + r.name + '"?')) return; try { await exApi('DELETE', '/d/nausReports/' + encodeURIComponent(r.id)); EXD.saved = EXD.saved.filter(x => x.id !== r.id); EXD.active = ''; exDraw(); } catch (e){ toast('Could not delete: ' + e.message); } }
+async function exDelReport(){ const r = EXD.saved.find(x => x.id === EXD.active); if (!r || !exCanEdit(exNorm(r)) || !confirm('Delete the saved report "' + r.name + '"?')) return; try { await exApi('DELETE', '/d/nausReports/' + encodeURIComponent(r.id)); EXD.saved = EXD.saved.filter(x => x.id !== r.id); EXD.active = ''; exDraw(); } catch (e){ toast('Could not delete: ' + e.message); } }
