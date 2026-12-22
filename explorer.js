@@ -5,8 +5,8 @@
    Needs the Pi data server (/naus/meta and /naus/query) and an admin or site account (site accounts only get their own sites).
    =========================================================================== */
 const EXD = { meta: null, cfg: null, res: null, busy: false, err: '', saved: [], active: '', open: { cols: false }, sort: null, last: '' };
-const EX_PRESETS = [['m0', 'This month'], ['m1', 'Last month'], ['q', 'Last 3 months'], ['fy', 'This financial year'], ['lastfy', 'Last financial year'], ['y12', 'Last 12 months'], ['all', 'All time'], ['custom', 'Custom dates']];
-const EX_DIMS = { all: 'Everything (one total)', site: 'Site', day: 'Day', week: 'Week (Mon)', month: 'Month', fy: 'Financial year', year: 'Year', hour: 'Hour of day', weekday: 'Weekday' };
+const EX_PRESETS = [['today', 'Today'], ['yday', 'Yesterday'], ['d7', 'Last 7 days'], ['m0', 'This month'], ['m1', 'Last month'], ['q', 'Last 3 months'], ['fy', 'This financial year'], ['lastfy', 'Last financial year'], ['y12', 'Last 12 months'], ['all', 'All time'], ['custom', 'Custom dates']];
+const EX_DIMS = { all: 'Everything (one total)', site: 'Site', day: 'Date', week: 'Week (Mon)', month: 'Month', fy: 'Financial year', year: 'Year', hour: 'Hour of day', weekday: 'Weekday' };
 const EX_FN = [['sum', 'Total'], ['avg', 'Average'], ['count', 'Number of tickets'], ['countd', 'Distinct count'], ['min', 'Smallest'], ['max', 'Largest'], ['wavg', 'Ratio (A per B)']];
 const EX_LABEL = { TicketNumber: 'Ticket no.', DateIn: 'Date/time in', DateOut: 'Date/time out', ClientName: 'Customer', ClientAccountNumber: 'Customer account', CarrierName: 'Carrier', ClientOrderNumber: 'Order no.', LicensePlate: 'Rego',
   ProductName: 'Product', ProductCategory: 'Category', ProductGroup: 'Product group', Direction: 'In / Out', GrossWeight: 'Gross (t)', TareWeight: 'Tare (t)', NetWeight: 'Net (t)', SourceLocationName: 'Source location', DestinationLocationName: 'Destination location', VehicleConfiguration: 'Vehicle configuration', _site: 'Site ID', day: 'Date', time: 'Time in', blank: 'Blank', NettWeightTonnes: 'Net tonnes',
@@ -20,6 +20,9 @@ const exIso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, 
 function exRange(c){
   const t = new Date(), y = t.getFullYear(), m = t.getMonth(), f = (yy, mm) => exIso(new Date(yy, mm, 1, 12)), today = exIso(t);
   if (c.preset === 'custom') return [c.from || '', c.to || ''];
+  if (c.preset === 'today') return [today, today];
+  if (c.preset === 'yday'){ const d = exIso(new Date(y, m, t.getDate() - 1, 12)); return [d, d]; }
+  if (c.preset === 'd7') return [exIso(new Date(y, m, t.getDate() - 6, 12)), today];
   if (c.preset === 'm0') return [f(y, m), today];
   if (c.preset === 'm1') return [f(y, m - 1), exIso(new Date(y, m, 0, 12))];
   if (c.preset === 'q') return [f(y, m - 2), today];
@@ -83,7 +86,7 @@ async function exRun(){
   EXD.busy = false; exDraw();
 }
 
-const exFmt = (v, k) => v == null || v === '' ? '' : typeof v === 'number' ? v.toLocaleString('en-AU', { maximumFractionDigits: 2 }) : (/^\d+(\.\d+)?$/.test(String(v)) && EXD.meta && (EXD.meta.fields.find(f => f.name === k) || {}).numeric ? (+v).toLocaleString('en-AU', { maximumFractionDigits: 2 }) : String(v));
+const exFmt = (v, k) => v == null || v === '' ? '' : (k === 'day' && /^\d{4}-\d\d-\d\d$/.test(v)) ? v.split('-').reverse().join('/') : typeof v === 'number' ? v.toLocaleString('en-AU', { maximumFractionDigits: 2 }) : (/^\d+(\.\d+)?$/.test(String(v)) && EXD.meta && (EXD.meta.fields.find(f => f.name === k) || {}).numeric ? (+v).toLocaleString('en-AU', { maximumFractionDigits: 2 }) : String(v));
 function exHead(k, c){ const lab = EXD.cfg.mode === 'group' && c >= Math.max(1, EXD.cfg.groupBy.filter(Boolean).length) ? exMeasureLabel(EXD.cfg.measures.filter(m => m.fn === 'count' || m.col)[c - Math.max(1, EXD.cfg.groupBy.filter(Boolean).length)] || {}) : (k === '_site' ? 'Site' : exLabel(k)); return lab; }
 
 function exDraw(){
@@ -103,8 +106,10 @@ function exDraw(){
       <div><label>Sites</label><div style="display:flex;gap:6px;flex-wrap:wrap">${allowed.map(s => `<button class="small ${c.sites.length ? (c.sites.includes(s) ? 'primary' : '') : 'primary'}" onclick="exSite('${s}')">${s}</button>`).join('')}</div>
         <small class="muted">${c.sites.length ? '' : 'All sites you can see'}</small>
         <label style="margin-top:8px">In / Out</label><div style="display:flex;gap:6px">${[['all', 'Both'], ['IN', 'In'], ['OUT', 'Out']].map(([v, l]) => `<button class="small ${c.dir === v ? 'primary' : ''}" onclick="exSet({dir:'${v}'},true)">${l}</button>`).join('')}</div></div>
-      <div><label>Dates</label><select onchange="exSet({preset:this.value},true)">${exOpts(EX_PRESETS, c.preset)}</select>
-        ${c.preset === 'custom' ? `<div style="display:flex;gap:6px;margin-top:6px"><input type="date" value="${esc(c.from)}" onchange="exSet({from:this.value},true)"><input type="date" value="${esc(c.to)}" onchange="exSet({to:this.value},true)"></div>` : `<small class="muted">${exRange(c).filter(Boolean).length === 2 ? exRange(c).join(' to ') : 'everything in the archive'}</small>`}</div>
+      <div><label>Dates</label>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${[['today', 'Today'], ['yday', 'Yesterday'], ['d7', 'Last 7 days'], ['m0', 'This month'], ['m1', 'Last month'], ['fy', 'This FY'], ['all', 'All time']].map(([v, l]) => `<button class="small ${c.preset === v ? 'primary' : ''}" onclick="exSet({preset:'${v}'},true)">${l}</button>`).join('')}</div>
+        <div style="display:flex;gap:6px;margin-top:6px;align-items:center"><input type="date" value="${esc(exRange(c)[0])}" onchange="exDates(this.value,null)"><span class="muted">to</span><input type="date" value="${esc(exRange(c)[1])}" onchange="exDates(null,this.value)"></div>
+        <small class="muted">${exRange(c).filter(Boolean).length === 2 ? '' : 'Everything in the archive. '}Pick a button, or type any dates.</small></div>
       <div><label>Show</label><div style="display:flex;gap:6px"><button class="small ${c.mode === 'group' ? 'primary' : ''}" onclick="exSet({mode:'group'},true)">Summary (group &amp; total)</button><button class="small ${c.mode === 'list' ? 'primary' : ''}" onclick="exSet({mode:'list'},true)">Ticket list</button></div></div>
     </div>
     <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
@@ -125,8 +130,9 @@ function exDraw(){
           <button class="small" onclick="exDelMeasure(${i})" title="Remove">✕</button></div>`).join('')}
         <small class="muted">Leave Group by empty for one grand total. Ratio: e.g. Total ex tax per Net tonnes = average $ per tonne.</small></div>
     </div>` : `<hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
-    <details ${EXD.open.cols ? 'open' : ''} ontoggle="EXD.open.cols=this.open"><summary><b>Columns</b> (${c.cols.length})</summary>
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:2px 10px;margin-top:8px;max-height:260px;overflow:auto">${all.map(([k, l]) => `<label style="font-weight:400"><input type="checkbox" ${c.cols.includes(k) ? 'checked' : ''} onchange="exCol('${k}',this.checked)"> ${esc(l)}</label>`).join('')}</div></details>`}
+    <div><b>Table columns</b> <small class="muted">in this order. Drag a row, or use ▲ ▼. The first column is always the site.</small>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 4px;align-items:center">${exPick(all.filter(([k]) => !c.cols.includes(k)), '', 'v=>exColAdd(v)', '+ Add a column — type to search…')}<button class="small" onclick="exColsDefault()">Reset</button></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:4px 10px">${c.cols.map((k, i) => `<div draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${i}')" ondragover="event.preventDefault()" ondrop="event.preventDefault();exColMove(+event.dataTransfer.getData('text/plain'),${i})" style="display:flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:8px;padding:3px 6px;background:#fff;cursor:grab"><span class="muted" style="width:20px;text-align:right">${i + 1}</span><span style="flex:1">${esc(exLabel(k))}</span><button class="small" ${i ? '' : 'disabled'} onclick="exColMove(${i},${i - 1})">▲</button><button class="small" ${i < c.cols.length - 1 ? '' : 'disabled'} onclick="exColMove(${i},${i + 1})">▼</button><button class="small" onclick="exColDel(${i})" title="Remove">✕</button></div>`).join('')}</div></div>`}
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="primary" onclick="exRun()" ${EXD.busy ? 'disabled' : ''}>${EXD.busy ? 'Running…' : 'Run report'}</button>
       <button onclick="exSaveReport()">Save this report…</button>${EXD.active ? '<button onclick="exDelReport()">Delete saved report</button>' : ''}</div>
   </div>
@@ -174,6 +180,11 @@ function exGroup(i, v){ const g = EXD.cfg.groupBy.slice(); g[i] = v; EXD.cfg.gro
 function exAddMeasure(){ EXD.cfg.measures.push({ fn: 'sum', col: '' }); exSave(); exDraw(); }
 function exMeasure(i, p){ Object.assign(EXD.cfg.measures[i], p); if (p.fn === 'count') delete EXD.cfg.measures[i].col; exSave(); exDraw(); const m = EXD.cfg.measures[i]; if (m.fn === 'count' || (m.col && (m.fn !== 'wavg' || m.by))) exRun(); }
 function exDelMeasure(i){ EXD.cfg.measures.splice(i, 1); exSave(); exRun(); }
+function exDates(a, b){ const r = exRange(EXD.cfg); exSet({ preset: 'custom', from: a != null ? a : r[0], to: b != null ? b : r[1] }, true); }
+function exColAdd(k){ if (k && !EXD.cfg.cols.includes(k)) EXD.cfg.cols.push(k); exSave(); EXD.stale = 1; exRun(); }
+function exColDel(i){ EXD.cfg.cols.splice(i, 1); exSave(); exRun(); }
+function exColMove(a, b){ const c = EXD.cfg.cols; if (isNaN(a) || b < 0 || b >= c.length || a === b) return; c.splice(b, 0, c.splice(a, 1)[0]); exSave(); exRun(); }
+function exColsDefault(){ EXD.cfg.cols = EX_DEF_COLS.slice(); exSave(); exRun(); }
 function exCol(k, on){ const c = EXD.cfg; c.cols = on ? [...c.cols, k] : c.cols.filter(x => x !== k); exSave(); EXD.stale = 1; exDraw(); }
 function exSort(k){ const s = EXD.sort; EXD.sort = s && s.key === k ? (s.dir === 'desc' ? { key: k, dir: 'asc' } : null) : { key: k, dir: 'desc' }; exRun(); }
 function exTemplate(n){
@@ -186,7 +197,7 @@ function exReset(){ EXD.cfg = exDefault(); EXD.active = ''; EXD.sort = null; exS
 function exCsv(){
   const r = EXD.res; if (!r) return; const grp = EXD.cfg.mode === 'group', nk = grp ? Math.max(1, EXD.cfg.groupBy.filter(Boolean).length) : 0;
   const q = v => { v = v == null ? '' : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const lines = [r.keys.map((k, i) => q(exHead(k, i))).join(',')].concat(r.rows.map(row => row.map(q).join(',')));
+  const lines = [r.keys.map((k, i) => q(exHead(k, i))).join(',')].concat(r.rows.map(row => row.map((v, i) => q(r.keys[i] === 'day' ? exFmt(v, 'day') : v)).join(',')));
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' })); a.download = 'naus-report-' + exIso(new Date()) + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 async function exSaveReport(){
