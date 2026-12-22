@@ -9,6 +9,9 @@ User=@USER@
 WorkingDirectory=@DIR@
 ExecStart=/usr/bin/node allotrac-fetch.js
 Environment=HEADLESS=true
+# live tracker + Run Sheet request data go through the MRF data server on this Pi (collections listed in PI_ROUTES); everything else stays on Firestore for now
+Environment=PI_API=http://127.0.0.1:8787
+Environment=PI_ROUTES=allotrac,cleanaway
 Restart=always
 RestartSec=15
 

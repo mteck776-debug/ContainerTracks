@@ -165,7 +165,7 @@ async function main() {
     process.exit(out.ok ? 0 : 1);
   }
   if (args[0] === '--check') return checkFirebase();             // diagnose the Firebase key: node allotrac-fetch.js --check
-  const db = initFirebase();
+  const db = require('./pidb').openDb(initFirebase);      // Pi data server for the collections in PI_ROUTES when PI_API is set, else Firestore
   let busy = Promise.resolve(), lastId = null, lastAuto = null;
   const queue = fn => (busy = busy.then(fn).catch(e => log('error', e)));
 

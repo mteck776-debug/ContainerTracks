@@ -63,3 +63,9 @@ They read the machine key from `~/mrf-data/machine.key` automatically. Test: `PI
 
 ## Tests
 `cd server/api && node test.js`  (runs the server on a temporary folder and checks sign-in, permissions, live updates, limits).
+
+## Phase 2: helpers and trackers
+The Pi helpers (Allotrac run sheet, Cleanaway and MAMS trackers, naus listener) talk to this server with the machine key instead of Firestore:
+`mrf-helper.service` sets `PI_API` and `PI_ROUTES=allotrac,cleanaway`; `naus-listener.service` sets `PI_API`.
+Order matters: move the helpers first, then add the same collection names to `routes` in `pi-config.js` (so the app reads what the helpers now write).
+Copy the existing documents once with `mrf_migrate.py allotrac cleanaway nausButtons nausSites nausRequests` (naus-reports folder).
