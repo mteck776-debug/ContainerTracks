@@ -106,13 +106,15 @@ function invSignOut(){ CLOUD.PA.signOut(CLOUD.pauth); }
 function invFail(){
   const perm = INV.err === 'PERM', u = CLOUD.pauth.currentUser;
   $('#main').innerHTML = `<div class="panel" style="max-width:640px"><h2 style="margin-top:0">🧾 Invoices</h2>
-    ${perm ? `<p><b>Signed in as ${esc(u.email)}, but Firebase won't let this account read the invoices.</b></p>
+    ${perm && window.PI && PI.on && PI.routes.has('invoices') ? `<p><b>Signed in as ${esc(u.email)}, but the MRF server says this account can't read the invoices.</b></p>
+      <p>Only <b>admin</b> accounts can open Invoices. On the Pi, run <code>node admin.js list</code> in <code>~/ContainerTracks/server/api</code> to see each account's role, and <code>node admin.js remove ${esc(u.email)}</code> then <code>node admin.js add ${esc(u.email)} admin</code> to fix it.</p>`
+    : perm ? `<p><b>Signed in as ${esc(u.email)}, but Firebase won't let this account read the invoices.</b></p>
       <p>Either the latest <code>firestore.rules</code> hasn't been published yet, or this email isn't on the allow-list in it. In the file, add the email to the <code>invoiceUsers</code> list, then paste it into Firebase console → Firestore Database → Rules and Publish.</p>`
       : `<p>${esc(INV.err)}</p>`}
     <button onclick="invSignOut()">Sign out</button> <button onclick="INV.err='';invStop();renderInvoices()">Try again</button></div>`;
 }
 function invListen(){
-  if (INV.unsub || !CLOUD) return;
+  if (INV.unsub || INV.err || !CLOUD) return;     // after an error wait for 'Try again' instead of retrying every redraw
   const { F, db } = CLOUD; INV.unsub = true;
   const un = F.onSnapshot(F.collection(db, 'invoices'), snap => {
     snap.forEach(d => {

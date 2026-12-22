@@ -55,12 +55,12 @@
       if (this.sock || !this.subs.size) return;
       let s; try { s = new WebSocket(base.replace(/^http/, 'ws') + '/ws'); } catch (e) { return this.fail(); }
       this.sock = s;
-      s.onopen = () => { this.open = true; this.ever = true; this.retry = 0; if (token) s.send(JSON.stringify({ t: 'auth', token })); this.subs.forEach((sub, sid) => this.sendSub(sid, sub)); };
-      s.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } const sub = this.subs.get(m.sid);
+      s.onopen = () => { if (s !== this.sock) return; this.open = true; this.ever = true; this.retry = 0; if (token) s.send(JSON.stringify({ t: 'auth', token })); this.subs.forEach((sub, sid) => this.sendSub(sid, sub)); };
+      s.onmessage = ev => { if (s !== this.sock) return; let m; try { m = JSON.parse(ev.data); } catch (e) { return; } const sub = this.subs.get(m.sid);
         if (m.t === 'snap' && sub){ sub.docs = new Map(m.docs.map(d => [d.id, d.data])); sub.fire(); }
         else if (m.t === 'upd' && sub){ if (m.data === null) sub.docs.delete(m.id); else sub.docs.set(m.id, m.data); sub.fire(); }
         else if (m.t === 'err' && sub){ sub.error && sub.error(Object.assign(new Error('Not allowed'), { code: m.code || 'permission-denied' })); this.subs.delete(m.sid); } };
-      s.onclose = () => { this.sock = null; this.open = false; if (this.subs.size) this.fail(); };
+      s.onclose = () => { if (s !== this.sock) return; this.sock = null; this.open = false; if (this.subs.size) this.fail(); };
       s.onerror = () => {};
     },
     fail(){ clearTimeout(this.timer); if (!this.ever && this.retry >= 2) this.subs.forEach(sub => sub.error && sub.error(down())); this.retry++; this.timer = setTimeout(() => this.connect(), Math.min(15000, 1000 * 2 ** Math.min(this.retry, 4))); },
