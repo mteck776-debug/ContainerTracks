@@ -19,11 +19,11 @@ service cloud.firestore {
     // SITE DASHBOARDS (Sites tab). Read-only. Everyone on invoiceUsers() sees every site; everyone else on a password account
     // sees only the sites that list their email below. One list per site, lower case emails; leave a list as [] for nobody.
     // The Raspberry Pi writes these with its service account. Revenue figures are part of each site's data.
-    function siteMRF() { return ['another.person@cairns.qld.gov.au']; }
-    function siteCA()  { return ['site.person@cairns.qld.gov.au']; }
-    function siteSF()  { return ['site.person@cairns.qld.gov.au']; }
-    function siteGV()  { return []; }
-    function siteBB()  { return []; }
+    function siteMRF() { return ['admin@mrflife.com.au']; }
+    function siteCA()  { return ['admin@mrflife.com.au']; }
+    function siteSF()  { return ['admin@mrflife.com.au]; }
+    function siteGV()  { return ['admin@mrflife.com.au']; }
+    function siteBB()  { return ['admin@mrflife.com.au']; }
     function siteAllowed(site, email) {
       return (site == 'MRF' && email in siteMRF()) || (site == 'CA' && email in siteCA()) || (site == 'SF' && email in siteSF())
           || (site == 'GV' && email in siteGV()) || (site == 'BB' && email in siteBB());
