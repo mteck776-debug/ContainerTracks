@@ -59,7 +59,7 @@ const editTab = (u, t) => u.role === 'machine' || lvl(u, t) === 'edit';
 const anyYard = (u, need) => YARD_TABS.some(t => need === 'edit' ? lvl(u, t) === 'edit' : lvl(u, t) !== 'hidden');
 const siteScope = u => u.role === 'admin' || u.role === 'machine' ? SITES : u.role === 'anon' ? ['MRF'] : (u.sites || []);
 const COL_OK = c => YARD.has(c) || PRIVATE.has(c);
-const ID_OK = /^[A-Za-z0-9._\-~ ]{1,200}$/;
+const ID_OK = /^(?!\.{1,2}$)[^/\\\u0000-\u001f]{1,200}$/;      // any id the yard uses (encoded ids contain % and the like); never a slash, control character, or . / ..
 
 function can(u, op, col, id) {            // op: 'read' | 'write'
   if (!COL_OK(col)) return false;

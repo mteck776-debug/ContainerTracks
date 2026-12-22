@@ -3573,6 +3573,12 @@ function firstLoad(confirmed){
   CLOUD.loaded = true;
   const empty = COLS.every(c => CLOUD.remote[c].size === 0);
   if (!empty || !confirmed){ S = fromRemote(); if (!YARD && dropUnusedContainers()) cloudPush(); autoSnapshot(); render(); return; }
+  /* the yard lives on the Pi but the Pi has nothing yet: never seed it from here, the copy from Firebase hasn't been run */
+  if (window.PI && PI.on && PI.routes.has('bays') && !/[?&]seed=1/.test(location.search)){
+    CLOUD.loaded = false;
+    $('#main').innerHTML = '<div class="panel"><h2>The yard data isn\u2019t on the Pi yet</h2><p>The Pi data server is switched on for the yard, but it has no yard data. Run the copy from Firebase on the Pi (<code>mrf_migrate.py --yard</code>), or remove the yard collections from <code>pi-config.js</code> to go back to Firebase.</p></div>';
+    setSync('off', 'Pi has no yard data'); return;
+  }
   /* brand-new project (confirmed by the server): seed it, offering to bring this device's data up */
   let local = null; try { local = JSON.parse(localStorage.getItem(KEY)); } catch(e) {}
   const hasLocal = local && ((local.containers||[]).length || (local.history||[]).length || (local.prefixes||[]).length);

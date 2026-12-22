@@ -59,6 +59,8 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
   ok((await call('POST', '/batch', { body: { ops: [{ kind: 'set', col: 'bays', id: 'b1', data: { x: 1 } }, { kind: 'set', col: 'bays', id: 'b2', data: { x: 2 } }] } })).s === 200, 'batch ok');
   ok((await call('POST', '/batch', { body: { ops: [{ kind: 'set', col: 'bays', id: 'b3', data: { x: 3 } }, { kind: 'set', col: 'invoices', id: 'z', data: { x: 3 } }] } })).s === 403, 'batch with a forbidden write fails');
   ok((await call('GET', '/d/bays/b3')).j.exists === false, 'failed batch wrote nothing');
+  { const id = 'C%2E12 A%2FB+x(1)'; ok((await call('PUT', '/d/containers/' + encodeURIComponent(id), { body: { data: { n: 1 } } })).s === 200 && (await call('GET', '/d/containers/' + encodeURIComponent(id))).j.exists === true, 'ids with % + ( ) and spaces work (yard ids are URL-encoded)');
+    ok((await call('PUT', '/d/containers/' + encodeURIComponent('..'), { body: { data: { n: 1 } } })).s >= 400, 'the id .. is refused'); }
   // live updates
   const msgs = []; const ws = new WebSocket(base.replace('http', 'ws') + '/ws', { headers: { Origin: 'https://app.example' } });
   await new Promise(r => ws.on('open', r)); ws.on('message', d => msgs.push(JSON.parse(d)));
