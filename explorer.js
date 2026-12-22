@@ -9,7 +9,7 @@ const EX_PRESETS = [['m0', 'This month'], ['m1', 'Last month'], ['q', 'Last 3 mo
 const EX_DIMS = { all: 'Everything (one total)', site: 'Site', day: 'Day', week: 'Week (Mon)', month: 'Month', fy: 'Financial year', year: 'Year', hour: 'Hour of day', weekday: 'Weekday' };
 const EX_FN = [['sum', 'Total'], ['avg', 'Average'], ['count', 'Number of tickets'], ['countd', 'Distinct count'], ['min', 'Smallest'], ['max', 'Largest'], ['wavg', 'Ratio (A per B)']];
 const EX_LABEL = { TicketNumber: 'Ticket no.', DateIn: 'Date/time in', DateOut: 'Date/time out', ClientName: 'Customer', ClientAccountNumber: 'Customer account', CarrierName: 'Carrier', ClientOrderNumber: 'Order no.', LicensePlate: 'Rego',
-  ProductName: 'Product', ProductCategory: 'Category', ProductGroup: 'Product group', Direction: 'In / Out', GrossWeight: 'Gross (kg)', TareWeight: 'Tare (kg)', NetWeight: 'Net (kg)', NettWeightTonnes: 'Net tonnes',
+  ProductName: 'Product', ProductCategory: 'Category', ProductGroup: 'Product group', Direction: 'In / Out', GrossWeight: 'Gross (t)', TareWeight: 'Tare (t)', NetWeight: 'Net (t)', SourceLocationName: 'Source location', DestinationLocationName: 'Destination location', VehicleConfiguration: 'Vehicle configuration', _site: 'Site ID', day: 'Date', time: 'Time in', NettWeightTonnes: 'Net tonnes',
   TotalExTax: 'Total ex tax ($)', TotalPrice: 'Total inc tax ($)', PriceExTax: 'Price ex tax', Tax: 'Tax ($)', EPALevy: 'EPA levy ($)', DriverName: 'Driver', VehicleType: 'Vehicle type', UserName: 'Operator', Notes: 'Notes' };
 const EX_DEF_COLS = ['TicketNumber', 'DateIn', 'Direction', 'ClientName', 'CarrierName', 'ProductName', 'LicensePlate', 'ClientOrderNumber', 'GrossWeight', 'TareWeight', 'NetWeight', 'NettWeightTonnes', 'TotalExTax'];
 const EX_PALETTE = ['#257de0', '#f47230', '#2a9d6f', '#8e5bd1', '#d9a400', '#0aa3b8', '#c2457a', '#64748b'];
@@ -66,7 +66,7 @@ async function exLoadMeta(){
 function exSave(){ try { localStorage.setItem('mrf:data-cfg', JSON.stringify(EXD.cfg)); } catch (e) {} }
 function exSet(patch, run){ Object.assign(EXD.cfg, patch); EXD.active = patch.__keep ? EXD.active : EXD.active; exSave(); if (run) exRun(); else exDraw(); }
 const exNum = () => EXD.meta.fields.filter(f => f.numeric).map(f => [f.name, exLabel(f.name)]).sort((a, b) => a[1].localeCompare(b[1]));
-const exAll = () => EXD.meta.fields.map(f => [f.name, exLabel(f.name)]).sort((a, b) => a[1].localeCompare(b[1]));
+const exAll = () => [['day', 'Date'], ['time', 'Time in'], ...EXD.meta.fields.map(f => [f.name, exLabel(f.name)])].sort((a, b) => a[1].localeCompare(b[1]));
 
 function exSpec(){
   const c = EXD.cfg, [from, to] = exRange(c), filters = c.filters.filter(f => f.col && (['empty', 'notempty'].includes(f.op) || String(f.val ?? '') !== '')).map(f => ({ col: f.col, op: f.op, val: f.val }));
@@ -90,12 +90,12 @@ function exDraw(){
   const root = $('#ex'); if (!root || !EXD.meta) return;
   const c = EXD.cfg, u = CLOUD.pauth.currentUser, allowed = EXD.meta.sites.map(s => s.site), all = exAll(), num = exNum();
   const chips = (list, sel, fn) => list.map(([v, l]) => `<button class="small ${sel.includes(v) ? 'primary' : ''}" onclick="${fn}('${v}')">${esc(l)}</button>`).join(' ');
-  const dimOpts = [['', '(none)'], ...Object.entries(EX_DIMS), ...all];
+  const dimOpts = [['', '(none)'], ...Object.entries(EX_DIMS), ...all.filter(([k]) => !(k in EX_DIMS))];
   const sav = EXD.saved.map(r => `<button class="small ${EXD.active === r.id ? 'primary' : ''}" onclick="exLoad('${esc(r.id)}')">${esc(r.name || r.id)}</button>`).join(' ');
   root.innerHTML = `
   <div class="panel noprint" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
     <h2 style="margin:0">📊 Data</h2><small class="muted">${esc(u.email)} · ${EXD.meta.sites.map(s => esc(s.site) + ' ' + (s.tickets || 0).toLocaleString('en-AU') + ' tickets').join(' · ')}</small>
-    <span style="flex:1"></span><button class="small" onclick="exReset()">New report</button><button class="small" onclick="invSignOut()">Sign out</button>
+    <span style="flex:1"></span><button class="small" onclick="exTemplate('crs')" title="One line per CRS delivery: site, ticket, order, date, time, rego, vehicle, source, product, destination, customer, weights">CRS deliveries report</button><button class="small" onclick="exReset()">New report</button><button class="small" onclick="invSignOut()">Sign out</button>
   </div>
   <div class="panel noprint" ${sav ? '' : 'style="display:none"'}><b>Saved reports</b> &nbsp;${sav}</div>
   <div class="panel noprint">
@@ -176,6 +176,12 @@ function exMeasure(i, p){ Object.assign(EXD.cfg.measures[i], p); if (p.fn === 'c
 function exDelMeasure(i){ EXD.cfg.measures.splice(i, 1); exSave(); exRun(); }
 function exCol(k, on){ const c = EXD.cfg; c.cols = on ? [...c.cols, k] : c.cols.filter(x => x !== k); exSave(); EXD.stale = 1; exDraw(); }
 function exSort(k){ const s = EXD.sort; EXD.sort = s && s.key === k ? (s.dir === 'desc' ? { key: k, dir: 'asc' } : null) : { key: k, dir: 'desc' }; exRun(); }
+function exTemplate(n){
+  if (n !== 'crs') return;
+  EXD.cfg = Object.assign(exDefault(), { preset: 'all', dir: 'IN', mode: 'list', sites: [], filters: [{ col: 'ProductName', op: 'starts', val: 'CRS' }],
+    cols: ['TicketNumber', 'ClientOrderNumber', 'day', 'time', 'LicensePlate', 'VehicleConfiguration', 'SourceLocationName', 'ProductName', 'DestinationLocationName', 'ClientName', 'GrossWeight', 'TareWeight', 'NetWeight'] });
+  EXD.active = ''; EXD.sort = { key: 'day', dir: 'desc' }; exSave(); exRun();
+}
 function exReset(){ EXD.cfg = exDefault(); EXD.active = ''; EXD.sort = null; exSave(); exRun(); }
 function exCsv(){
   const r = EXD.res; if (!r) return; const grp = EXD.cfg.mode === 'group', nk = grp ? Math.max(1, EXD.cfg.groupBy.filter(Boolean).length) : 0;

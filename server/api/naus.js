@@ -46,7 +46,7 @@ const DIMS = {
   week: "date(_day, '-' || ((CAST(strftime('%w', _day) AS INTEGER) + 6) % 7) || ' days')",
   month: 'substr(_day, 1, 7)', year: 'substr(_day, 1, 4)',
   fy: "CASE WHEN CAST(substr(_day, 6, 2) AS INTEGER) >= 7 THEN substr(_day, 1, 4) || '/' || (CAST(substr(_day, 1, 4) AS INTEGER) + 1) ELSE (CAST(substr(_day, 1, 4) AS INTEGER) - 1) || '/' || substr(_day, 1, 4) END",
-  hour: 'substr(_date_in, 12, 2)',
+  hour: 'substr(_date_in, 12, 2)', time: 'substr(_date_in, 12, 5)',
   weekday: "CASE strftime('%w', _day) WHEN '1' THEN '1 Mon' WHEN '2' THEN '2 Tue' WHEN '3' THEN '3 Wed' WHEN '4' THEN '4 Thu' WHEN '5' THEN '5 Fri' WHEN '6' THEN '6 Sat' ELSE '7 Sun' END",
 };
 const qid = n => '"' + String(n).replace(/"/g, '""') + '"';
@@ -113,7 +113,7 @@ function query(u, spec) {
   const groupBy = (spec.groupBy || []).slice(0, 4);
   if (!groupBy.length) {                                        // plain ticket list
     const cols = (spec.cols && spec.cols.length ? spec.cols : ['TicketNumber', 'DateIn', 'ClientName', 'ProductName', 'NettWeightTonnes', 'TotalExTax']).slice(0, 60);
-    const sel = cols.map(c => { dimExpr(c); return qid(c); }), keys = ['_site', ...cols];
+    const sel = cols.map(c => { const e = dimExpr(c); return DIMS[c] ? `${e} AS ${qid(c)}` : qid(c); }), keys = ['_site', ...cols];
     const ob = (spec.orderBy || []).filter(o => keys.includes(o.key)).map(o => `${qid(o.key)} ${o.dir === 'asc' ? 'ASC' : 'DESC'}`);
     const order = ob.length ? ob.join(', ') : '_date_in DESC';
     const total = db.prepare(`SELECT COUNT(*) n FROM tickets WHERE ${W}`).get(...p).n;
