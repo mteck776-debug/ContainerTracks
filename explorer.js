@@ -1,0 +1,182 @@
+/* ===========================================================================
+   Data: build your own reports from every naus ticket in the Pi archive (all fields, all five sites).
+   Pick sites and dates, add filters on any field, group by up to three things (time, site or any field), choose the measures
+   (total / average / count / distinct / weighted average of any number field), then see a table + chart, export CSV or save the set-up.
+   Needs the Pi data server (/naus/meta and /naus/query) and an admin or site account (site accounts only get their own sites).
+   =========================================================================== */
+const EXD = { meta: null, cfg: null, res: null, busy: false, err: '', saved: [], active: '', open: { cols: false }, sort: null, last: '' };
+const EX_PRESETS = [['m0', 'This month'], ['m1', 'Last month'], ['q', 'Last 3 months'], ['fy', 'This financial year'], ['lastfy', 'Last financial year'], ['y12', 'Last 12 months'], ['all', 'All time'], ['custom', 'Custom dates']];
+const EX_DIMS = { site: 'Site', day: 'Day', week: 'Week (Mon)', month: 'Month', fy: 'Financial year', year: 'Year', hour: 'Hour of day', weekday: 'Weekday' };
+const EX_FN = [['sum', 'Total'], ['avg', 'Average'], ['count', 'Number of tickets'], ['countd', 'Distinct count'], ['min', 'Smallest'], ['max', 'Largest'], ['wavg', 'Ratio (A per B)']];
+const EX_LABEL = { TicketNumber: 'Ticket no.', DateIn: 'Date/time in', DateOut: 'Date/time out', ClientName: 'Customer', ClientAccountNumber: 'Customer account', CarrierName: 'Carrier', ClientOrderNumber: 'Order no.', LicensePlate: 'Rego',
+  ProductName: 'Product', ProductCategory: 'Category', ProductGroup: 'Product group', Direction: 'In / Out', GrossWeight: 'Gross (kg)', TareWeight: 'Tare (kg)', NetWeight: 'Net (kg)', NettWeightTonnes: 'Net tonnes',
+  TotalExTax: 'Total ex tax ($)', TotalPrice: 'Total inc tax ($)', PriceExTax: 'Price ex tax', Tax: 'Tax ($)', EPALevy: 'EPA levy ($)', DriverName: 'Driver', VehicleType: 'Vehicle type', UserName: 'Operator', Notes: 'Notes' };
+const EX_DEF_COLS = ['TicketNumber', 'DateIn', 'Direction', 'ClientName', 'CarrierName', 'ProductName', 'LicensePlate', 'ClientOrderNumber', 'GrossWeight', 'TareWeight', 'NetWeight', 'NettWeightTonnes', 'TotalExTax'];
+const EX_PALETTE = ['#257de0', '#f47230', '#2a9d6f', '#8e5bd1', '#d9a400', '#0aa3b8', '#c2457a', '#64748b'];
+const exLabel = k => EX_DIMS[k] || EX_LABEL[k] || String(k).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ');
+const exMeasureLabel = m => m.fn === 'count' && !m.col ? 'Tickets' : m.fn === 'wavg' ? exLabel(m.col) + ' per ' + exLabel(m.by) : (EX_FN.find(f => f[0] === m.fn) || [0, m.fn])[1] + ' ' + exLabel(m.col || '');
+const exDefault = () => ({ sites: [], preset: 'q', from: '', to: '', filters: [], groupBy: ['month'], measures: [{ fn: 'sum', col: 'NettWeightTonnes' }, { fn: 'count' }], mode: 'group', cols: EX_DEF_COLS.slice(), chart: 'bar', dir: 'all' });
+const exIso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+function exRange(c){
+  const t = new Date(), y = t.getFullYear(), m = t.getMonth(), f = (yy, mm) => exIso(new Date(yy, mm, 1, 12)), today = exIso(t);
+  if (c.preset === 'custom') return [c.from || '', c.to || ''];
+  if (c.preset === 'm0') return [f(y, m), today];
+  if (c.preset === 'm1') return [f(y, m - 1), exIso(new Date(y, m, 0, 12))];
+  if (c.preset === 'q') return [f(y, m - 2), today];
+  if (c.preset === 'fy') return [f(m >= 6 ? y : y - 1, 6), today];
+  if (c.preset === 'lastfy'){ const a = (m >= 6 ? y : y - 1) - 1; return [f(a, 6), exIso(new Date(a + 1, 6, 0, 12))]; }
+  if (c.preset === 'y12') return [f(y, m - 11), today];
+  return ['', ''];
+}
+const exOpts = (list, sel) => list.map(([v, l]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(l)}</option>`).join('');
+const exApi = (method, path, body) => window.PI && PI.api ? PI.api(method, path, body) : Promise.reject(new Error('The Pi data server is not turned on'));
+
+function dataAuth(u){ if (!(u && !u.isAnonymous)){ EXD.meta = null; EXD.res = null; EXD.saved = []; } if (view === 'data') renderData(); }
+function renderData(){
+  const el = $('#main');
+  if (!CLOUD || !(window.PI && PI.on && PI.routes.has('invoices'))){ el.innerHTML = '<div class="panel"><h2>📊 Data</h2><p>This needs the Pi data server (pi-config.js).</p></div>'; return; }
+  invBind();
+  const u = CLOUD.pauth.currentUser;
+  if (!u || u.isAnonymous){ invLogin('', '📊 Data', 'Build reports from every naus ticket. Sign in with your invoices account to continue.'); return; }
+  invIdle();
+  if (!EXD.cfg){ try { EXD.cfg = Object.assign(exDefault(), JSON.parse(localStorage.getItem('mrf:data-cfg')) || {}); } catch (e) { EXD.cfg = exDefault(); } }
+  if (!EXD.meta){ el.innerHTML = '<div class="panel">Loading…</div>'; exLoadMeta(); return; }
+  if ($('#ex')) return;                  // the app redraws now and then: don't wipe a report (or what you're typing) while it's open
+  el.innerHTML = '<div id="ex"></div>'; exDraw();
+}
+async function exLoadMeta(){
+  try {
+    EXD.meta = await exApi('GET', '/naus/meta'); EXD.err = '';
+    exApi('GET', '/c/nausReports').then(r => { EXD.saved = (r.docs || []).map(d => ({ id: d.id, ...d.data })).sort((a, b) => (a.name || '').localeCompare(b.name || '')); if (view === 'data') exDraw(); }).catch(() => {});
+    renderData(); exRun();
+  } catch (e){ EXD.err = e.message || String(e); $('#main').innerHTML = `<div class="panel" style="max-width:640px"><h2>📊 Data</h2><p><b>${esc(EXD.err)}</b></p><p class="muted">If this says the archive is not on this Pi, the hourly naus pull has not run yet.</p><button onclick="invSignOut()">Sign out</button> <button onclick="EXD.meta=null;renderData()">Try again</button></div>`; }
+}
+function exSave(){ try { localStorage.setItem('mrf:data-cfg', JSON.stringify(EXD.cfg)); } catch (e) {} }
+function exSet(patch, run){ Object.assign(EXD.cfg, patch); EXD.active = patch.__keep ? EXD.active : EXD.active; exSave(); if (run) exRun(); else exDraw(); }
+const exNum = () => EXD.meta.fields.filter(f => f.numeric).map(f => [f.name, exLabel(f.name)]).sort((a, b) => a[1].localeCompare(b[1]));
+const exAll = () => EXD.meta.fields.map(f => [f.name, exLabel(f.name)]).sort((a, b) => a[1].localeCompare(b[1]));
+
+function exSpec(){
+  const c = EXD.cfg, [from, to] = exRange(c), filters = c.filters.filter(f => f.col && (['empty', 'notempty'].includes(f.op) || String(f.val ?? '') !== '')).map(f => ({ col: f.col, op: f.op, val: f.val }));
+  if (c.dir !== 'all') filters.unshift({ col: 'Direction', op: 'eq', val: c.dir });
+  const s = { sites: c.sites, from, to, filters };
+  if (c.mode === 'group'){ s.groupBy = c.groupBy.filter(Boolean); if (!s.groupBy.length) s.groupBy = ['month']; s.measures = c.measures.filter(m => m.fn === 'count' || m.col); s.orderBy = EXD.sort ? [EXD.sort] : []; s.limit = 10000; }
+  else { s.cols = c.cols; s.limit = 2000; s.offset = 0; s.orderBy = EXD.sort ? [EXD.sort] : []; }
+  return s;
+}
+async function exRun(){
+  EXD.busy = true; EXD.err = ''; exDraw();
+  try { EXD.res = await exApi('POST', '/naus/query', exSpec()); EXD.resCfg = JSON.stringify(EXD.cfg); }
+  catch (e){ EXD.err = e.message || String(e); }
+  EXD.busy = false; exDraw();
+}
+
+const exFmt = (v, k) => v == null || v === '' ? '' : typeof v === 'number' ? v.toLocaleString('en-AU', { maximumFractionDigits: 2 }) : (/^\d+(\.\d+)?$/.test(String(v)) && EXD.meta && (EXD.meta.fields.find(f => f.name === k) || {}).numeric ? (+v).toLocaleString('en-AU', { maximumFractionDigits: 2 }) : String(v));
+function exHead(k, c){ const lab = EXD.cfg.mode === 'group' && c >= EXD.cfg.groupBy.filter(Boolean).length ? exMeasureLabel(EXD.cfg.measures.filter(m => m.fn === 'count' || m.col)[c - EXD.cfg.groupBy.filter(Boolean).length] || {}) : (k === '_site' ? 'Site' : exLabel(k)); return lab; }
+
+function exDraw(){
+  const root = $('#ex'); if (!root || !EXD.meta) return;
+  const c = EXD.cfg, u = CLOUD.pauth.currentUser, allowed = EXD.meta.sites.map(s => s.site), all = exAll(), num = exNum();
+  const chips = (list, sel, fn) => list.map(([v, l]) => `<button class="small ${sel.includes(v) ? 'primary' : ''}" onclick="${fn}('${v}')">${esc(l)}</button>`).join(' ');
+  const dimOpts = [['', '(none)'], ...Object.entries(EX_DIMS), ...all];
+  const sav = EXD.saved.map(r => `<button class="small ${EXD.active === r.id ? 'primary' : ''}" onclick="exLoad('${esc(r.id)}')">${esc(r.name || r.id)}</button>`).join(' ');
+  root.innerHTML = `
+  <div class="panel noprint" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <h2 style="margin:0">📊 Data</h2><small class="muted">${esc(u.email)} · ${EXD.meta.sites.map(s => esc(s.site) + ' ' + (s.tickets || 0).toLocaleString('en-AU') + ' tickets').join(' · ')}</small>
+    <span style="flex:1"></span><button class="small" onclick="exReset()">New report</button><button class="small" onclick="invSignOut()">Sign out</button>
+  </div>
+  <div class="panel noprint" ${sav ? '' : 'style="display:none"'}><b>Saved reports</b> &nbsp;${sav}</div>
+  <div class="panel noprint">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px">
+      <div><label>Sites</label><div style="display:flex;gap:6px;flex-wrap:wrap">${allowed.map(s => `<button class="small ${c.sites.length ? (c.sites.includes(s) ? 'primary' : '') : 'primary'}" onclick="exSite('${s}')">${s}</button>`).join('')}</div>
+        <small class="muted">${c.sites.length ? '' : 'All sites you can see'}</small>
+        <label style="margin-top:8px">In / Out</label><div style="display:flex;gap:6px">${[['all', 'Both'], ['IN', 'In'], ['OUT', 'Out']].map(([v, l]) => `<button class="small ${c.dir === v ? 'primary' : ''}" onclick="exSet({dir:'${v}'},true)">${l}</button>`).join('')}</div></div>
+      <div><label>Dates</label><select onchange="exSet({preset:this.value},true)">${exOpts(EX_PRESETS, c.preset)}</select>
+        ${c.preset === 'custom' ? `<div style="display:flex;gap:6px;margin-top:6px"><input type="date" value="${esc(c.from)}" onchange="exSet({from:this.value},true)"><input type="date" value="${esc(c.to)}" onchange="exSet({to:this.value},true)"></div>` : `<small class="muted">${exRange(c).filter(Boolean).length === 2 ? exRange(c).join(' to ') : 'everything in the archive'}</small>`}</div>
+      <div><label>Show</label><div style="display:flex;gap:6px"><button class="small ${c.mode === 'group' ? 'primary' : ''}" onclick="exSet({mode:'group'},true)">Summary (group &amp; total)</button><button class="small ${c.mode === 'list' ? 'primary' : ''}" onclick="exSet({mode:'list'},true)">Ticket list</button></div></div>
+    </div>
+    <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
+    <div><b>Filters</b> <button class="small" onclick="exAddFilter()">+ Add filter</button>
+      ${c.filters.map((f, i) => `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+        <select onchange="exFilter(${i},{col:this.value})">${exOpts([['', 'Choose a field…'], ...all], f.col)}</select>
+        <select onchange="exFilter(${i},{op:this.value})">${exOpts([['eq', 'is'], ['ne', 'is not'], ['in', 'is one of (a, b, c)'], ['nin', 'is none of'], ['contains', 'contains'], ['starts', 'starts with'], ['gt', 'more than'], ['ge', 'at least'], ['lt', 'less than'], ['le', 'at most'], ['empty', 'is blank'], ['notempty', 'is not blank']], f.op)}</select>
+        ${['empty', 'notempty'].includes(f.op) ? '' : `<input value="${esc(f.val ?? '')}" placeholder="value" onchange="exFilter(${i},{val:this.value})" style="min-width:160px">`}
+        <button class="small" onclick="exDelFilter(${i})" title="Remove">✕</button></div>`).join('')}</div>
+    ${c.mode === 'group' ? `<hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
+      <div><b>Group by</b> <small class="muted">(up to 3)</small>${[0, 1, 2].map(i => `<div style="margin-top:6px"><select onchange="exGroup(${i},this.value)" style="width:100%">${exOpts(dimOpts, c.groupBy[i] || '')}</select></div>`).join('')}</div>
+      <div><b>Measures</b> <button class="small" onclick="exAddMeasure()">+ Add</button>
+        ${c.measures.map((m, i) => `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+          <select onchange="exMeasure(${i},{fn:this.value})">${exOpts(EX_FN, m.fn)}</select>
+          ${m.fn === 'count' ? '' : `<select onchange="exMeasure(${i},{col:this.value})">${exOpts(m.fn === 'countd' ? [['', 'field…'], ...all] : [['', 'field…'], ...num], m.col || '')}</select>`}
+          ${m.fn === 'wavg' ? `<span class="muted">per</span><select onchange="exMeasure(${i},{by:this.value})">${exOpts([['', 'field…'], ...num], m.by || '')}</select>` : ''}
+          <button class="small" onclick="exDelMeasure(${i})" title="Remove">✕</button></div>`).join('')}
+        <small class="muted">Ratio: e.g. Total ex tax per Net tonnes = average $ per tonne.</small></div>
+    </div>` : `<hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
+    <details ${EXD.open.cols ? 'open' : ''} ontoggle="EXD.open.cols=this.open"><summary><b>Columns</b> (${c.cols.length})</summary>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:2px 10px;margin-top:8px;max-height:260px;overflow:auto">${all.map(([k, l]) => `<label style="font-weight:400"><input type="checkbox" ${c.cols.includes(k) ? 'checked' : ''} onchange="exCol('${k}',this.checked)"> ${esc(l)}</label>`).join('')}</div></details>`}
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="primary" onclick="exRun()" ${EXD.busy ? 'disabled' : ''}>${EXD.busy ? 'Running…' : 'Run report'}</button>
+      <button onclick="exSaveReport()">Save this report…</button>${EXD.active ? '<button onclick="exDelReport()">Delete saved report</button>' : ''}</div>
+  </div>
+  <div id="ex-out">${exOut()}</div>`;
+}
+function exOut(){
+  if (EXD.err) return `<div class="panel" style="color:#b91c1c"><b>${esc(EXD.err)}</b></div>`;
+  const r = EXD.res; if (!r) return '<div class="panel muted">Running…</div>';
+  const c = EXD.cfg, grp = c.mode === 'group', nk = grp ? c.groupBy.filter(Boolean).length : 0, stale = EXD.resCfg !== JSON.stringify(EXD.cfg) ? '<small style="color:#b45309">Settings changed since this ran: press Run report.</small>' : '';
+  const heads = r.keys.map((k, i) => `<th style="cursor:pointer;white-space:nowrap${grp && i >= nk ? ';text-align:right' : ''}" onclick="exSort('${esc(k)}')">${esc(exHead(k, i))}${EXD.sort && EXD.sort.key === k ? (EXD.sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('');
+  const numCol = i => grp ? i >= nk : (EXD.meta.fields.find(f => f.name === r.keys[i]) || {}).numeric;
+  const body = r.rows.map(row => `<tr>${row.map((v, i) => `<td style="white-space:nowrap${numCol(i) ? ';text-align:right' : ''}">${esc(grp && i >= nk ? exFmt(v) : exFmt(v, r.keys[i]))}</td>`).join('')}</tr>`).join('');
+  const tot = grp && r.totals ? `<tr style="font-weight:700;border-top:2px solid var(--line)">${r.keys.map((k, i) => i === 0 ? '<td>Total</td>' : i < nk ? '<td></td>' : `<td style="text-align:right">${esc(exFmt(r.totals[i - nk]))}</td>`).join('')}</tr>` : '';
+  return `${grp ? exChart(r, nk) : ''}
+  <div class="panel"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap" class="noprint"><b>${grp ? r.rows.length.toLocaleString('en-AU') + ' rows' : (r.total || 0).toLocaleString('en-AU') + ' tickets' + (r.truncated ? ' (first ' + r.rows.length.toLocaleString('en-AU') + ' shown, narrow the filters or export)' : '')}</b><small class="muted">${r.ms} ms</small>${stale}<span style="flex:1"></span>
+    <button class="small" onclick="exCsv()">Export CSV</button><button class="small" onclick="window.print()">Print</button></div>
+    ${r.truncated && grp ? '<p style="color:#b45309">Too many rows: only the first ' + r.rows.length + ' are shown. Group by something broader.</p>' : ''}
+    <div class="tbl-wrap" style="overflow:auto;max-height:70vh"><table class="rpt"><thead><tr>${heads}</tr></thead><tbody>${body || '<tr><td class="muted">Nothing matches.</td></tr>'}${tot}</tbody></table></div></div>`;
+}
+function exChart(r, nk){
+  if (!r.rows.length || !nk || c_none()) return '';
+  const blank = v => (v == null || v === '') ? '(blank)' : v; r.rows.forEach(x => { x[0] = blank(x[0]); if (nk > 1) x[1] = blank(x[1]); });
+  const first = r.rows.map(x => x[0]), cats = [...new Set(first)], second = nk > 1 ? [...new Set(r.rows.map(x => x[1]))] : [null], mi = nk;   // chart the first measure
+  const series = second.length <= 8 ? second : [null], by = new Map(); r.rows.forEach(x => { const k = x[0] + '\u0001' + (series[0] === null ? '' : x[1]); by.set(k, (by.get(k) || 0) + (+x[mi] || 0)); });
+  const timeLike = ['day', 'week', 'month', 'fy', 'year'].includes(EXD.cfg.groupBy[0]); let C = cats; if (timeLike) C = [...cats].sort(); else { const tot = new Map(cats.map(k => [k, series.reduce((s, sv) => s + (by.get(k + '\u0001' + (sv === null ? '' : sv)) || 0), 0)])); C = [...cats].sort((a, b) => tot.get(b) - tot.get(a)).slice(0, 40); }
+  const vals = C.map(k => series.map(sv => by.get(k + '\u0001' + (sv === null ? '' : sv)) || 0)), tots = vals.map(v => v.reduce((a, b) => a + b, 0));
+  const W = 1000, H = 280, L = 56, B = 54, T = 10, Rr = 8, slot = (W - L - Rr) / C.length, raw = Math.max(1e-9, ...tots), mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => raw / s <= 5) || mag * 10, top = Math.ceil(raw / step) * step, y = v => T + (H - T - B) * (1 - v / top);
+  let g = '', bars = '', xl = '';
+  for (let v = 0; v <= top + 1e-9; v += step) g += `<line x1="${L}" x2="${W - Rr}" y1="${y(v)}" y2="${y(v)}" stroke="#e5e7eb"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#64748b">${v.toLocaleString('en-AU', { maximumFractionDigits: 1 })}</text>`;
+  C.forEach((k, i) => { let acc = 0; series.forEach((sv, si) => { const v = vals[i][si]; if (!v) return; const h = y(acc) - y(acc + v), bw = Math.max(2, slot * 0.7);
+      bars += `<rect x="${L + slot * i + (slot - bw) / 2}" y="${y(acc + v)}" width="${bw}" height="${Math.max(0, h - (series.length > 1 ? 1 : 0))}" fill="${EX_PALETTE[si % 8]}" rx="2"><title>${esc(String(k))}${sv === null ? '' : ' · ' + esc(String(sv))}: ${v.toLocaleString('en-AU', { maximumFractionDigits: 2 })}</title></rect>`; acc += v; });
+    if (C.length <= 14 || i % Math.ceil(C.length / 14) === 0) xl += `<text x="${L + slot * i + slot / 2}" y="${H - B + 14}" text-anchor="end" font-size="11" fill="#64748b" transform="rotate(-30 ${L + slot * i + slot / 2} ${H - B + 14})">${esc(String(k).slice(0, 22))}</text>`; });
+  const legend = series[0] === null ? '' : `<div style="display:flex;gap:12px;flex-wrap:wrap;margin:6px 0">${series.map((sv, si) => `<span style="font-size:13px"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${EX_PALETTE[si % 8]};margin-right:5px"></span>${esc(String(sv))}</span>`).join('')}</div>`;
+  const m1 = EXD.cfg.measures.filter(m => m.fn === 'count' || m.col)[0] || {};
+  return `<div class="panel"><b>${esc(exMeasureLabel(m1))}</b> <small class="muted">by ${esc(exLabel(EXD.cfg.groupBy[0]))}${second[0] === null ? '' : ' and ' + esc(exLabel(EXD.cfg.groupBy[1]))}${!timeLike && cats.length > 40 ? ' (top 40)' : ''}</small>${legend}<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">${g}${bars}${xl}</svg></div>`;
+}
+const c_none = () => EXD.cfg.chart === 'none';
+
+/* ---- controls ---- */
+function exSite(s){ const c = EXD.cfg, all = EXD.meta.sites.map(x => x.site); let cur = c.sites.length ? c.sites.slice() : all.slice(); cur = cur.includes(s) ? cur.filter(x => x !== s) : [...cur, s]; if (!cur.length) cur = all; exSet({ sites: cur.length === all.length ? [] : cur }, true); }
+function exAddFilter(){ EXD.cfg.filters.push({ col: '', op: 'eq', val: '' }); exSave(); exDraw(); }
+function exFilter(i, p){ Object.assign(EXD.cfg.filters[i], p); exSave(); exDraw(); if (EXD.cfg.filters[i].col && (['empty', 'notempty'].includes(EXD.cfg.filters[i].op) || String(EXD.cfg.filters[i].val ?? '') !== '') && (p.op || p.val !== undefined || p.col)) exRun(); }
+function exDelFilter(i){ EXD.cfg.filters.splice(i, 1); exSave(); exRun(); }
+function exGroup(i, v){ const g = EXD.cfg.groupBy.slice(); g[i] = v; EXD.cfg.groupBy = g.filter((x, j) => x || j < i).filter(Boolean); exSave(); EXD.sort = null; exRun(); }
+function exAddMeasure(){ EXD.cfg.measures.push({ fn: 'sum', col: '' }); exSave(); exDraw(); }
+function exMeasure(i, p){ Object.assign(EXD.cfg.measures[i], p); if (p.fn === 'count') delete EXD.cfg.measures[i].col; exSave(); exDraw(); const m = EXD.cfg.measures[i]; if (m.fn === 'count' || (m.col && (m.fn !== 'wavg' || m.by))) exRun(); }
+function exDelMeasure(i){ EXD.cfg.measures.splice(i, 1); exSave(); exRun(); }
+function exCol(k, on){ const c = EXD.cfg; c.cols = on ? [...c.cols, k] : c.cols.filter(x => x !== k); exSave(); EXD.stale = 1; exDraw(); }
+function exSort(k){ const s = EXD.sort; EXD.sort = s && s.key === k ? (s.dir === 'desc' ? { key: k, dir: 'asc' } : null) : { key: k, dir: 'desc' }; exRun(); }
+function exReset(){ EXD.cfg = exDefault(); EXD.active = ''; EXD.sort = null; exSave(); exRun(); }
+function exCsv(){
+  const r = EXD.res; if (!r) return; const grp = EXD.cfg.mode === 'group', nk = grp ? EXD.cfg.groupBy.filter(Boolean).length : 0;
+  const q = v => { v = v == null ? '' : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const lines = [r.keys.map((k, i) => q(exHead(k, i))).join(',')].concat(r.rows.map(row => row.map(q).join(',')));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' })); a.download = 'naus-report-' + exIso(new Date()) + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+async function exSaveReport(){
+  const name = prompt('Name this report', (EXD.saved.find(r => r.id === EXD.active) || {}).name || ''); if (!name || !name.trim()) return;
+  const id = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'report';
+  try { await exApi('PUT', '/d/nausReports/' + encodeURIComponent(id), { data: { name: name.trim(), cfg: JSON.parse(JSON.stringify(EXD.cfg)), by: CLOUD.pauth.currentUser.email, at: Date.now() } });
+    const i = EXD.saved.findIndex(r => r.id === id), rec = { id, name: name.trim(), cfg: JSON.parse(JSON.stringify(EXD.cfg)) }; if (i >= 0) EXD.saved[i] = rec; else EXD.saved.push(rec); EXD.saved.sort((a, b) => a.name.localeCompare(b.name)); EXD.active = id; toast('Saved'); exDraw();
+  } catch (e){ toast('Could not save: ' + e.message); }
+}
+function exLoad(id){ const r = EXD.saved.find(x => x.id === id); if (!r) return; EXD.cfg = Object.assign(exDefault(), JSON.parse(JSON.stringify(r.cfg))); EXD.active = id; EXD.sort = null; exSave(); exRun(); }
+async function exDelReport(){ const r = EXD.saved.find(x => x.id === EXD.active); if (!r || !confirm('Delete the saved report "' + r.name + '"?')) return; try { await exApi('DELETE', '/d/nausReports/' + encodeURIComponent(r.id)); EXD.saved = EXD.saved.filter(x => x.id !== r.id); EXD.active = ''; exDraw(); } catch (e){ toast('Could not delete: ' + e.message); } }

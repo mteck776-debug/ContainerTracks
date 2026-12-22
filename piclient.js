@@ -33,6 +33,7 @@
     try { t ? sessionStorage.setItem('pi-token', t) : sessionStorage.removeItem('pi-token'); } catch (e) {}
     ws.reset(); authCbs.slice().forEach(cb => { try { cb(user); } catch (e) { console.error(e); } });
   }
+  PI.api = http;
   PI.auth = { currentUser: null };
   PI.A = {
     onAuthStateChanged(auth, cb){ authCbs.push(cb); if (ready) setTimeout(() => cb(user), 0); return () => { const i = authCbs.indexOf(cb); if (i >= 0) authCbs.splice(i, 1); }; },
