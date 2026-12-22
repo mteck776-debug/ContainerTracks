@@ -145,5 +145,19 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
     ok((await call('GET', '/d/nausReports/ro1', { token: R })).s === 200, 'Data view can read reports');
     ok((await call('POST', '/naus/query', { token: R, body: { cols: ['TicketNumber'] } })).s === 200, 'Data view can query');
   }
+  /* ---- saved reports tied to a site ---- */
+  {
+    const A = (await login('boss@x.com')).j.token;
+    await call('PUT', '/d/nausReports/pts1', { token: A, body: { data: { name: 'PTS daily', site: 'CA' } } });
+    await call('PUT', '/d/nausReports/mrf1', { token: A, body: { data: { name: 'MRF only', site: 'MRF' } } });
+    await call('PUT', '/d/nausReports/all1', { token: A, body: { data: { name: 'Everyone' } } });
+    const list = (await call('GET', '/c/nausReports', { token: C })).j.docs.map(d => d.id);   // C has CA + SF
+    ok(list.includes('pts1') && list.includes('all1') && !list.includes('mrf1'), 'site user sees reports for their sites and the shared ones only');
+    ok((await call('GET', '/d/nausReports/mrf1', { token: C })).s === 403, 'site user cannot open another site\u2019s report');
+    ok((await call('PUT', '/d/nausReports/mrf1', { token: C, body: { data: { name: 'hijack', site: 'MRF' } } })).s === 403, 'site user cannot overwrite another site\u2019s report');
+    ok((await call('PUT', '/d/nausReports/new1', { token: C, body: { data: { name: 'mine', site: 'MRF' } } })).s === 403, 'site user cannot make a report for a site they do not have');
+    ok((await call('PUT', '/d/nausReports/new2', { token: C, body: { data: { name: 'mine', site: 'SF' } } })).s === 200, 'site user can make a report for their own site');
+    ok((await call('GET', '/c/nausReports', { token: A })).j.docs.length >= 4, 'admin sees all reports');
+  }
 console.log(`${pass} passed, ${fail} failed`); server.close(); db.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

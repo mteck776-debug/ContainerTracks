@@ -46,6 +46,15 @@ function exPicked(el, id, fn){
 const exOpts = (list, sel) => list.map(([v, l]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(l)}</option>`).join('');
 const exApi = (method, path, body) => window.PI && PI.api ? PI.api(method, path, body) : Promise.reject(new Error('The Pi data server is not turned on'));
 
+const exLoadsOk = () => !!(EXD.meta && EXD.meta.sites.some(s => s.site === 'MRF') && typeof renderHistory === 'function');
+function exAutoOpen(){       // a login that has one site opens that site\u2019s default report, once
+  if (EXD.autoDone) return; EXD.autoDone = true; const u = CLOUD.pauth.currentUser; if (!u || u.role !== 'site' || (u.sites || []).length !== 1) return;
+  const d = EXD.saved.find(r => r.site === u.sites[0] && r.def); if (d && !EXD.active){ EXD.cfg = Object.assign(exDefault(), JSON.parse(JSON.stringify(d.cfg))); EXD.active = d.id; }
+}
+function exPage(p){ EXD.page = p; $('#main').innerHTML = ''; renderData(); }
+window.exSwitchHTML = () => !exLoadsOk() ? '' : `<div class="panel noprint" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px"><b>\u{1F4CA} Data</b>
+  <button class="small ${EXD.page === 'loads' ? '' : 'primary'}" onclick="exPage('tickets')">Ticket reports <small>(all sites)</small></button>
+  <button class="small ${EXD.page === 'loads' ? 'primary' : ''}" onclick="exPage('loads')" title="Yard loads matched with weighbridge tickets: MRF only">MRF loads <small>(MRF)</small></button></div>`;
 function dataAuth(u){ if (!(u && !u.isAnonymous)){ EXD.meta = null; EXD.res = null; EXD.saved = []; } if (view === 'data') renderData(); }
 function renderData(){
   const el = $('#main');
@@ -56,13 +65,14 @@ function renderData(){
   invIdle();
   if (!EXD.cfg){ try { EXD.cfg = Object.assign(exDefault(), JSON.parse(localStorage.getItem('mrf:data-cfg')) || {}); } catch (e) { EXD.cfg = exDefault(); } }
   if (!EXD.meta){ el.innerHTML = '<div class="panel">Loading…</div>'; exLoadMeta(); return; }
+  if (EXD.page === 'loads' && exLoadsOk()){ renderHistory(); return; }      // the MRF loads report (yard + weighbridge), moved here from Reports
   if ($('#ex')) return;                  // the app redraws now and then: don't wipe a report (or what you're typing) while it's open
   el.innerHTML = '<div id="ex"></div>'; exDraw();
 }
 async function exLoadMeta(){
   try {
     EXD.meta = await exApi('GET', '/naus/meta'); EXD.err = '';
-    exApi('GET', '/c/nausReports').then(r => { EXD.saved = (r.docs || []).map(d => ({ id: d.id, ...d.data })).sort((a, b) => (a.name || '').localeCompare(b.name || '')); if (view === 'data') exDraw(); }).catch(() => {});
+    exApi('GET', '/c/nausReports').then(r => { EXD.saved = (r.docs || []).map(d => ({ id: d.id, ...d.data })).sort((a, b) => (a.name || '').localeCompare(b.name || '')); exAutoOpen(); if (view === 'data') exDraw(); }).catch(() => {});
     renderData(); exRun();
   } catch (e){ EXD.err = e.message || String(e); $('#main').innerHTML = `<div class="panel" style="max-width:640px"><h2>📊 Data</h2><p><b>${esc(EXD.err)}</b></p><p class="muted">If this says the archive is not on this Pi, the hourly naus pull has not run yet.</p><button onclick="invSignOut()">Sign out</button> <button onclick="EXD.meta=null;renderData()">Try again</button></div>`; }
 }
@@ -94,12 +104,14 @@ function exDraw(){
   const c = EXD.cfg, u = CLOUD.pauth.currentUser, allowed = EXD.meta.sites.map(s => s.site), all = exAll(), num = exNum();
   const chips = (list, sel, fn) => list.map(([v, l]) => `<button class="small ${sel.includes(v) ? 'primary' : ''}" onclick="${fn}('${v}')">${esc(l)}</button>`).join(' ');
   const dimOpts = [['', '(none)'], ...Object.entries(EX_DIMS), ...all.filter(([k]) => !(k in EX_DIMS))];
-  const sav = EXD.saved.map(r => `<button class="small ${EXD.active === r.id ? 'primary' : ''}" onclick="exLoad('${esc(r.id)}')">${esc(r.name || r.id)}</button>`).join(' ');
+  const sel = c.sites.length ? c.sites : null, vis = EXD.saved.filter(r => !r.site || !sel || sel.includes(r.site) || EXD.active === r.id);       // reports tied to a site show when that site is picked
+  const sav = vis.map(r => `<button class="small ${EXD.active === r.id ? 'primary' : ''}" onclick="exLoad('${esc(r.id)}')" title="${r.site ? 'Report for ' + esc(siteName(r.site)) : 'Report for every site'}">${esc(r.name || r.id)}${r.site ? ' <small style="opacity:.7">' + esc(siteName(r.site)) + '</small>' : ''}${r.def ? ' \u2605' : ''}</button>`).join(' ');
   root.innerHTML = `
   <div class="panel noprint" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
     <h2 style="margin:0">📊 Data</h2>${window.accAvatarHTML ? accAvatarHTML(u, 30) : ''}<small class="muted">${esc(u.name || u.email)} · ${EXD.meta.sites.map(s => esc(siteName(s.site)) + ' ' + (s.tickets || 0).toLocaleString('en-AU') + ' tickets').join(' · ')}</small>
     <span style="flex:1"></span><button class="small ${EXD.pts ? 'primary' : ''}" onclick="exPtsToggle()" title="Portsmith payments for this week, converted and saved every hour on the Pi">PTS Payment Summary</button><button class="small" onclick="exTemplate('crs')" title="One line per CRS delivery: site, ticket, order, date, time, rego, vehicle, source, product, destination, customer, weights">CRS deliveries report</button><button class="small" onclick="exReset()">New report</button><button class="small" onclick="invSignOut()">Sign out</button>
   </div>
+  ${exSwitchHTML()}
   ${EXD.pts ? exPtsHTML() : ''}
   <div class="panel noprint" ${sav ? '' : 'style="display:none"'}><b>Saved reports</b> &nbsp;${sav}</div>
   <div class="panel noprint">
@@ -234,11 +246,24 @@ function exCsv(){
   const lines = [r.keys.map((k, i) => q(exHead(k, i))).join(',')].concat(r.rows.map(row => row.map((v, i) => q(r.keys[i] === 'day' || r.keys[i] === 'site' ? exFmt(v, r.keys[i]) : v)).join(',')));
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' })); a.download = 'naus-report-' + exIso(new Date()) + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
-async function exSaveReport(){
-  const name = prompt('Name this report', (EXD.saved.find(r => r.id === EXD.active) || {}).name || ''); if (!name || !name.trim()) return;
-  const id = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'report';
-  try { await exApi('PUT', '/d/nausReports/' + encodeURIComponent(id), { data: { name: name.trim(), cfg: JSON.parse(JSON.stringify(EXD.cfg)), by: CLOUD.pauth.currentUser.email, at: Date.now() } });
-    const i = EXD.saved.findIndex(r => r.id === id), rec = { id, name: name.trim(), cfg: JSON.parse(JSON.stringify(EXD.cfg)) }; if (i >= 0) EXD.saved[i] = rec; else EXD.saved.push(rec); EXD.saved.sort((a, b) => a.name.localeCompare(b.name)); EXD.active = id; toast('Saved'); exDraw();
+function exSaveReport(){
+  const cur = EXD.saved.find(r => r.id === EXD.active) || {}, allowed = EXD.meta.sites.map(s => s.site), pick = EXD.cfg.sites.length === 1 ? EXD.cfg.sites[0] : (cur.site || '');
+  openDlg('Save report', `<label>Name</label><input id="rp-name" style="width:100%" value="${esc(cur.name || '')}" placeholder="e.g. Daily payments">
+    <label>This report is for</label><select id="rp-site" style="width:100%" onchange="document.getElementById('rp-def').disabled=!this.value"><option value="">All the sites I can see</option>${allowed.map(s => `<option value="${esc(s)}" ${pick === s ? 'selected' : ''}>${esc(siteName(s))} only</option>`).join('')}</select>
+    <label class="ck" style="display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" id="rp-def" ${cur.def ? 'checked' : ''} ${pick ? '' : 'disabled'}> Open this first for logins that only have that site</label>
+    <p class="muted">A report tied to a site is only offered to logins that have that site, and it keeps just that site selected.</p>`,
+    `<button onclick="closeDlg()">Cancel</button><button class="primary" onclick="exDoSave()">Save</button>`);
+  setTimeout(() => { const n = document.getElementById('rp-name'); n && n.focus(); }, 50);
+}
+async function exDoSave(){
+  const name = (document.getElementById('rp-name').value || '').trim(); if (!name) return;
+  const site = document.getElementById('rp-site').value, def = !!site && document.getElementById('rp-def').checked;
+  const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'report', cfg = JSON.parse(JSON.stringify(EXD.cfg)); if (site) cfg.sites = [site];
+  try {
+    if (def) for (const o of EXD.saved.filter(r => r.def && r.site === site && r.id !== id)){ const d = { ...o }; delete d.id; d.def = false; await exApi('PUT', '/d/nausReports/' + encodeURIComponent(o.id), { data: d }); o.def = false; }
+    await exApi('PUT', '/d/nausReports/' + encodeURIComponent(id), { data: { name, cfg, site, def, by: CLOUD.pauth.currentUser.email, at: Date.now() } });
+    const i = EXD.saved.findIndex(r => r.id === id), rec = { id, name, cfg, site, def }; if (i >= 0) EXD.saved[i] = rec; else EXD.saved.push(rec); EXD.saved.sort((x, y) => x.name.localeCompare(y.name)); EXD.active = id;
+    closeDlg(); toast('Saved'); exDraw();
   } catch (e){ toast('Could not save: ' + e.message); }
 }
 function exLoad(id){ const r = EXD.saved.find(x => x.id === id); if (!r) return; EXD.cfg = Object.assign(exDefault(), JSON.parse(JSON.stringify(r.cfg))); EXD.active = id; EXD.sort = null; exSave(); exRun(); }

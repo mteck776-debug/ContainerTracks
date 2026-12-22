@@ -3,11 +3,11 @@
    "view only" notice, and stops saves from view-only screens.  Without the Pi data server nothing is restricted. */
 const AX = { perms: null, role: 'anon', sites: [], signedIn: false, loaded: false };
 const AX_TABS = [['daysheet', 'Day Sheet'], ['runsheet', 'Run Sheet'], ['cleanaway', 'Tracker'], ['yard', 'Containers'], ['mrflots', 'MRF Lots'], ['lots', 'CRS Lots'], ['crs', 'CRS Various'],
-  ['invoices', 'Invoices'], ['sites', 'Sites'], ['data', 'Data'], ['history', 'Reports'], ['naus', 'naus'], ['setup', 'Setup']];
+  ['invoices', 'Invoices'], ['sites', 'Sites'], ['data', 'Data'], ['naus', 'naus'], ['setup', 'Setup']];       // Reports now lives inside Data (MRF loads)
 const axLevel = t => !AX.perms || t === 'accounts' ? 'edit' : (AX.perms.tabs[t] || 'edit');
 const axRevenue = () => !AX.perms || AX.perms.revenue !== false;
 const axExport = () => !AX.perms || AX.perms.export !== false;
-const axVisible = () => [...document.querySelectorAll('#nav button[data-v]')].filter(b => b.dataset.v === 'accounts' || axLevel(b.dataset.v) !== 'hidden');
+const axVisible = () => [...document.querySelectorAll('#nav button[data-v]')].filter(b => b.dataset.v !== 'history' && (b.dataset.v === 'accounts' || axLevel(b.dataset.v) !== 'hidden'));
 function axGo(v){ const b = document.querySelector(`#nav [data-v="${v}"]`); if (b && b.style.display !== 'none') b.click(); }
 
 async function axLoad(){
@@ -23,6 +23,7 @@ function axApply(){
   document.querySelectorAll('#nav button[data-v]').forEach(b => {
     const t = b.dataset.v;
     if (t === 'accounts') b.textContent = AX.signedIn ? 'Accounts' : 'Sign in';
+    else if (t === 'history') b.style.display = 'none';
     else { b.style.display = axLevel(t) === 'hidden' ? 'none' : ''; if (t === 'sites') b.textContent = AX.signedIn && AX.role === 'site' && AX.sites.length === 1 ? siteName(AX.sites[0]) : 'Sites'; }
   });
   if (typeof view !== 'undefined' && view !== 'accounts' && axLevel(view) === 'hidden'){ const f = axVisible()[0]; if (f) f.click(); }

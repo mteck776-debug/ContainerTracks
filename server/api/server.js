@@ -74,6 +74,7 @@ function can(u, op, col, id) {            // op: 'read' | 'write'
   }
   return false;
 }
+const reportOk = (u, d) => !d || !d.site || siteScope(u).includes(String(d.site));      // a saved report tied to a site is only for accounts that have that site
 function shape(u, col, data) {              // accounts without the revenue switch get the figures with the money zeroed
   if (col !== 'sitestats' || !data || permsOf(u).revenue) return data;
   try { const j = JSON.parse(data.json); (j.rows || []).forEach(r => { if (r.length > 6) r[6] = 0; }); return Object.assign({}, data, { json: JSON.stringify(j) }); } catch (e) { return data; }
@@ -207,6 +208,7 @@ function notify(col, id, data) {
   for (const s of subs) {
     if (s.col !== col || (s.id && s.id !== id)) continue;
     if (!can(s.user, 'read', col, id)) continue;
+    if (col === 'nausReports' && data && !reportOk(s.user, data)) continue;
     try { s.ws.send(JSON.stringify({ t: 'upd', sid: s.sid, id, data: data === null ? null : shape(s.user, col, data) })); } catch (e) {}
   }
 }
@@ -215,6 +217,7 @@ function opWrite(u, ip, op, out) {      // out collects change notices, sent onl
   if (!COL_OK(col) || !ID_OK.test(String(id || ''))) throw Object.assign(new Error('bad path'), { code: 400 });
   if (!can(u, 'write', col, id)) throw Object.assign(new Error('forbidden'), { code: 403 });
   const row = q.get.get(col, id); const cur = row ? JSON.parse(row.data) : null;
+  if (col === 'nausReports' && u.role !== 'machine' && (!reportOk(u, cur) || (op.data && !reportOk(u, op.data)))) throw Object.assign(new Error('forbidden'), { code: 403 });
   if (op.ifRev !== undefined && (row ? row.rev : 0) !== op.ifRev) throw Object.assign(new Error('changed by someone else, try again'), { code: 409 });   // optimistic concurrency for read-modify-write clients
   let next;
   if (kind === 'delete') { q.del.run(col, id); if (col === 'invoices') audit(u.email, ip, 'delete', col, id); out.push([col, id, null]); return; }
@@ -335,13 +338,13 @@ const server = http.createServer(async (req, res) => {
     let m;
     if ((m = /^\/c\/([A-Za-z0-9]+)$/.exec(p)) && req.method === 'GET') {            // whole collection
       const col = m[1]; if (!can(u, 'read', col)) return send(res, 403, { error: 'forbidden' });
-      const docs = q.all.all(col).filter(r => can(u, 'read', col, r.id)).map(r => ({ id: r.id, data: shape(u, col, JSON.parse(r.data)) }));
+      const docs = q.all.all(col).filter(r => can(u, 'read', col, r.id)).map(r => ({ id: r.id, data: shape(u, col, JSON.parse(r.data)) })).filter(d => col !== 'nausReports' || reportOk(u, d.data));
       return send(res, 200, { docs });
     }
     if ((m = /^\/d\/([A-Za-z0-9]+)\/([^/]+)$/.exec(p))) {                             // one document
       const col = m[1]; let id; try { id = decodeURIComponent(m[2]); } catch (e) { return send(res, 400, { error: 'bad id' }); }
       if (!ID_OK.test(id) || !COL_OK(col)) return send(res, 400, { error: 'bad path' });
-      if (req.method === 'GET') { if (!can(u, 'read', col, id)) return send(res, 403, { error: 'forbidden' }); const r = q.get.get(col, id); return send(res, 200, { exists: !!r, rev: r ? r.rev : 0, data: r ? shape(u, col, JSON.parse(r.data)) : null }); }
+      if (req.method === 'GET') { if (!can(u, 'read', col, id)) return send(res, 403, { error: 'forbidden' }); const r = q.get.get(col, id), dd = r ? JSON.parse(r.data) : null; if (col === 'nausReports' && !reportOk(u, dd)) return send(res, 403, { error: 'forbidden' }); return send(res, 200, { exists: !!r, rev: r ? r.rev : 0, data: r ? shape(u, col, dd) : null }); }
       if (req.method === 'PUT' || req.method === 'PATCH') { const b = await body(req); const out = []; opWrite(u, ip, { kind: req.method === 'PUT' ? 'set' : 'update', col, id, data: b.data, merge: !!b.merge, ifRev: b.ifRev }, out); flush(out); return send(res, 200, { ok: true }); }
       if (req.method === 'DELETE') { const out = []; opWrite(u, ip, { kind: 'delete', col, id }, out); flush(out); return send(res, 200, { ok: true }); }
     }
@@ -384,7 +387,7 @@ wss.on('connection', ws => {
       const col = String(m.col || ''), id = m.id == null ? null : String(m.id);
       if (!COL_OK(col) || !can(user, 'read', col, id || undefined)) return ws.send(JSON.stringify({ t: 'err', sid: m.sid, code: 'permission-denied', as: user.role + (user.email ? ' ' + user.email : '') }));
       const s = { ws, sid: m.sid, col, id, user }; subs.add(s); mine.add(s);
-      let docs; if (id) { const r = q.get.get(col, id); docs = r ? [{ id, data: shape(user, col, JSON.parse(r.data)) }] : []; } else docs = q.all.all(col).filter(r => can(user, 'read', col, r.id)).map(r => ({ id: r.id, data: shape(user, col, JSON.parse(r.data)) }));
+      let docs; if (id) { const r = q.get.get(col, id); docs = r ? [{ id, data: shape(user, col, JSON.parse(r.data)) }] : []; } else docs = q.all.all(col).filter(r => can(user, 'read', col, r.id)).map(r => ({ id: r.id, data: shape(user, col, JSON.parse(r.data)) })).filter(d => col !== 'nausReports' || reportOk(user, d.data));
       return ws.send(JSON.stringify({ t: 'snap', sid: m.sid, docs }));
     }
     if (m.t === 'unsub') { for (const s of mine) if (s.sid === m.sid) { subs.delete(s); mine.delete(s); } }

@@ -527,7 +527,7 @@
       <button data-i="🏭" data-v="sites">Sites</button>
       <button data-i="🔎" data-v="data">Data</button>
       <button data-i="👥" data-v="accounts">Accounts</button>
-      <button data-i="📊" data-v="history">Reports</button>
+      <button data-i="📊" data-v="history" style="display:none">Reports</button>
       <button data-i="🗂️" data-v="naus">naus</button>
       <button data-i="⚙️" data-v="setup">Setup</button>
     </nav>
@@ -574,7 +574,7 @@
 <script src="naus-match.js?v=1"></script>
 <script src="invoices.js?v=11"></script>
 <script src="sites.js?v=8"></script>
-<script src="explorer.js?v=15"></script>
+<script src="explorer.js?v=16"></script>
 <script src="accounts.js?v=3"></script>
 <script src="access.js?v=1"></script>
 <script>/* stale-page guard: if a newer index.html is on the server (kiosk/yard screens stay open for days), reload once to pick it up */
@@ -911,7 +911,7 @@ function render(){
   document.body.classList.toggle('rs-on', rs);
   rsPost(true);
   if (rs){ rsShow(); saveUI(); dsCheck(); return; }
-  ({ yard:renderYard, daysheet:renderDaySheet, lots:renderLots, mrflots:renderMrfLots, crs:renderCrs, history:renderHistory, naus:renderNaus, cleanaway:renderCleanaway, invoices:renderInvoices, sites:renderSites, data:renderData, accounts:renderAccounts, setup:renderSetup })[view]();
+  ({ yard:renderYard, daysheet:renderDaySheet, lots:renderLots, mrflots:renderMrfLots, crs:renderCrs, history:() => { if (typeof EXD !== 'undefined') EXD.page = 'loads'; const b = document.querySelector('#nav [data-v=data]'); if (b) b.click(); }, naus:renderNaus, cleanaway:renderCleanaway, invoices:renderInvoices, sites:renderSites, data:renderData, accounts:renderAccounts, setup:renderSetup })[view]();
   if (YARD) yardLock();
   dsCheck();
   if (PENDING_SCROLL != null){ const y = PENDING_SCROLL; PENDING_SCROLL = null; requestAnimationFrame(() => scrollTo(0, y)); }
@@ -3037,7 +3037,7 @@ function renderHistory(){
   const [pf, pt] = RPT.preset === 'custom' ? [RPT.from, RPT.to] : presetRange(RPT.preset);
   const active = S.reports.find(x => x.id === RPT_ACTIVE);
 
-  $('#main').innerHTML = `
+  $('#main').innerHTML = `${view === 'data' && window.exSwitchHTML ? exSwitchHTML() : ''}
     <div class="panel noprint">
       <div class="row" style="justify-content:space-between;align-items:center">
         <div class="hrow">
