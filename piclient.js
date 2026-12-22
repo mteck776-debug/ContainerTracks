@@ -29,7 +29,7 @@
 
   /* ---------- sign-in (shaped like the Firebase auth calls the Invoices / Sites tabs already use) ---------- */
   function setUser(u, t){
-    user = u ? { email: u.email, role: u.role, sites: u.sites, isAnonymous: false } : null; PI.auth.currentUser = user; token = t;
+    user = u ? { email: u.email, name: u.name || '', avatar: u.avatar || '', tabs: u.tabs || [], role: u.role, sites: u.sites, isAnonymous: false } : null; PI.auth.currentUser = user; token = t;
     try { t ? sessionStorage.setItem('pi-token', t) : sessionStorage.removeItem('pi-token'); } catch (e) {}
     ws.reset(); authCbs.slice().forEach(cb => { try { cb(user); } catch (e) { console.error(e); } });
   }
@@ -45,7 +45,7 @@
     async sendPasswordResetEmail(){ throw new Error('Ask the person who looks after MRF Life to reset your password.'); },
   };
   (async () => {      // restore a session kept for this browser tab
-    if (token){ try { const j = await http('GET', '/auth/me'); user = { email: j.user.email, role: j.user.role, sites: j.user.sites, isAnonymous: false }; PI.auth.currentUser = user; } catch (e) { token = null; try { sessionStorage.removeItem('pi-token'); } catch (x) {} } }
+    if (token){ try { const j = await http('GET', '/auth/me'); user = { email: j.user.email, name: j.user.name || '', avatar: j.user.avatar || '', tabs: j.user.tabs || [], role: j.user.role, sites: j.user.sites, isAnonymous: false }; PI.auth.currentUser = user; } catch (e) { token = null; try { sessionStorage.removeItem('pi-token'); } catch (x) {} } }
     ready = true; authCbs.slice().forEach(cb => { try { cb(user); } catch (e) { console.error(e); } });
   })();
 

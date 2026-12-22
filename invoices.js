@@ -61,13 +61,14 @@ function invBind(){
     if (view === 'invoices') renderInvoices();
     if (typeof sitesAuth === 'function') sitesAuth(u);
     if (typeof dataAuth === 'function') dataAuth(u);
+    if (typeof accAuth === 'function') accAuth(u);
   });
   ['click', 'keydown', 'input'].forEach(ev => document.addEventListener(ev, invIdle, true));
   document.addEventListener('focusout', () => { if (INV.pending) setTimeout(() => { if (INV.pending && !document.activeElement.closest('#inv')) { INV.pending = false; if (view === 'invoices') invRefresh(); } }, 50); });
 }
 /* sign out after 30 minutes of no use, so an unattended screen doesn't stay open */
 function invIdle(){
-  const u = CLOUD && CLOUD.pauth.currentUser; if (!u || u.isAnonymous || (view !== 'invoices' && view !== 'sites' && view !== 'data')) return;
+  const u = CLOUD && CLOUD.pauth.currentUser; if (!u || u.isAnonymous || (view !== 'invoices' && view !== 'sites' && view !== 'data' && view !== 'accounts')) return;
   clearTimeout(INV.idle); INV.idle = setTimeout(() => { const x = CLOUD.pauth.currentUser; if (x && !x.isAnonymous) { CLOUD.PA.signOut(CLOUD.pauth); toast('Invoices signed out after 30 minutes idle'); } }, 30 * 60000);
 }
 function invStop(){

@@ -58,7 +58,7 @@ async function stDraw(){
   if (!SITES.ok.includes(SITES.site)) SITES.site = SITES.ok[0];
   const tok = ++SITES.busy, { site, period } = SITES, r = stRange(period), pa = stAddMonths(r.a, -r.shift), pb = stAddMonths(r.b, -r.shift);
   const head = () => `<div class="panel" style="padding:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">🏭 Sites <small style="font-weight:400;color:var(--muted)">figures from naus</small></h2><span style="flex:1"></span>
-      <small style="color:var(--muted)">${esc(CLOUD.pauth.currentUser.email)}</small><button onclick="SITES.cache={};stDraw()">Refresh</button><button onclick="invSignOut()">Sign out</button></div>
+      ${window.accAvatarHTML ? accAvatarHTML(CLOUD.pauth.currentUser, 28) : ''}<small style="color:var(--muted)">${esc(CLOUD.pauth.currentUser.name || CLOUD.pauth.currentUser.email)}</small><button onclick="SITES.cache={};stDraw()">Refresh</button><button onclick="invSignOut()">Sign out</button></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${SITE_LIST.filter(([c]) => SITES.ok.includes(c)).map(([c, n]) => `<button class="${c === site ? 'primary' : ''}" onclick="SITES.site='${c}';stDraw()" title="${esc(n)}">${c}</button>`).join('')}
       <span style="flex:1"></span><select onchange="SITES.period=this.value;stDraw()">${SITE_PERIODS.map(([v, l]) => `<option value="${v}" ${v === period ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     <div style="margin-top:6px;color:var(--muted);font-size:13px">${esc(SITE_LIST.find(x => x[0] === site)[1])} · ${invDateLabel(r.a)} to ${invDateLabel(r.b)} ${r.b.slice(0, 4)}</div></div>`;

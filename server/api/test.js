@@ -87,6 +87,31 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
     const t = (await call('GET', '/naus/tickets?from=2026-12-01&to=2026-12-31')).j; ok(t.rows.length === 3 && !t.keys.includes('TotalExTax'), 'open MRF ticket list has no prices');
     ok((await call('GET', '/naus/tickets?from=bad&to=x')).s === 400, 'bad dates refused');
     ok((await call('PUT', '/d/nausReports/r1', { token: c2, body: { data: { name: 'x' } } })).s === 200 && (await call('GET', '/d/nausReports/r1')).s === 403, 'saved reports: signed-in write, anon cannot read'); }
+  // account management
+  { const png = 'data:image/png;base64,iVBORw0KGgo=';
+    ok((await call('GET', '/users', { token: C })).s === 403 && (await call('GET', '/users')).s === 403, 'only admins list accounts');
+    const L = await call('GET', '/users', { token: A }); ok(L.s === 200 && L.j.users.length >= 2 && L.j.users[0].tabs.length, 'admin lists accounts with tabs');
+    ok((await call('POST', '/users', { token: A, body: { email: 'new@x.com', password: 'short', role: 'site', sites: ['CA'] } })).s === 400, 'short password refused');
+    ok((await call('POST', '/users', { token: A, body: { email: 'new@x.com', password: 'a-good-password', role: 'site', sites: [] } })).s === 400, 'site account needs sites');
+    const cr = await call('POST', '/users', { token: A, body: { email: 'New@x.com', password: 'a-good-password', role: 'site', sites: ['SF'], tabs: ['sites'], name: 'Nina <b>', avatar: png } });
+    ok(cr.s === 200 && cr.j.users.find(x => x.email === 'new@x.com' && x.name === 'Nina b' && x.avatar === png), 'admin creates an account with name and picture');
+    ok((await call('POST', '/users', { token: A, body: { email: 'new@x.com', password: 'a-good-password', role: 'admin' } })).s === 400, 'duplicate refused');
+    ok((await call('POST', '/users', { token: A, body: { email: 'bad@x.com', password: 'a-good-password', role: 'admin', avatar: 'data:text/html;base64,AAAA' } })).s === 400, 'non-image picture refused');
+    const N = (await call('POST', '/auth/login', { body: { email: 'new@x.com', password: 'a-good-password' } })).j.token; ok(N, 'new account signs in');
+    ok((await call('GET', '/auth/me', { token: N })).j.user.avatar === png, 'me carries the picture');
+    ok((await call('POST', '/naus/query', { token: N, body: { cols: ['TicketNumber'] } })).s === 403, 'account without the Data screen is refused');
+    ok((await call('GET', '/c/sitestats', { token: N })).s === 200, 'account with the Sites screen can read sitestats');
+    const ed = await call('PATCH', '/users/new%40x.com', { token: A, body: { tabs: ['data'], sites: ['SF', 'CA'] } }); ok(ed.s === 200, 'admin edits access');
+    ok((await call('GET', '/auth/me', { token: N })).s === 401, 'edited account is signed out');
+    const N2 = (await call('POST', '/auth/login', { body: { email: 'new@x.com', password: 'a-good-password' } })).j.token;
+    ok((await call('GET', '/c/sitestats', { token: N2 })).s === 403 && (await call('POST', '/naus/query', { token: N2, body: { cols: ['TicketNumber'] } })).s === 200, 'new tabs take effect');
+    ok((await call('PATCH', '/users/new%40x.com', { token: A, body: { password: 'another-password-1', disabled: true } })).s === 200 && (await call('POST', '/auth/login', { body: { email: 'new@x.com', password: 'another-password-1' } })).s === 401, 'disabled account cannot sign in');
+    ok((await call('PATCH', '/users/boss%40x.com', { token: A, body: { role: 'site', sites: ['CA'] } })).s === 400, 'cannot demote yourself');
+    ok((await call('DELETE', '/users/boss%40x.com', { token: A })).s === 400, 'cannot delete yourself');
+    ok((await call('PATCH', '/auth/me', { token: C, body: { name: 'Cass', newPassword: 'whatever-long-1', password: 'wrong' } })).s === 403, 'own password change needs the current one');
+    ok((await call('PATCH', '/auth/me', { token: C, body: { name: 'Cass', avatar: png } })).j.user.name === 'Cass', 'own name and picture');
+    ok((await call('DELETE', '/users/new%40x.com', { token: A })).s === 200 && !(await call('GET', '/users', { token: A })).j.users.some(x => x.email === 'new@x.com'), 'admin removes an account');
+  }
   // lockout
   for (let i = 0; i < 5; i++) await login('ca@x.com', 'bad' + i); ok((await login('ca@x.com')).s === 429, 'locked out after 5 wrong passwords');
   // logout

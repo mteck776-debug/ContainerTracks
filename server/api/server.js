@@ -35,6 +35,9 @@ const YARD = new Set(['bays', 'containers', 'prefixes', 'materials', 'trucks', '
 const PRIVATE = new Set(['invoices', 'sitestats', 'nausReports']);
 const NAUS = require('./naus');
 const SITES = ['BB', 'CA', 'GV', 'MRF', 'SF'];
+const TABS = ['invoices', 'sites', 'data'];                 // the screens an account can be given; admins can also manage accounts
+const DEF_TABS = { admin: TABS, site: ['sites', 'data'] };
+const hasTab = (u, t) => u.role === 'machine' || (u.tabs || DEF_TABS[u.role] || []).includes(t);
 const COL_OK = c => YARD.has(c) || PRIVATE.has(c);
 const ID_OK = /^[A-Za-z0-9._\-~ ]{1,200}$/;
 
@@ -42,10 +45,10 @@ function can(u, op, col, id) {            // op: 'read' | 'write'
   if (!COL_OK(col)) return false;
   if (u.role === 'machine') return true;
   if (YARD.has(col)) return true;          // yard data stays open, as in the app today
-  if (col === 'invoices') return u.role === 'admin';
-  if (col === 'nausReports') return u.role === 'admin' || u.role === 'site';      // saved report set-ups: any signed-in account
+  if (col === 'invoices') return u.role === 'admin' && hasTab(u, 'invoices');
+  if (col === 'nausReports') return (u.role === 'admin' || u.role === 'site') && hasTab(u, 'data');      // saved report set-ups: any signed-in account
   if (col === 'sitestats') {
-    if (op !== 'read') return false;       // only the Pi's helpers write the figures
+    if (op !== 'read' || !hasTab(u, 'sites')) return false;       // only the Pi's helpers write the figures
     if (u.role === 'admin') return true;
     if (u.role === 'site' && id) return u.sites.includes(String(id).split('-')[0]);
     return u.role === 'site';              // collection-level read is filtered per document below
@@ -59,9 +62,11 @@ db.pragma('journal_mode = WAL'); db.pragma('synchronous = NORMAL'); db.pragma('b
 db.exec(`
 CREATE TABLE IF NOT EXISTS docs (col TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1, updated INTEGER NOT NULL, PRIMARY KEY (col, id)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, hash TEXT NOT NULL, role TEXT NOT NULL, sites TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL, disabled INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS avatars (email TEXT PRIMARY KEY, img TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (th TEXT PRIMARY KEY, email TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL, ip TEXT);
 CREATE TABLE IF NOT EXISTS audit (ts INTEGER NOT NULL, who TEXT, ip TEXT, action TEXT, col TEXT, id TEXT);
 `);
+for (const c of ['name TEXT', 'tabs TEXT', 'last_login INTEGER']) { try { db.exec('ALTER TABLE users ADD COLUMN ' + c); } catch (e) {} }
 const q = {
   get: db.prepare('SELECT data, rev FROM docs WHERE col=? AND id=?'),
   all: db.prepare('SELECT id, data FROM docs WHERE col=?'),
@@ -88,7 +93,9 @@ const hashPw = (pw, salt = crypto.randomBytes(16)) => 'scrypt$' + salt.toString(
 const checkPw = (pw, stored) => { const [t, s, h] = String(stored).split('$'); if (t !== 'scrypt') return false; return safeEq(crypto.scryptSync(pw, Buffer.from(s, 'hex'), 64, { N: 16384, r: 8, p: 1 }).toString('hex'), h); };
 const DUMMY = hashPw('not-a-real-password');
 const th = t => crypto.createHash('sha256').update(t).digest('hex');
-function userOf(row) { return { email: row.email, role: row.role, sites: JSON.parse(row.sites || '[]') }; }
+function userOf(row) { return { email: row.email, name: row.name || '', role: row.role, sites: JSON.parse(row.sites || '[]'), tabs: row.tabs ? JSON.parse(row.tabs) : (DEF_TABS[row.role] || []) }; }
+const avatarOf = email => { const r = db.prepare('SELECT img FROM avatars WHERE email=?').get(email); return r ? r.img : ''; };
+const withAvatar = u => Object.assign({}, u, { avatar: avatarOf(u.email) });
 function sessionUser(token) {
   if (!token || typeof token !== 'string' || token.length > 100) return null;
   const s = q.sessGet.get(th(token)); if (!s) return null;
@@ -191,6 +198,20 @@ function opWrite(u, ip, op, out) {      // out collects change notices, sent onl
   if (col === 'invoices') audit(u.email, ip, kind, col, id);
   out.push([col, id, next]);
 }
+const cleanName = v => String(v || '').replace(/[<>\u0000-\u001f]/g, '').trim().slice(0, 60);
+function setAvatar(email, img) {                      // a small data: image (the browser shrinks it first); '' removes it
+  if (!img) { db.prepare('DELETE FROM avatars WHERE email=?').run(email); return; }
+  if (typeof img !== 'string' || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 150000) throw Object.assign(new Error('Pictures must be a small PNG, JPG or WebP.'), { code: 400 });
+  db.prepare('INSERT INTO avatars (email,img) VALUES (?,?) ON CONFLICT(email) DO UPDATE SET img=excluded.img').run(email, img);
+}
+function cleanAccess(b) {
+  const role = b.role === 'admin' ? 'admin' : b.role === 'site' ? 'site' : null; if (!role) return { error: 'Role must be admin or site.' };
+  const sites = role === 'site' ? [...new Set((b.sites || []).map(x => String(x).toUpperCase()))] : [];
+  if (role === 'site' && (!sites.length || sites.some(x => !SITES.includes(x)))) return { error: 'Pick at least one site for a site account.' };
+  const tabs = [...new Set((b.tabs || DEF_TABS[role]).filter(t => TABS.includes(t)))];
+  return { role, sites, tabs };
+}
+const kick = em => { db.prepare('DELETE FROM sessions WHERE email=?').run(em); for (const x of subs) if (x.user && x.user.email === em) { try { x.ws.close(); } catch (e) {} } };
 const flush = out => out.forEach(([c, i, d]) => notify(c, i, d));
 const batchTx = db.transaction((u, ip, ops, out) => { for (const op of ops) opWrite(u, ip, op, out); });
 
@@ -214,12 +235,67 @@ const server = http.createServer(async (req, res) => {
       fails.delete(k);
       const token = crypto.randomBytes(32).toString('base64url'), now = Date.now();
       q.sessNew.run(th(token), row.email, now, now, ip); audit(row.email, ip, 'login');
-      return send(res, 200, { token, user: userOf(row) });
+      db.prepare('UPDATE users SET last_login=? WHERE email=?').run(now, row.email);
+      return send(res, 200, { token, user: withAvatar(userOf(row)) });
     }
     if (p === '/auth/logout' && req.method === 'POST') { const a = req.headers.authorization || ''; if (a.startsWith('Bearer ')) q.sessDel.run(th(a.slice(7))); return send(res, 200, { ok: true }); }
 
     const u = identify(req); if (!u) return send(res, 401, { error: 'not signed in' });
-    if (p === '/auth/me') return send(res, u.role === 'anon' ? 401 : 200, u.role === 'anon' ? { error: 'not signed in' } : { user: u });
+    if (p === '/auth/me' && req.method === 'GET') return send(res, u.role === 'anon' ? 401 : 200, u.role === 'anon' ? { error: 'not signed in' } : { user: withAvatar(u) });
+
+    /* ---- account management: admins only (and your own name / picture / password for anyone signed in) ---- */
+    if (p === '/auth/me' && req.method === 'PATCH') {
+      if (u.role === 'anon' || u.role === 'machine') return send(res, 401, { error: 'not signed in' });
+      const b = await body(req), row = q.user.get(u.email);
+      if (b.name !== undefined) db.prepare('UPDATE users SET name=? WHERE email=?').run(cleanName(b.name), u.email);
+      if (b.avatar !== undefined) setAvatar(u.email, b.avatar);
+      if (b.newPassword) {
+        if (!checkPw(String(b.password || '').slice(0, 200), row.hash)) { await new Promise(r => setTimeout(r, 400)); return send(res, 403, { error: 'Your current password is wrong.' }); }
+        if (String(b.newPassword).length < 10) return send(res, 400, { error: 'New password needs at least 10 characters.' });
+        db.prepare('UPDATE users SET hash=? WHERE email=?').run(hashPw(String(b.newPassword)), u.email); audit(u.email, ip, 'password-self');
+      }
+      return send(res, 200, { user: withAvatar(userOf(q.user.get(u.email))) });
+    }
+    if (p === '/users' || p.startsWith('/users/')) {
+      if (u.role !== 'admin') return send(res, 403, { error: 'Admins only.' });
+      if (!limit('adm:' + u.email, 120, 60e3)) return send(res, 429, { error: 'slow down' });
+      const list = () => db.prepare('SELECT * FROM users ORDER BY email').all().map(r => Object.assign(withAvatar(userOf(r)), { disabled: !!r.disabled, created: r.created, lastLogin: r.last_login || 0 }));
+      if (p === '/users' && req.method === 'GET') return send(res, 200, { users: list(), sites: SITES, tabs: TABS });
+      if (p === '/users' && req.method === 'POST') {
+        const b = await body(req), e = String(b.email || '').trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+$/.test(e) || e.length > 200) return send(res, 400, { error: 'Enter a real email address.' });
+        if (String(b.password || '').length < 10) return send(res, 400, { error: 'Password needs at least 10 characters.' });
+        if (q.user.get(e)) return send(res, 400, { error: 'That email already has an account.' });
+        const f = cleanAccess(b); if (f.error) return send(res, 400, { error: f.error });
+        db.prepare('INSERT INTO users (email,hash,role,sites,tabs,name,created) VALUES (?,?,?,?,?,?,?)').run(e, hashPw(String(b.password)), f.role, JSON.stringify(f.sites), JSON.stringify(f.tabs), cleanName(b.name), Date.now());
+        if (b.avatar) setAvatar(e, b.avatar); audit(u.email, ip, 'user-add', 'users', e);
+        return send(res, 200, { users: list() });
+      }
+      const um = /^\/users\/([^/]+)$/.exec(p); let em; try { em = um && decodeURIComponent(um[1]).toLowerCase(); } catch (e) { em = null; }
+      const row = em && q.user.get(em); if (!row) return send(res, 404, { error: 'No such account.' });
+      const admins = () => db.prepare("SELECT COUNT(*) n FROM users WHERE role='admin' AND disabled=0").get().n;
+      if (req.method === 'DELETE') {
+        if (em === u.email) return send(res, 400, { error: 'You can\u2019t delete the account you are signed in with.' });
+        if (row.role === 'admin' && !row.disabled && admins() <= 1) return send(res, 400, { error: 'That is the last admin.' });
+        db.prepare('DELETE FROM users WHERE email=?').run(em); kick(em); db.prepare('DELETE FROM avatars WHERE email=?').run(em); audit(u.email, ip, 'user-remove', 'users', em);
+        return send(res, 200, { users: list() });
+      }
+      if (req.method === 'PATCH') {
+        const b = await body(req), cur = userOf(row), f = cleanAccess({ role: b.role ?? cur.role, sites: b.sites ?? cur.sites, tabs: b.tabs ?? cur.tabs });
+        if (f.error) return send(res, 400, { error: f.error });
+        const disabled = b.disabled === undefined ? !!row.disabled : !!b.disabled;
+        if (em === u.email && (f.role !== 'admin' || disabled)) return send(res, 400, { error: 'You can\u2019t remove your own admin access or disable yourself.' });
+        if (row.role === 'admin' && !row.disabled && (f.role !== 'admin' || disabled) && admins() <= 1) return send(res, 400, { error: 'That is the last admin.' });
+        db.prepare('UPDATE users SET role=?, sites=?, tabs=?, disabled=? WHERE email=?').run(f.role, JSON.stringify(f.sites), JSON.stringify(f.tabs), disabled ? 1 : 0, em);
+        if (b.name !== undefined) db.prepare('UPDATE users SET name=? WHERE email=?').run(cleanName(b.name), em);
+        if (b.avatar !== undefined) setAvatar(em, b.avatar);
+        if (b.password) { if (String(b.password).length < 10) return send(res, 400, { error: 'Password needs at least 10 characters.' }); db.prepare('UPDATE users SET hash=? WHERE email=?').run(hashPw(String(b.password)), em); }
+        if (em !== u.email) kick(em);       // changed access signs that person out (not yourself)
+        audit(u.email, ip, 'user-edit', 'users', em);
+        return send(res, 200, { users: list() });
+      }
+      return send(res, 405, { error: 'method not allowed' });
+    }
 
     let m;
     if ((m = /^\/c\/([A-Za-z0-9]+)$/.exec(p)) && req.method === 'GET') {            // whole collection
@@ -238,6 +314,7 @@ const server = http.createServer(async (req, res) => {
       if (!limit('nt:' + ip, 30, 60e3)) return send(res, 429, { error: 'slow down' });
       return send(res, 200, NAUS.mrfTickets(url.searchParams.get('from'), url.searchParams.get('to')));
     }
+    if ((p === '/naus/meta' || p === '/naus/query') && !hasTab(u, 'data')) return send(res, 403, { error: 'This account does not have the Data screen.' });
     if (p === '/naus/meta' && req.method === 'GET') return send(res, 200, NAUS.meta(u));
     if (p === '/naus/query' && req.method === 'POST') {
       if (!limit('nq:' + ip, 60, 60e3)) return send(res, 429, { error: 'slow down' });
