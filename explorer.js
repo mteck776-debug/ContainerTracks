@@ -4,7 +4,7 @@
    (total / average / count / distinct / weighted average of any number field), then see a table + chart, export CSV or save the set-up.
    Needs the Pi data server (/naus/meta and /naus/query) and an admin or site account (site accounts only get their own sites).
    =========================================================================== */
-const EXD = { meta: null, cfg: null, res: null, busy: false, err: '', saved: [], folders: {}, active: '', open: { cols: false }, sort: null, last: '' };
+const EXD = { focus: (() => { try { return localStorage.getItem('mrf:data-focus') === '1'; } catch (e) { return false; } })(), meta: null, cfg: null, res: null, busy: false, err: '', saved: [], folders: {}, active: '', open: { cols: false }, sort: null, last: '' };
 const EX_PRESETS = [['today', 'Today'], ['yday', 'Yesterday'], ['d7', 'Last 7 days'], ['m0', 'This month'], ['m1', 'Last month'], ['q', 'Last 3 months'], ['fy', 'This financial year'], ['lastfy', 'Last financial year'], ['y12', 'Last 12 months'], ['all', 'All time'], ['custom', 'Custom dates']];
 const EX_DIMS = { all: 'Everything (one total)', site: 'Site', day: 'Date', week: 'Week (Mon)', month: 'Month', fy: 'Financial year', year: 'Year', hour: 'Hour of day', weekday: 'Weekday' };
 const EX_FN = [['sum', 'Total'], ['avg', 'Average'], ['count', 'Number of tickets'], ['countd', 'Distinct count'], ['min', 'Smallest'], ['max', 'Largest'], ['wavg', 'Ratio (A per B)']];
@@ -77,7 +77,7 @@ async function exLoadMeta(){
   } catch (e){ EXD.err = e.message || String(e); $('#main').innerHTML = `<div class="panel" style="max-width:640px"><h2>📊 Data</h2><p><b>${esc(EXD.err)}</b></p><p class="muted">If this says the archive is not on this Pi, the hourly naus pull has not run yet.</p><button onclick="invSignOut()">Sign out</button> <button onclick="EXD.meta=null;renderData()">Try again</button></div>`; }
 }
 function exSave(){ try { localStorage.setItem('mrf:data-cfg', JSON.stringify(EXD.cfg)); } catch (e) {} }
-function exFocus(on){ EXD.focus = on; exDraw(); window.scrollTo(0, 0); }
+function exFocus(on){ EXD.focus = on; try { localStorage.setItem('mrf:data-focus', on ? '1' : ''); } catch (e) {} exDraw(); window.scrollTo(0, 0); }
 function exSet(patch, run){ Object.assign(EXD.cfg, patch); EXD.active = patch.__keep ? EXD.active : EXD.active; exSave(); if (run) exRun(); else exDraw(); }
 const exNum = () => EXD.meta.fields.filter(f => f.numeric).map(f => [f.name, exLabel(f.name)]).sort((a, b) => a[1].localeCompare(b[1]));
 const exAll = () => [['day', 'Date'], ['time', 'Time in'], ['blank', 'Blank (empty column)'], ...EXD.meta.fields.map(f => [f.name, exLabel(f.name)])].sort((a, b) => a[1].localeCompare(b[1]));
