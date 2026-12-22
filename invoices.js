@@ -107,7 +107,7 @@ function invFail(){
   const perm = INV.err === 'PERM', u = CLOUD.pauth.currentUser;
   $('#main').innerHTML = `<div class="panel" style="max-width:640px"><h2 style="margin-top:0">🧾 Invoices</h2>
     ${perm && window.PI && PI.on && PI.routes.has('invoices') ? `<p><b>Signed in as ${esc(u.email)}, but the MRF server says this account can't read the invoices.</b></p>
-      <p>Only <b>admin</b> accounts can open Invoices. On the Pi, run <code>node admin.js list</code> in <code>~/ContainerTracks/server/api</code> to see each account's role, and <code>node admin.js remove ${esc(u.email)}</code> then <code>node admin.js add ${esc(u.email)} admin</code> to fix it.</p>`
+      <p><small>The server sees this connection as: <b>${esc(INV.why || 'unknown')}</b> (it should say admin).</small></p><p>Only <b>admin</b> accounts can open Invoices. On the Pi, run <code>node admin.js list</code> in <code>~/ContainerTracks/server/api</code> to see each account's role, and <code>node admin.js remove ${esc(u.email)}</code> then <code>node admin.js add ${esc(u.email)} admin</code> to fix it.</p>`
     : perm ? `<p><b>Signed in as ${esc(u.email)}, but Firebase won't let this account read the invoices.</b></p>
       <p>Either the latest <code>firestore.rules</code> hasn't been published yet, or this email isn't on the allow-list in it. In the file, add the email to the <code>invoiceUsers</code> list, then paste it into Firebase console → Firestore Database → Rules and Publish.</p>`
       : `<p>${esc(INV.err)}</p>`}
@@ -127,7 +127,7 @@ function invListen(){
       if (c && c.kind === 'none' && !(c.adj || []).length && !(c.fuel || []).length && !c.seeded){ Object.assign(c, { kind: 'tonne', rate: 100, fuel: [{ month: '2026-11', pct: 35.86 }], seeded: 1 }); invSave('rates'); } }
     INV.loaded = true; INV.err = '';
     if (view === 'invoices'){ if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#inv')) INV.pending = true; else invRefresh(); }
-  }, e => { INV.unsub = null; INV.err = e.code === 'permission-denied' ? 'PERM' : (e.message || String(e)); if (view === 'invoices') renderInvoices(); });
+  }, e => { INV.unsub = null; INV.why = e.as || ''; INV.err = e.code === 'permission-denied' ? 'PERM' : (e.message || String(e)); if (view === 'invoices') renderInvoices(); });
   if (INV.unsub) INV.unsub = un;
 }
 function invSave(what){      // what: 'rates' or a 'YYYY-MM'

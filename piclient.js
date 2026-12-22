@@ -59,7 +59,7 @@
       s.onmessage = ev => { if (s !== this.sock) return; let m; try { m = JSON.parse(ev.data); } catch (e) { return; } const sub = this.subs.get(m.sid);
         if (m.t === 'snap' && sub){ sub.docs = new Map(m.docs.map(d => [d.id, d.data])); sub.fire(); }
         else if (m.t === 'upd' && sub){ if (m.data === null) sub.docs.delete(m.id); else sub.docs.set(m.id, m.data); sub.fire(); }
-        else if (m.t === 'err' && sub){ sub.error && sub.error(Object.assign(new Error('Not allowed'), { code: m.code || 'permission-denied' })); this.subs.delete(m.sid); } };
+        else if (m.t === 'err' && sub){ sub.error && sub.error(Object.assign(new Error('Not allowed (the server sees this connection as: ' + (m.as || '?') + ')'), { code: m.code || 'permission-denied', as: m.as })); this.subs.delete(m.sid); } };
       s.onclose = () => { if (s !== this.sock) return; this.sock = null; this.open = false; if (this.subs.size) this.fail(); };
       s.onerror = () => {};
     },

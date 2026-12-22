@@ -259,7 +259,7 @@ wss.on('connection', ws => {
     if (m.t === 'auth') { const u = sessionUser(m.token); if (u) user = u; else { ws.send(JSON.stringify({ t: 'authfail' })); } return; }
     if (m.t === 'sub') {
       const col = String(m.col || ''), id = m.id == null ? null : String(m.id);
-      if (!COL_OK(col) || !can(user, 'read', col, id || undefined)) return ws.send(JSON.stringify({ t: 'err', sid: m.sid, code: 'permission-denied' }));
+      if (!COL_OK(col) || !can(user, 'read', col, id || undefined)) return ws.send(JSON.stringify({ t: 'err', sid: m.sid, code: 'permission-denied', as: user.role + (user.email ? ' ' + user.email : '') }));
       const s = { ws, sid: m.sid, col, id, user }; subs.add(s); mine.add(s);
       let docs; if (id) { const r = q.get.get(col, id); docs = r ? [{ id, data: JSON.parse(r.data) }] : []; } else docs = q.all.all(col).filter(r => can(user, 'read', col, r.id)).map(r => ({ id: r.id, data: JSON.parse(r.data) }));
       return ws.send(JSON.stringify({ t: 'snap', sid: m.sid, docs }));
