@@ -220,7 +220,7 @@ async function exPtsLoad(){
   exPtsRedraw();
 }
 function exPtsRedraw(){ const el = document.getElementById('st-pts'); if (el && typeof view !== 'undefined' && view === 'sites') el.innerHTML = exPtsHTML(); else exDraw(); }
-function exPtsPick(id){ EXD.ptsSel = id; exPtsRedraw(); }
+function exPtsPick(id){ if (!id) return; EXD.ptsSel = id; exPtsRedraw(); }
 const exPtsStamps = () => (EXD.ptsDocs || []).filter(d => /^\d{4}-\d\d-\d\dT\d\d$/.test(d.id)).sort((a, b) => b.id.localeCompare(a.id));
 function exPtsCsv(){
   const d = (EXD.ptsDocs || []).find(x => x.id === (EXD.ptsSel || 'latest')); if (!d) return;
@@ -231,14 +231,20 @@ function exPtsCsv(){
 function exPtsHTML(){
   if (!EXD.ptsDocs) return '<div class="panel">Loading the PTS Payment Summary…</div>';
   const st = (EXD.ptsDocs.find(d => d.id === 'status') || {}), stamps = exPtsStamps(), d = EXD.ptsDocs.find(x => x.id === (EXD.ptsSel || 'latest'));
+  const sel = EXD.ptsSel || 'latest', byId = p => EXD.ptsDocs.filter(x => x.id.startsWith(p) && x.lines).sort((a, b) => b.id.localeCompare(a.id));
+  const days = byId('day-'), weeks = byId('week-'), hasDay = EXD.ptsDocs.some(x => x.id === 'latestDay');
   const when = t => t ? new Date(t).toLocaleString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
   const dd = iso => iso ? iso.split('-').reverse().join('/') : '';
   if (EXD.ptsErr) return `<div class="panel" style="color:#b91c1c"><b>${esc(EXD.ptsErr)}</b></div>`;
   if (!d) return '<div class="panel"><h2 style="margin-top:0">PTS Payment Summary</h2><p class="muted">Nothing saved yet. The Pi saves it every hour once the hourly PTS timer is switched on.</p></div>';
   return `<div class="panel noprint"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0">PTS Payment Summary</h2>
-      <small class="muted">${dd(d.from)} to ${dd(d.to)} · saved ${when(d.at)}</small>
+      <small class="muted"><b>${d.from === d.to ? 'Day' : 'Week'}</b> ${d.from === d.to ? dd(d.from) : dd(d.from) + ' to ' + dd(d.to)} · saved ${when(d.at)}</small>
       ${st.ok === false ? `<span style="background:#fee2e2;border-radius:999px;padding:2px 10px;font-size:12px" title="${esc(st.error || '')}">Last hourly run failed ${when(st.at)}</span>` : ''}
-      <span style="flex:1"></span><select onchange="exPtsPick(this.value)"><option value="latest" ${(EXD.ptsSel || 'latest') === 'latest' ? 'selected' : ''}>Latest</option>${stamps.map(x => `<option value="${x.id}" ${EXD.ptsSel === x.id ? 'selected' : ''}>${when(x.at)} (${x.tickets.toLocaleString('en-AU')} tickets)</option>`).join('')}</select>
+      <span style="flex:1"></span>${hasDay ? `<button class="small ${sel === 'latestDay' ? 'primary' : ''}" onclick="exPtsPick('latestDay')">Today</button>` : ''}<button class="small ${sel === 'latest' ? 'primary' : ''}" onclick="exPtsPick('latest')">This week</button>
+      <select onchange="exPtsPick(this.value)"><option value="" ${['latest', 'latestDay'].includes(sel) ? 'selected' : ''}>Earlier…</option>
+        ${days.length ? `<optgroup label="Days">${days.map(x => `<option value="${x.id}" ${sel === x.id ? 'selected' : ''}>${dd(x.from)} (${x.tickets.toLocaleString('en-AU')} tickets)</option>`).join('')}</optgroup>` : ''}
+        ${weeks.length ? `<optgroup label="Weeks">${weeks.map(x => `<option value="${x.id}" ${sel === x.id ? 'selected' : ''}>${dd(x.from)} to ${dd(x.to)} (${x.tickets.toLocaleString('en-AU')} tickets)</option>`).join('')}</optgroup>` : ''}
+        <optgroup label="Hourly saves">${stamps.map(x => `<option value="${x.id}" ${sel === x.id ? 'selected' : ''}>${when(x.at)} (${x.tickets.toLocaleString('en-AU')} tickets)</option>`).join('')}</optgroup></select>
       <button class="small" onclick="exPtsLoad()">Refresh</button>${axExport() ? '<button class="small" onclick="exPtsCsv()">Export CSV</button>' : ''}</div>
     <table class="rpt" style="margin-top:10px;max-width:640px"><thead><tr><th>Site</th><th>Payment type</th><th class="n">Tickets</th><th class="n">Amount</th></tr></thead><tbody>${d.lines.map(l => `<tr ${l.site === 'Grand Total' || l.type === 'Site Sub-Total' ? 'style="font-weight:700"' : ''}><td>${esc(l.site)}</td><td>${esc(l.type)}</td><td class="n">${(l.tickets || 0).toLocaleString('en-AU')}</td><td class="n">$${Number(l.amount || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td></tr>`).join('')}</tbody></table>
     ${(d.notes || []).map(n => `<p class="muted" style="font-size:12px;margin:6px 0 0">${esc(n)}</p>`).join('')}</div>`;
