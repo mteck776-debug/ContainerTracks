@@ -21,7 +21,12 @@ const invMonthOf = d => (d || '').slice(0, 7);
 const invMonthLabel = ym => ym ? new Date(ym + '-15T12:00').toLocaleDateString('en-AU', { month: 'long', year: 'numeric' }) : '';
 const invDateLabel = d => d ? new Date(d + 'T12:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }) : '';
 const invCarrierKey = name => Object.keys(INV.rates.carriers).find(k => k.toLowerCase() === String(name || '').trim().toLowerCase()) || null;
-const invAllTickets = () => Object.values(INV.months).flat();
+/* CRS (container deposit scheme) tickets never show on the Invoices screen. They stay in the stored month, only hidden here. */
+const CRS_PRODUCTS = 'CRS Aluminium, CRS Glass, CRS Glass Cullet, CRS HDPE, CRS LPB, CRS PET - Clear, CRS PET - Colour, CRS Steel, Outgoing Aluminium Cans, Outgoing Aluminum Cans, Outgoing drumMUSTER Plastic, Outgoing HDPE, Outgoing HDPE Clear, Outgoing HDPE Colour, Outgoing PET Clear, Outgoing PET Colour, Outgoing PP, Outgoing Steel Cans, MRF Crushed Glass 4.75mm minus, Outgoing Bumper Bars, Incoming Glass, CRS Crushed Glass 4.75mm Minus';
+const INV_CRS_SET = new Set(CRS_PRODUCTS.split(',').map(x => x.trim().toLowerCase()));
+const invIsCrs = t => INV_CRS_SET.has(String(t.product || '').trim().toLowerCase()) || /\bcrs\b/i.test([t.product, t.order, t.client, t.dest].join(' '));
+const invMonthRows = ym => (INV.months[ym] || []).filter(t => !invIsCrs(t));
+const invAllTickets = () => Object.keys(INV.months).flatMap(invMonthRows);
 
 /* ---------- the maths ---------- */
 function invCompute(t){
@@ -146,12 +151,12 @@ function invSave(what){      // what: 'rates' or a 'YYYY-MM'
 
 /* ---------- main screen ---------- */
 function invMonths(){
-  const ms = Object.keys(INV.months).filter(m => (INV.months[m] || []).length);
+  const ms = Object.keys(INV.months).filter(m => invMonthRows(m).length);
   const now = new Date().toISOString().slice(0, 7); if (!ms.includes(now)) ms.push(now);
   return ms.sort().reverse();
 }
 function invRows(){
-  let rows = (INV.months[INV.ym] || []).slice();
+  let rows = invMonthRows(INV.ym);
   if (INV.carrier) rows = rows.filter(t => (t.carrier || '').toLowerCase() === INV.carrier.toLowerCase());
   const q = INV.q.trim().toLowerCase();
   if (q) rows = rows.filter(t => [t.id, t.carrier, t.client, t.product, t.order, t.inv, t.note].join(' ').toLowerCase().includes(q));
@@ -166,7 +171,7 @@ function invCss(){
 }
 function invMain(){
   invCss();
-  const ms = invMonths(); if (!ms.includes(INV.ym)) INV.ym = ms.find(m => (INV.months[m] || []).length) || ms[0];
+  const ms = invMonths(); if (!ms.includes(INV.ym)) INV.ym = ms.find(m => invMonthRows(m).length) || ms[0];
   const carriers = [...new Set(invAllTickets().map(t => t.carrier).filter(Boolean))].sort();
   const u = CLOUD.pauth.currentUser;
   $('#main').innerHTML = `<div id="inv"><div class="panel" style="padding:12px">

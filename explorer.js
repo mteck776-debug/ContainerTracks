@@ -200,7 +200,7 @@ function exColMove(a, b){ const c = EXD.cfg.cols; if (isNaN(a) || b < 0 || b >= 
 function exColsDefault(){ EXD.cfg.cols = EX_DEF_COLS.slice(); exSave(); exRun(); }
 function exCol(k, on){ const c = EXD.cfg; c.cols = on ? [...c.cols, k] : c.cols.filter(x => x !== k); exSave(); EXD.stale = 1; exDraw(); }
 function exSort(k){ const s = EXD.sort; EXD.sort = s && s.key === k ? (s.dir === 'desc' ? { key: k, dir: 'asc' } : null) : { key: k, dir: 'desc' }; exRun(); }
-const EX_CRS_PRODUCTS = 'CRS Aluminium, CRS Glass, CRS Glass Cullet, CRS HDPE, CRS LPB, CRS PET - Clear, CRS PET - Colour, CRS Steel, Outgoing Aluminium Cans, Outgoing Aluminum Cans, Outgoing drumMUSTER Plastic, Outgoing HDPE, Outgoing HDPE Clear, Outgoing HDPE Colour, Outgoing PET Clear, Outgoing PET Colour, Outgoing PP, Outgoing Steel Cans, MRF Crushed Glass 4.75mm minus, Outgoing Bumper Bars, Incoming Glass, CRS Crushed Glass 4.75mm Minus';
+const EX_CRS_PRODUCTS = CRS_PRODUCTS;      // one list, kept in invoices.js
 function exTemplate(n){
   if (n !== 'crs') return;
   EXD.cfg = Object.assign(exDefault(), { preset: 'd7', dir: 'all', mode: 'list', sites: [], filters: [{ col: 'ProductName', op: 'in', val: EX_CRS_PRODUCTS }, { col: 'DateOut', op: 'notempty', val: '' }],
