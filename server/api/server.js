@@ -32,7 +32,7 @@ fs.mkdirSync(CFG.dataDir, { recursive: true, mode: 0o700 });
 
 /* ---------- which collections exist, and who may do what ---------- */
 const YARD = new Set(['bays', 'containers', 'prefixes', 'materials', 'trucks', 'history', 'settings', 'loads', 'crsSheets', 'nausButtons', 'nausSites', 'nausRequests', 'allotrac', 'cleanaway']);
-const PRIVATE = new Set(['invoices', 'sitestats', 'nausReports']);
+const PRIVATE = new Set(['invoices', 'sitestats', 'nausReports', 'ptsSnapshots']);
 const NAUS = require('./naus');
 const SITES = ['BB', 'CA', 'GV', 'MRF', 'SF'];
 const TABS = ['invoices', 'sites', 'data'];                 // the screens an account can be given; admins can also manage accounts
@@ -47,6 +47,7 @@ function can(u, op, col, id) {            // op: 'read' | 'write'
   if (YARD.has(col)) return true;          // yard data stays open, as in the app today
   if (col === 'invoices') return u.role === 'admin' && hasTab(u, 'invoices');
   if (col === 'nausReports') return (u.role === 'admin' || u.role === 'site') && hasTab(u, 'data');      // saved report set-ups: any signed-in account
+  if (col === 'ptsSnapshots') return op === 'read' && hasTab(u, 'data') && (u.role === 'admin' || (u.role === 'site' && u.sites.includes('CA')));   // hourly PTS Payment Summary: only the Pi's helper writes
   if (col === 'sitestats') {
     if (op !== 'read' || !hasTab(u, 'sites')) return false;       // only the Pi's helpers write the figures
     if (u.role === 'admin') return true;

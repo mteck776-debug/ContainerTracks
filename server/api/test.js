@@ -87,6 +87,12 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
     const t = (await call('GET', '/naus/tickets?from=2026-12-01&to=2026-12-31')).j; ok(t.rows.length === 3 && !t.keys.includes('TotalExTax'), 'open MRF ticket list has no prices');
     ok((await call('GET', '/naus/tickets?from=bad&to=x')).s === 400, 'bad dates refused');
     ok((await call('PUT', '/d/nausReports/r1', { token: c2, body: { data: { name: 'x' } } })).s === 200 && (await call('GET', '/d/nausReports/r1')).s === 403, 'saved reports: signed-in write, anon cannot read'); }
+  // hourly PTS snapshots: machine writes, Portsmith people and admins read
+  { const mk = { 'X-Machine-Key': MACHINE_KEY };
+    ok((await call('PUT', '/d/ptsSnapshots/latest', { headers: mk, body: { data: { tickets: 5 } } })).s === 200, 'machine writes a PTS snapshot');
+    ok((await call('PUT', '/d/ptsSnapshots/x', { token: A, body: { data: { tickets: 5 } } })).s === 403, 'admin cannot write snapshots');
+    ok((await call('GET', '/d/ptsSnapshots/latest', { token: A })).j.data.tickets === 5 && (await call('GET', '/d/ptsSnapshots/latest', { token: C })).s === 200, 'admin and CA account read snapshots');
+    ok((await call('GET', '/d/ptsSnapshots/latest')).s === 403, 'anon cannot read snapshots'); }
   // account management
   { const png = 'data:image/png;base64,iVBORw0KGgo=';
     ok((await call('GET', '/users', { token: C })).s === 403 && (await call('GET', '/users')).s === 403, 'only admins list accounts');

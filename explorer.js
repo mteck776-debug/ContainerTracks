@@ -98,8 +98,9 @@ function exDraw(){
   root.innerHTML = `
   <div class="panel noprint" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
     <h2 style="margin:0">📊 Data</h2>${window.accAvatarHTML ? accAvatarHTML(u, 30) : ''}<small class="muted">${esc(u.name || u.email)} · ${EXD.meta.sites.map(s => esc(s.site) + ' ' + (s.tickets || 0).toLocaleString('en-AU') + ' tickets').join(' · ')}</small>
-    <span style="flex:1"></span><button class="small" onclick="exTemplate('crs')" title="One line per CRS delivery: site, ticket, order, date, time, rego, vehicle, source, product, destination, customer, weights">CRS deliveries report</button><button class="small" onclick="exReset()">New report</button><button class="small" onclick="invSignOut()">Sign out</button>
+    <span style="flex:1"></span><button class="small ${EXD.pts ? 'primary' : ''}" onclick="exPtsToggle()" title="Portsmith payments for this week, converted and saved every hour on the Pi">PTS Payment Summary</button><button class="small" onclick="exTemplate('crs')" title="One line per CRS delivery: site, ticket, order, date, time, rego, vehicle, source, product, destination, customer, weights">CRS deliveries report</button><button class="small" onclick="exReset()">New report</button><button class="small" onclick="invSignOut()">Sign out</button>
   </div>
+  ${EXD.pts ? exPtsHTML() : ''}
   <div class="panel noprint" ${sav ? '' : 'style="display:none"'}><b>Saved reports</b> &nbsp;${sav}</div>
   <div class="panel noprint">
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px">
@@ -193,6 +194,37 @@ function exTemplate(n){
   EXD.cfg = Object.assign(exDefault(), { preset: 'd7', dir: 'all', mode: 'list', sites: [], filters: [{ col: 'ProductName', op: 'in', val: EX_CRS_PRODUCTS }, { col: 'DateOut', op: 'notempty', val: '' }],
     cols: ['TicketNumber', 'ClientOrderNumber', 'blank', 'day', 'time', 'LicensePlate', 'VehicleConfiguration', 'SourceLocationName', 'ProductName', 'DestinationLocationName', 'ClientName', 'GrossWeight', 'TareWeight', 'NetWeight'] });
   EXD.active = ''; EXD.sort = { key: 'day', dir: 'desc' }; exSave(); exRun();
+}
+/* PTS Payment Summary: the Pi saves the converted week-so-far every hour (collection ptsSnapshots) */
+function exPtsToggle(){ EXD.pts = !EXD.pts; if (EXD.pts && !EXD.ptsDocs) exPtsLoad(); exDraw(); }
+async function exPtsLoad(){
+  try { const r = await exApi('GET', '/c/ptsSnapshots'); EXD.ptsDocs = r.docs.map(d => ({ id: d.id, ...d.data })); EXD.ptsErr = ''; }
+  catch (e){ EXD.ptsErr = e.message || String(e); EXD.ptsDocs = []; }
+  if (!EXD.ptsSel) EXD.ptsSel = 'latest';
+  exDraw();
+}
+function exPtsPick(id){ EXD.ptsSel = id; exDraw(); }
+const exPtsStamps = () => (EXD.ptsDocs || []).filter(d => /^\d{4}-\d\d-\d\dT\d\d$/.test(d.id)).sort((a, b) => b.id.localeCompare(a.id));
+function exPtsCsv(){
+  const d = (EXD.ptsDocs || []).find(x => x.id === (EXD.ptsSel || 'latest')); if (!d) return;
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const t = [['Site Name', 'Payment Type', 'Tickets (#)', 'Payment Amount ($)'], ...d.lines.map(l => [l.site, l.type, l.tickets, l.amount])].map(r => r.map(q).join(',')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + t], { type: 'text/csv' })); a.download = `PTS Payment Summary ${d.from} to ${d.to} (${d.stamp || d.id}).csv`; a.click();
+}
+function exPtsHTML(){
+  if (!EXD.ptsDocs) return '<div class="panel">Loading the PTS Payment Summary…</div>';
+  const st = (EXD.ptsDocs.find(d => d.id === 'status') || {}), stamps = exPtsStamps(), d = EXD.ptsDocs.find(x => x.id === (EXD.ptsSel || 'latest'));
+  const when = t => t ? new Date(t).toLocaleString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+  const dd = iso => iso ? iso.split('-').reverse().join('/') : '';
+  if (EXD.ptsErr) return `<div class="panel" style="color:#b91c1c"><b>${esc(EXD.ptsErr)}</b></div>`;
+  if (!d) return '<div class="panel"><h2 style="margin-top:0">PTS Payment Summary</h2><p class="muted">Nothing saved yet. The Pi saves it every hour once the hourly PTS timer is switched on.</p></div>';
+  return `<div class="panel noprint"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0">PTS Payment Summary</h2>
+      <small class="muted">${dd(d.from)} to ${dd(d.to)} · saved ${when(d.at)}</small>
+      ${st.ok === false ? `<span style="background:#fee2e2;border-radius:999px;padding:2px 10px;font-size:12px" title="${esc(st.error || '')}">Last hourly run failed ${when(st.at)}</span>` : ''}
+      <span style="flex:1"></span><select onchange="exPtsPick(this.value)"><option value="latest" ${(EXD.ptsSel || 'latest') === 'latest' ? 'selected' : ''}>Latest</option>${stamps.map(x => `<option value="${x.id}" ${EXD.ptsSel === x.id ? 'selected' : ''}>${when(x.at)} (${x.tickets.toLocaleString('en-AU')} tickets)</option>`).join('')}</select>
+      <button class="small" onclick="exPtsLoad()">Refresh</button><button class="small" onclick="exPtsCsv()">Export CSV</button></div>
+    <table class="rpt" style="margin-top:10px;max-width:640px"><thead><tr><th>Site</th><th>Payment type</th><th class="n">Tickets</th><th class="n">Amount</th></tr></thead><tbody>${d.lines.map(l => `<tr ${l.site === 'Grand Total' || l.type === 'Site Sub-Total' ? 'style="font-weight:700"' : ''}><td>${esc(l.site)}</td><td>${esc(l.type)}</td><td class="n">${(l.tickets || 0).toLocaleString('en-AU')}</td><td class="n">$${Number(l.amount || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td></tr>`).join('')}</tbody></table>
+    ${(d.notes || []).map(n => `<p class="muted" style="font-size:12px;margin:6px 0 0">${esc(n)}</p>`).join('')}</div>`;
 }
 function exReset(){ EXD.cfg = exDefault(); EXD.active = ''; EXD.sort = null; exSave(); exRun(); }
 function exCsv(){
