@@ -116,7 +116,8 @@ function invFail(){
 function invListen(){
   if (INV.unsub || INV.err || !CLOUD) return;     // after an error wait for 'Try again' instead of retrying every redraw
   const { F, db } = CLOUD; INV.unsub = true;
-  const un = F.onSnapshot(F.collection(db, 'invoices'), snap => {
+  const __ref = F.collection(db, 'invoices'); window.__invWhere = __ref && __ref.__pi ? 'Pi' : 'Firebase';
+  const un = F.onSnapshot(__ref, snap => {
     snap.forEach(d => {
       const x = d.data(); let v; try { v = JSON.parse(x.json); } catch (e) { return; }
       if (d.id === 'rates'){ if (!INV.dirty.rates) INV.rates = v; }
@@ -127,7 +128,7 @@ function invListen(){
       if (c && c.kind === 'none' && !(c.adj || []).length && !(c.fuel || []).length && !c.seeded){ Object.assign(c, { kind: 'tonne', rate: 100, fuel: [{ month: '2026-11', pct: 35.86 }], seeded: 1 }); invSave('rates'); } }
     INV.loaded = true; INV.err = '';
     if (view === 'invoices'){ if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#inv')) INV.pending = true; else invRefresh(); }
-  }, e => { INV.unsub = null; INV.why = e.as || ''; INV.err = e.code === 'permission-denied' ? 'PERM' : (e.message || String(e)); if (view === 'invoices') renderInvoices(); });
+  }, e => { INV.unsub = null; INV.why = e.as || ('code=' + (e.code || '?') + ', message=' + (e.message || '?') + ', Pi on=' + !!(window.PI && PI.on) + ', routes=' + (window.PI ? [...PI.routes].join('+') : 'none') + ', listener=' + (window.__invWhere || '?')); INV.err = e.code === 'permission-denied' ? 'PERM' : (e.message || String(e)); if (view === 'invoices') renderInvoices(); });
   if (INV.unsub) INV.unsub = un;
 }
 function invSave(what){      // what: 'rates' or a 'YYYY-MM'
