@@ -572,9 +572,9 @@
 <script src="pi-config.js?v=5"></script>
 <script src="piclient.js?v=8"></script>
 <script src="naus-match.js?v=1"></script>
-<script src="invoices.js?v=12"></script>
-<script src="sites.js?v=8"></script>
-<script src="explorer.js?v=22"></script>
+<script src="invoices.js?v=13"></script>
+<script src="sites.js?v=9"></script>
+<script src="explorer.js?v=23"></script>
 <script src="accounts.js?v=3"></script>
 <script src="access.js?v=1"></script>
 <script>/* stale-page guard: if a newer index.html is on the server (kiosk/yard screens stay open for days), reload once to pick it up */
@@ -905,7 +905,14 @@ $('#nav').addEventListener('click', e => {
   document.querySelectorAll('#nav button').forEach(x => x.classList.toggle('on', x===b));
   scrollTo(0, 0); render();
 });
+function stationOk(){ const u = typeof CLOUD !== 'undefined' && CLOUD && CLOUD.pauth && CLOUD.pauth.currentUser; return !!(u && !u.isAnonymous); }
 function render(){
+  if (STATION){        // nothing at all until someone has signed in
+    if (typeof CLOUD === 'undefined' || !CLOUD || !CLOUD.loaded) return;
+    invBind(); const ok = stationOk(); $('#nav').style.display = ok ? '' : 'none';
+    if (!ok){ $('#main').classList.remove('hidden'); invLogin('', '\u{1F3ED} Transfer station', 'Sign in with your site login to continue.'); return; }
+    if (!['sites', 'data'].includes(view)) view = 'sites';
+  }
   const rs = view === 'runsheet';
   $('#main').classList.toggle('hidden', rs); $('#rs-wrap').classList.toggle('hidden', !rs);
   document.body.classList.toggle('rs-on', rs);
@@ -995,6 +1002,14 @@ function yardSetup(){
   document.querySelectorAll('#nav button').forEach(b => { if (!['daysheet','runsheet','yard','cleanaway'].includes(b.dataset.v)) b.remove(); });
   /* the yard can do truck swaps / log trucks in; booking, changing a bay and clearing it stay in the office */
   ['openBook','openPlace','openClear'].forEach(f => { window[f] = () => {}; });
+}
+function stationSetup(){
+  document.body.classList.add('yardmode');
+  document.title = 'MRF Life \u00b7 Transfer station'; $('#yard-tag').textContent = 'Transfer station';
+  document.querySelectorAll('#nav button').forEach(b => { if (!['sites', 'data'].includes(b.dataset.v)) b.remove(); });
+  $('#btn-swap').remove(); $('#nav').style.display = 'none';
+  window.dsCheck = () => {};
+  view = 'sites';
 }
 function wbSetup(){
   document.body.classList.add('yardmode');
@@ -1097,8 +1112,9 @@ addEventListener('resize', () => { if (view === 'runsheet') rsShow(); });
    Tab, scroll position, Day Sheet date (same day only), History view and price-sheet quarter. */
 /* yard screen: index.html?yard (or yard.html) — Day Sheet + Run Sheet to view, Containers to fill */
 const YARD = new URLSearchParams(location.search).has('yard');
+const STATION = new URLSearchParams(location.search).has('station');      // transfer station page: nothing shows until a login, then only the site screens
 let YARD_EDIT = new Date().getDay() === 6;   // yard screen may save the run sheet on Saturdays, or when the office ticks "Yard can edit this day" (the Run Sheet tells us)
-const UI_KEY = WB ? 'containertracks:ui-wb' : YARD ? 'containertracks:ui-yard' : (typeof NAUS_ONLY !== 'undefined' && NAUS_ONLY) ? 'containertracks:ui-naus' : 'containertracks:ui';
+const UI_KEY = STATION ? 'containertracks:ui-station' : WB ? 'containertracks:ui-wb' : YARD ? 'containertracks:ui-yard' : (typeof NAUS_ONLY !== 'undefined' && NAUS_ONLY) ? 'containertracks:ui-naus' : 'containertracks:ui';
 let PENDING_SCROLL = null;
 function saveUI(){
   try { localStorage.setItem(UI_KEY, JSON.stringify({ view, day: DAY, dayOn: ymd(), ps: PS_ID, rpt: RPT_ACTIVE, colsOpen: RPT_COLS_OPEN, lotsShown: LOTS_SHOWN, scroll: Math.round(scrollY) })); } catch(e) {}
@@ -3631,6 +3647,10 @@ window.cloudStart = ctx => {
   if (window.axWrap) ctx = axWrap(ctx);
   /* PA / pauth = sign-in used by the Invoices and Sites tabs (Pi accounts when invoices live on the Pi, else Firebase email accounts) */
   CLOUD = Object.assign(ctx, { loaded:false, remote:{}, meta:{}, unsubs:[], PA: piOn && PI.routes.has('invoices') ? PI.A : ctx.A, pauth: piOn && PI.routes.has('invoices') ? PI.auth : ctx.auth });
+  if (STATION){           // no yard data and no Firebase sign-in here: only the Pi logins
+    if (!piOn){ $('#main').innerHTML = '<div class="panel"><h2>Transfer station</h2><p>This page needs the Pi data server (pi-config.js).</p></div>'; return; }
+    CLOUD.loaded = true; render(); return;
+  }
   $('#sync').classList.remove('hidden');
   ctx.A.onAuthStateChanged(ctx.auth, user => {
     CLOUD.unsubs.forEach(u => u()); CLOUD.unsubs = []; CLOUD.loaded = false;
@@ -3673,6 +3693,7 @@ function cloudSignOut(){ if (confirm('Sign out?')) CLOUD.A.signOut(CLOUD.auth); 
 
 /* ---------- start ---------- */
 if (YARD) yardSetup();
+if (STATION) stationSetup();
 if (WB) wbSetup();
 if (typeof NAUS_ONLY !== 'undefined' && NAUS_ONLY) nausOnlySetup();
 restoreUI();

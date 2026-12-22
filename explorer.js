@@ -46,7 +46,7 @@ function exPicked(el, id, fn){
 const exOpts = (list, sel) => list.map(([v, l]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(l)}</option>`).join('');
 const exApi = (method, path, body) => window.PI && PI.api ? PI.api(method, path, body) : Promise.reject(new Error('The Pi data server is not turned on'));
 
-const exLoadsOk = () => !!(EXD.meta && EXD.meta.sites.some(s => s.site === 'MRF') && typeof renderHistory === 'function');
+const exLoadsOk = () => !(typeof STATION !== 'undefined' && STATION) && !!(EXD.meta && EXD.meta.sites.some(s => s.site === 'MRF') && typeof renderHistory === 'function');
 function exAutoOpen(){       // a login that has one site opens that site's default report, once
   if (EXD.autoDone) return; EXD.autoDone = true; const u = CLOUD.pauth.currentUser; if (!u || u.role !== 'site' || (u.sites || []).length !== 1) return;
   const d = EXD.saved.map(exNorm).find(r => !r.owner && r.defSites.includes(u.sites[0])); if (d && !EXD.active){ EXD.cfg = Object.assign(exDefault(), JSON.parse(JSON.stringify(d.cfg))); EXD.active = d.id; }

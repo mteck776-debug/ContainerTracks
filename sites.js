@@ -10,7 +10,7 @@ const SITE_PERIODS = [['m0', 'This month'], ['m1', 'Last month'], ['q', 'Last 3 
 const SITE_IN = '#257de0', SITE_OUT = '#f47230';
 
 const stMe = () => (CLOUD.pauth && CLOUD.pauth.currentUser) || { email: '', name: 'Not signed in', isAnonymous: true };
-const stOpen = () => typeof AX !== 'undefined' && AX.perms && axLevel('sites') !== 'hidden';      // the Accounts tab lets a visitor who isn't signed in see the open sites
+const stOpen = () => !(typeof STATION !== 'undefined' && STATION) && typeof AX !== 'undefined' && AX.perms && axLevel('sites') !== 'hidden';      // the Accounts tab lets a visitor who isn't signed in see the open sites
 const stIso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const stFromIso = s => new Date(s + 'T12:00');
 function stAddMonths(iso, k){ const d = stFromIso(iso), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + k); const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); d.setDate(Math.min(day, last)); return stIso(d); }

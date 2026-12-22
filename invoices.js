@@ -91,6 +91,7 @@ function renderInvoices(){
   invMain();
 }
 function invLogin(msg, title, blurb){
+  if (typeof STATION !== 'undefined' && STATION){ title = '\u{1F3ED} Transfer station'; blurb = 'Sign in with your site login to continue.'; }
   $('#main').innerHTML = `<div class="panel" style="max-width:430px;margin:28px auto"><h2 style="margin-top:0">${title || '🧾 Invoices'}</h2>
     <p style="color:var(--muted)">${blurb || 'Transport reconciliation. Sign in with your invoices account to continue.'}</p>
     <form onsubmit="invSignIn(event)" style="display:grid;gap:10px">
