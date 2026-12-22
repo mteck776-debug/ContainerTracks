@@ -15,7 +15,7 @@ const EX_DEF_COLS = ['TicketNumber', 'DateIn', 'Direction', 'ClientName', 'Carri
 const EX_PALETTE = ['#257de0', '#f47230', '#2a9d6f', '#8e5bd1', '#d9a400', '#0aa3b8', '#c2457a', '#64748b'];
 const exLabel = k => EX_DIMS[k] || EX_LABEL[k] || String(k).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ');
 const exMeasureLabel = m => m.fn === 'count' && !m.col ? 'Tickets' : m.fn === 'wavg' ? exLabel(m.col) + ' per ' + exLabel(m.by) : (EX_FN.find(f => f[0] === m.fn) || [0, m.fn])[1] + ' ' + exLabel(m.col || '');
-const exDefault = () => ({ sites: [], preset: 'q', from: '', to: '', filters: [], groupBy: ['month'], measures: [{ fn: 'sum', col: 'NettWeightTonnes' }, { fn: 'count' }], mode: 'group', cols: EX_DEF_COLS.slice(), chart: 'bar', dir: 'all' });
+const exDefault = () => ({ sites: [], preset: 'q', from: '', to: '', filters: [], groupBy: ['month'], measures: [{ fn: 'sum', col: 'NettWeightTonnes' }, { fn: 'count' }], mode: 'list', cols: EX_DEF_COLS.slice(), chart: 'bar', dir: 'all' });      // a new report starts as a ticket list: you pick the columns
 const exIso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 function exRange(c){
   const t = new Date(), y = t.getFullYear(), m = t.getMonth(), f = (yy, mm) => exIso(new Date(yy, mm, 1, 12)), today = exIso(t);
@@ -131,6 +131,7 @@ function exDraw(){
         ${['empty', 'notempty'].includes(f.op) ? '' : `<input value="${esc(f.val ?? '')}" placeholder="value" onchange="exFilter(${i},{val:this.value})" style="min-width:160px">`}
         <button class="small" onclick="exDelFilter(${i})" title="Remove">✕</button></div>`).join('')}</div>
     ${c.mode === 'group' ? `<hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
+    <p class="muted" style="margin:0 0 8px">Summary tables are built from <b>Group by</b> and <b>Measures</b>. To choose and order every column yourself, switch <b>Show</b> to <button class="small" onclick="exSet({mode:'list'},true)">Ticket list</button>.</p>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
       <div><b>Group by</b> <small class="muted">(up to 3)</small>${[0, 1, 2].map(i => `<div style="margin-top:6px">${exPick(dimOpts, c.groupBy[i] || '', `v=>exGroup(${i},v)`, i ? '(none)' : 'Everything (one total) — type to pick…')}</div>`).join('')}</div>
       <div><b>Measures</b> <button class="small" onclick="exAddMeasure()">+ Add</button>
