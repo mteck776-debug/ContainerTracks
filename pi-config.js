@@ -1,4 +1,4 @@
 /* Pi data server. Leave url empty to keep everything on Firebase.
    Once the Cloudflare Tunnel is up, set url to its address and list the collections that should move (see server/api/README.md).
    Phase 1 = the two private areas:  routes: ['invoices', 'sitestats']  */
-window.PI_CONFIG = { url: ''   /* e.g. 'https://api.mrflife.com' */, routes: [] };
+window.PI_CONFIG = { url: 'https://api.mrflife.com', routes: ['invoices', 'sitestats'] };
