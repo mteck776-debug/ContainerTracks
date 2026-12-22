@@ -32,7 +32,8 @@ fs.mkdirSync(CFG.dataDir, { recursive: true, mode: 0o700 });
 
 /* ---------- which collections exist, and who may do what ---------- */
 const YARD = new Set(['bays', 'containers', 'prefixes', 'materials', 'trucks', 'history', 'settings', 'loads', 'crsSheets', 'nausButtons', 'nausSites', 'nausRequests', 'allotrac', 'cleanaway']);
-const PRIVATE = new Set(['invoices', 'sitestats']);
+const PRIVATE = new Set(['invoices', 'sitestats', 'nausReports']);
+const NAUS = require('./naus');
 const SITES = ['BB', 'CA', 'GV', 'MRF', 'SF'];
 const COL_OK = c => YARD.has(c) || PRIVATE.has(c);
 const ID_OK = /^[A-Za-z0-9._\-~ ]{1,200}$/;
@@ -42,6 +43,7 @@ function can(u, op, col, id) {            // op: 'read' | 'write'
   if (u.role === 'machine') return true;
   if (YARD.has(col)) return true;          // yard data stays open, as in the app today
   if (col === 'invoices') return u.role === 'admin';
+  if (col === 'nausReports') return u.role === 'admin' || u.role === 'site';      // saved report set-ups: any signed-in account
   if (col === 'sitestats') {
     if (op !== 'read') return false;       // only the Pi's helpers write the figures
     if (u.role === 'admin') return true;
@@ -231,6 +233,15 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET') { if (!can(u, 'read', col, id)) return send(res, 403, { error: 'forbidden' }); const r = q.get.get(col, id); return send(res, 200, { exists: !!r, rev: r ? r.rev : 0, data: r ? JSON.parse(r.data) : null }); }
       if (req.method === 'PUT' || req.method === 'PATCH') { const b = await body(req); const out = []; opWrite(u, ip, { kind: req.method === 'PUT' ? 'set' : 'update', col, id, data: b.data, merge: !!b.merge, ifRev: b.ifRev }, out); flush(out); return send(res, 200, { ok: true }); }
       if (req.method === 'DELETE') { const out = []; opWrite(u, ip, { kind: 'delete', col, id }, out); flush(out); return send(res, 200, { ok: true }); }
+    }
+    if (p === '/naus/tickets' && req.method === 'GET') {                              // MRF tickets without prices, open like the yard data
+      if (!limit('nt:' + ip, 30, 60e3)) return send(res, 429, { error: 'slow down' });
+      return send(res, 200, NAUS.mrfTickets(url.searchParams.get('from'), url.searchParams.get('to')));
+    }
+    if (p === '/naus/meta' && req.method === 'GET') return send(res, 200, NAUS.meta(u));
+    if (p === '/naus/query' && req.method === 'POST') {
+      if (!limit('nq:' + ip, 60, 60e3)) return send(res, 429, { error: 'slow down' });
+      return send(res, 200, NAUS.query(u, await body(req)));
     }
     if (p === '/batch' && req.method === 'POST') {
       const b = await body(req); if (!Array.isArray(b.ops) || b.ops.length > 500) return send(res, 400, { error: 'bad batch' });

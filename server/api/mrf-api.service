@@ -17,7 +17,7 @@ RestartSec=3
 # lock the service down: it only needs to write its own data folder
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/home/%i/mrf-data
+ReadWritePaths=/home/%i/mrf-data -/home/%i/naus-reports
 ProtectHome=read-only
 PrivateTmp=true
 ProtectKernelTunables=true

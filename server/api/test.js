@@ -2,6 +2,17 @@
 /* Self-test: starts the server on a temp data folder and checks sign-in, permissions, live updates and limits.  node test.js */
 const os = require('os'), fs = require('fs'), path = require('path');
 process.env.MRF_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'mrf-'));
+process.env.NAUS_DB = path.join(process.env.MRF_DATA, 'naus.db');
+{ const D = require('better-sqlite3')(process.env.NAUS_DB);
+  D.exec(`CREATE TABLE tickets(_site TEXT NOT NULL, TransactionLogID TEXT NOT NULL, _date_in TEXT, _day TEXT, _first_seen TEXT, _fetched TEXT, _gone INTEGER DEFAULT 0, TicketNumber TEXT, Direction TEXT, ClientName TEXT, CarrierName TEXT, ClientOrderNumber TEXT, LicensePlate TEXT, ProductName TEXT, ProductCategory TEXT, DateIn TEXT, GrossWeight REAL, TareWeight REAL, NetWeight REAL, NettWeightTonnes REAL, TotalExTax REAL, SiteID INTEGER, PRIMARY KEY(_site, TransactionLogID))`);
+  const ins = D.prepare('INSERT INTO tickets (_site,TransactionLogID,_date_in,_day,TicketNumber,Direction,ClientName,CarrierName,ClientOrderNumber,LicensePlate,ProductName,ProductCategory,GrossWeight,TareWeight,NetWeight,NettWeightTonnes,TotalExTax,_gone) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+  [['MRF','1','2026-12-01 08:00:00','2026-12-01','T1','OUT','Linfox','Linfox','CRCMRF-OCC0101','ABC123','OCC','Paper',41000,24000,17000,17,1700,0],
+   ['MRF','2','2026-12-01 09:00:00','2026-12-01','T2','OUT','Blacks','Blacks','CRCMRF-MXP0102','XYZ789','MXP','Plastic',40000,22000,18000,18,1800,0],
+   ['MRF','3','2026-12-08 09:00:00','2026-12-08','T3','IN','Council','Council','','CRC001','OCC','Paper',20000,10000,10000,10,0,0],
+   ['MRF','4','2026-12-08 10:00:00','2026-12-08','T4','OUT','Gone','Gone','','G1','OCC','Paper',1,1,1,1,1,1],
+   ['CA','5','2026-12-02 09:00:00','2026-12-02','T5','IN','Public','Public','','CA1','Green','Garden',3000,2000,1000,1,50,0],
+   ['SF','6','2026-12-02 09:00:00','2026-12-02','T6','IN','Public','Public','','SF1','Green','Garden',3000,2000,1000,1,50,0]].forEach(r => ins.run(...r));
+  D.close(); }
 process.env.PORT = '0'; process.env.ALLOWED_ORIGINS = 'https://app.example';
 const { server, db, hashPw, MACHINE_KEY } = require('./server.js');
 const WebSocket = require('ws');
@@ -59,6 +70,23 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
   ws.send(JSON.stringify({ t: 'auth', token: A })); ws.send(JSON.stringify({ t: 'sub', sid: 3, col: 'invoices' })); await new Promise(r => setTimeout(r, 200));
   ok(msgs.find(m => m.t === 'snap' && m.sid === 3 && m.docs.length === 1), 'admin websocket can subscribe to invoices');
   ws.close();
+  // naus archive: reports
+  { const a2 = (await login('boss@x.com')).j.token, c2 = (await login('ca@x.com')).j.token;
+    const meta = (await call('GET', '/naus/meta', { token: a2 })).j; ok(meta.sites.length === 5 && meta.fields.some(f => f.name === 'NetWeight' && f.numeric), 'admin meta lists all sites and fields');
+    ok((await call('GET', '/naus/meta')).s === 403, 'anon has no meta'); const cm = (await call('GET', '/naus/meta', { token: c2 })).j; ok(cm.sites.length === 2 && cm.sites.map(x => x.site).join() === 'CA,SF', 'site user sees only own sites in meta');
+    const q1 = await call('POST', '/naus/query', { token: a2, body: { groupBy: ['month'], measures: [{ fn: 'sum', col: 'NettWeightTonnes' }, { fn: 'count' }, { fn: 'wavg', col: 'TotalExTax', by: 'NettWeightTonnes' }] } });
+    ok(q1.j.rows.length === 1 && q1.j.rows[0][0] === '2026-12' && q1.j.rows[0][1] === 47 && q1.j.rows[0][2] === 5, 'group by month, gone tickets excluded: ' + JSON.stringify(q1.j.rows));
+    const q2 = await call('POST', '/naus/query', { token: a2, body: { sites: ['MRF'], groupBy: ['Direction', 'week'], measures: [{ fn: 'sum', col: 'NetWeight' }], filters: [{ col: 'ProductName', op: 'in', val: 'OCC, MXP' }] } });
+    ok(q2.j.rows.length === 2, 'two group keys, in filter: ' + JSON.stringify(q2.j.rows));
+    const q3 = await call('POST', '/naus/query', { token: c2, body: { groupBy: ['site'], measures: [{ fn: 'count' }] } }); ok(q3.j.rows.length === 2 && q3.j.rows.every(r => ['CA', 'SF'].includes(r[0])), 'site user query limited to own sites');
+    const q4 = await call('POST', '/naus/query', { token: c2, body: { sites: ['MRF'], cols: ['TicketNumber'] } }); ok(q4.s === 403, 'site user cannot ask for another site');
+    const q5 = await call('POST', '/naus/query', { token: a2, body: { cols: ['TicketNumber', 'NetWeight'], filters: [{ col: 'NetWeight', op: 'gt', val: '17500' }], orderBy: [{ key: 'NetWeight', dir: 'desc' }] } }); ok(q5.j.rows.length === 1 && q5.j.rows[0][1] === 'T2', 'ticket list with number filter');
+    ok((await call('POST', '/naus/query', { token: a2, body: { cols: ['x; DROP TABLE tickets'] } })).s === 400, 'unknown field refused');
+    ok((await call('POST', '/naus/query', { token: a2, body: { groupBy: ['month'], measures: [{ fn: 'sum', col: 'ProductName' }] } })).s === 400, 'sum of a text field refused');
+    ok((await call('POST', '/naus/query', { body: { cols: ['TicketNumber'] } })).s === 403, 'anon cannot query');
+    const t = (await call('GET', '/naus/tickets?from=2026-12-01&to=2026-12-31')).j; ok(t.rows.length === 3 && !t.keys.includes('TotalExTax'), 'open MRF ticket list has no prices');
+    ok((await call('GET', '/naus/tickets?from=bad&to=x')).s === 400, 'bad dates refused');
+    ok((await call('PUT', '/d/nausReports/r1', { token: c2, body: { data: { name: 'x' } } })).s === 200 && (await call('GET', '/d/nausReports/r1')).s === 403, 'saved reports: signed-in write, anon cannot read'); }
   // lockout
   for (let i = 0; i < 5; i++) await login('ca@x.com', 'bad' + i); ok((await login('ca@x.com')).s === 429, 'locked out after 5 wrong passwords');
   // logout

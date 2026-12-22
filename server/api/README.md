@@ -69,3 +69,7 @@ The Pi helpers (Allotrac run sheet, Cleanaway and MAMS trackers, naus listener) 
 `mrf-helper.service` sets `PI_API` and `PI_ROUTES=allotrac,cleanaway`; `naus-listener.service` sets `PI_API`.
 Order matters: move the helpers first, then add the same collection names to `routes` in `pi-config.js` (so the app reads what the helpers now write).
 Copy the existing documents once with `mrf_migrate.py allotrac cleanaway nausButtons nausSites nausRequests` (naus-reports folder).
+
+## naus reports (query service)
+`naus.js` reads the naus archive (`~/naus-reports/naus.db`, written by the hourly pull) read-only and answers report-builder queries: `GET /naus/meta`, `POST /naus/query` (sign-in needed; site accounts only see their own sites) and `GET /naus/tickets` (MRF tickets without prices, used to match the yard's loads).
+If the archive is somewhere else, add `NAUS_DB=/path/to/naus.db` to `~/mrf-data/api.env` and restart the service.
