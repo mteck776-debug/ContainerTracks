@@ -99,7 +99,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
     const L = await call('GET', '/users', { token: A }); ok(L.s === 200 && L.j.users.length >= 2 && L.j.users[0].tabs.length, 'admin lists accounts with tabs');
     ok((await call('POST', '/users', { token: A, body: { email: 'new@x.com', password: 'short', role: 'site', sites: ['CA'] } })).s === 400, 'short password refused');
     ok((await call('POST', '/users', { token: A, body: { email: 'new@x.com', password: 'a-good-password', role: 'site', sites: [] } })).s === 400, 'site account needs sites');
-    const cr = await call('POST', '/users', { token: A, body: { email: 'New@x.com', password: 'a-good-password', role: 'site', sites: ['SF'], tabs: ['sites'], name: 'Nina <b>', avatar: png } });
+    const cr = await call('POST', '/users', { token: A, body: { email: 'New@x.com', password: 'a-good-password', role: 'site', sites: ['SF'], perms: { tabs: { sites: 'view', data: 'hidden' } }, name: 'Nina <b>', avatar: png } });
     ok(cr.s === 200 && cr.j.users.find(x => x.email === 'new@x.com' && x.name === 'Nina b' && x.avatar === png), 'admin creates an account with name and picture');
     ok((await call('POST', '/users', { token: A, body: { email: 'new@x.com', password: 'a-good-password', role: 'admin' } })).s === 400, 'duplicate refused');
     ok((await call('POST', '/users', { token: A, body: { email: 'bad@x.com', password: 'a-good-password', role: 'admin', avatar: 'data:text/html;base64,AAAA' } })).s === 400, 'non-image picture refused');
@@ -107,7 +107,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
     ok((await call('GET', '/auth/me', { token: N })).j.user.avatar === png, 'me carries the picture');
     ok((await call('POST', '/naus/query', { token: N, body: { cols: ['TicketNumber'] } })).s === 403, 'account without the Data screen is refused');
     ok((await call('GET', '/c/sitestats', { token: N })).s === 200, 'account with the Sites screen can read sitestats');
-    const ed = await call('PATCH', '/users/new%40x.com', { token: A, body: { tabs: ['data'], sites: ['SF', 'CA'] } }); ok(ed.s === 200, 'admin edits access');
+    const ed = await call('PATCH', '/users/new%40x.com', { token: A, body: { perms: { tabs: { sites: 'hidden', data: 'view' } }, sites: ['SF', 'CA'] } }); ok(ed.s === 200, 'admin edits access');
     ok((await call('GET', '/auth/me', { token: N })).s === 401, 'edited account is signed out');
     const N2 = (await call('POST', '/auth/login', { body: { email: 'new@x.com', password: 'a-good-password' } })).j.token;
     ok((await call('GET', '/c/sitestats', { token: N2 })).s === 403 && (await call('POST', '/naus/query', { token: N2, body: { cols: ['TicketNumber'] } })).s === 200, 'new tabs take effect');
@@ -122,5 +122,28 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
   for (let i = 0; i < 5; i++) await login('ca@x.com', 'bad' + i); ok((await login('ca@x.com')).s === 429, 'locked out after 5 wrong passwords');
   // logout
   await call('POST', '/auth/logout', { token: A }); ok((await call('GET', '/d/invoices/rates', { token: A })).s === 401, 'token dead after logout');
-  console.log(`${pass} passed, ${fail} failed`); server.close(); db.close(); process.exit(fail ? 1 : 0);
+    /* ---- per-tab access, the not-signed-in visitor, revenue switch ---- */
+  {
+    const A = (await login('boss@x.com')).j.token;
+    await call('PUT', '/d/sitestats/MRF-2026-12', { headers: { 'X-Machine-Key': MACHINE_KEY }, body: { data: { json: JSON.stringify({ cols: [], rows: [['01', 'IN', 'General', 'Scrap', 3, 1.5, 10]] }) } } });
+    await call('PUT', '/d/sitestats/CA-2026-12', { headers: { 'X-Machine-Key': MACHINE_KEY }, body: { data: { json: JSON.stringify({ cols: [], rows: [['01', 'IN', 'General', 'Scrap', 3, 1.5, 10]] }) } } });
+    const acc = await call('GET', '/access'); ok(acc.s === 200 && acc.j.role === 'anon' && acc.j.perms.tabs.yard === 'edit' && acc.j.perms.tabs.invoices === 'hidden' && acc.j.sites.join() === 'MRF', 'anonymous gets yard tabs, MRF only');
+    ok((await call('PUT', '/d/bays/b1', { body: { data: { a: 1 } } })).s === 200, 'anon may edit the yard by default');
+    const sv = await call('PUT', '/users/anon', { token: A, body: { perms: { tabs: { yard: 'view', daysheet: 'view', runsheet: 'view', cleanaway: 'view', mrflots: 'view', lots: 'view', crs: 'view', history: 'view', naus: 'view', setup: 'view', invoices: 'edit', data: 'edit', sites: 'edit' }, revenue: true, export: true } } });
+    ok(sv.s === 200 && sv.j.anon.tabs.invoices === 'hidden' && sv.j.anon.tabs.data === 'hidden' && sv.j.anon.tabs.sites === 'view' && sv.j.anon.revenue === false, 'anon can never be given Invoices, Data or revenue');
+    ok((await call('PUT', '/d/bays/b1', { body: { data: { a: 2 } } })).s === 403 && (await call('GET', '/d/bays/b1')).s === 200, 'anon view only: reads yes, writes refused');
+    ok((await call('PUT', '/users/anon', { token: C, body: { perms: {} } })).s === 403, 'only admins change the anonymous settings');
+    const ss = await call('GET', '/d/sitestats/MRF-2026-12'); ok(ss.s === 200, 'anon reads MRF site figures');
+    if (ss.j.data) ok(JSON.parse(ss.j.data.json).rows.every(r => r[6] === 0), 'anon sees no revenue');
+    ok((await call('GET', '/d/sitestats/CA-2026-12')).s === 403, 'anon cannot read other sites');
+    await call('PUT', '/users/anon', { token: A, body: { perms: { tabs: {} } } });      // back to the defaults
+    const mk = await call('POST', '/users', { token: A, body: { email: 'ro@x.com', password: 'a-good-password', role: 'site', sites: ['CA'], perms: { tabs: { data: 'view', sites: 'view', yard: 'view', daysheet: 'hidden' }, revenue: false } } });
+    ok(mk.s === 200, 'account with per-tab levels created');
+    const R = (await call('POST', '/auth/login', { body: { email: 'ro@x.com', password: 'a-good-password' } })).j.token;
+    const me = (await call('GET', '/access', { token: R })).j; ok(me.perms.tabs.data === 'view' && me.perms.tabs.daysheet === 'hidden' && me.perms.revenue === false && me.sites.join() === 'CA', 'access reports the account levels');
+    ok((await call('PUT', '/d/nausReports/ro1', { token: R, body: { data: { name: 'x' } } })).s === 403, 'Data set to view cannot save reports');
+    ok((await call('GET', '/d/nausReports/ro1', { token: R })).s === 200, 'Data view can read reports');
+    ok((await call('POST', '/naus/query', { token: R, body: { cols: ['TicketNumber'] } })).s === 200, 'Data view can query');
+  }
+console.log(`${pass} passed, ${fail} failed`); server.close(); db.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -35,26 +35,48 @@ const YARD = new Set(['bays', 'containers', 'prefixes', 'materials', 'trucks', '
 const PRIVATE = new Set(['invoices', 'sitestats', 'nausReports', 'ptsSnapshots']);
 const NAUS = require('./naus');
 const SITES = ['BB', 'CA', 'GV', 'MRF', 'SF'];
-const TABS = ['invoices', 'sites', 'data'];                 // the screens an account can be given; admins can also manage accounts
-const DEF_TABS = { admin: TABS, site: ['sites', 'data'] };
-const hasTab = (u, t) => u.role === 'machine' || (u.tabs || DEF_TABS[u.role] || []).includes(t);
+const ALL_TABS = ['daysheet', 'runsheet', 'cleanaway', 'yard', 'mrflots', 'lots', 'crs', 'invoices', 'sites', 'data', 'history', 'naus', 'setup'];   // 'accounts' is always admins only
+const YARD_TABS = ['daysheet', 'runsheet', 'cleanaway', 'yard', 'mrflots', 'lots', 'crs', 'history', 'naus', 'setup'];     // the tabs that sit on the open yard data
+const LEVELS = ['hidden', 'view', 'edit'];
+const TABS = ALL_TABS;
+function defPerms(kind) {                                        // kind: 'admin' | 'site' | 'anon'
+  const tabs = {}; ALL_TABS.forEach(t => { tabs[t] = kind === 'admin' || YARD_TABS.includes(t) ? 'edit' : 'hidden'; });
+  if (kind === 'site') { tabs.sites = 'view'; tabs.data = 'edit'; }      // Data 'edit' = may also save report set-ups
+  return { tabs, revenue: kind !== 'anon', export: kind !== 'anon' };
+}
+function cleanPerms(p, kind) {                                   // kind: 'site' | 'anon'; fills gaps from the defaults and removes anything not allowed
+  const d = defPerms(kind), out = { tabs: {}, revenue: p && 'revenue' in p ? !!p.revenue : d.revenue, export: p && 'export' in p ? !!p.export : d.export };
+  for (const t of ALL_TABS) { const l = p && p.tabs && p.tabs[t]; out.tabs[t] = LEVELS.includes(l) ? l : d.tabs[t]; }
+  if (kind === 'anon') { out.tabs.invoices = 'hidden'; out.tabs.data = 'hidden'; if (out.tabs.sites === 'edit') out.tabs.sites = 'view'; out.revenue = false; out.export = false; }   // not-signed-in visitors never get Invoices or Data
+  return out;
+}
+let anonCache = null;
+const anonPerms = () => anonCache || (anonCache = (() => { try { const r = db.prepare("SELECT v FROM config WHERE k='anon'").get(); return cleanPerms(r ? JSON.parse(r.v) : null, 'anon'); } catch (e) { return cleanPerms(null, 'anon'); } })());
+const permsOf = u => u.role === 'machine' || u.role === 'admin' ? defPerms('admin') : u.role === 'anon' ? anonPerms() : (u.perms || defPerms('site'));
+const lvl = (u, t) => permsOf(u).tabs[t] || 'hidden';
+const hasTab = (u, t) => u.role === 'machine' || lvl(u, t) !== 'hidden';
+const editTab = (u, t) => u.role === 'machine' || lvl(u, t) === 'edit';
+const anyYard = (u, need) => YARD_TABS.some(t => need === 'edit' ? lvl(u, t) === 'edit' : lvl(u, t) !== 'hidden');
+const siteScope = u => u.role === 'admin' || u.role === 'machine' ? SITES : u.role === 'anon' ? ['MRF'] : (u.sites || []);
 const COL_OK = c => YARD.has(c) || PRIVATE.has(c);
 const ID_OK = /^[A-Za-z0-9._\-~ ]{1,200}$/;
 
 function can(u, op, col, id) {            // op: 'read' | 'write'
   if (!COL_OK(col)) return false;
   if (u.role === 'machine') return true;
-  if (YARD.has(col)) return true;          // yard data stays open, as in the app today
-  if (col === 'invoices') return u.role === 'admin' && hasTab(u, 'invoices');
-  if (col === 'nausReports') return (u.role === 'admin' || u.role === 'site') && hasTab(u, 'data');      // saved report set-ups: any signed-in account
-  if (col === 'ptsSnapshots') return op === 'read' && hasTab(u, 'data') && (u.role === 'admin' || (u.role === 'site' && u.sites.includes('CA')));   // hourly PTS Payment Summary: only the Pi's helper writes
+  if (YARD.has(col)) return anyYard(u, op === 'write' ? 'edit' : 'view');       // the yard screens: each account / the not-signed-in visitor gets what the Accounts tab says
+  if (col === 'invoices') return op === 'write' ? editTab(u, 'invoices') : hasTab(u, 'invoices');
+  if (col === 'nausReports') return op === 'write' ? editTab(u, 'data') : hasTab(u, 'data');      // saved report set-ups
+  if (col === 'ptsSnapshots') return op === 'read' && (hasTab(u, 'data') || hasTab(u, 'sites')) && siteScope(u).includes('CA');   // hourly PTS Payment Summary: only the Pi's helper writes
   if (col === 'sitestats') {
     if (op !== 'read' || !hasTab(u, 'sites')) return false;       // only the Pi's helpers write the figures
-    if (u.role === 'admin') return true;
-    if (u.role === 'site' && id) return u.sites.includes(String(id).split('-')[0]);
-    return u.role === 'site';              // collection-level read is filtered per document below
+    return id ? siteScope(u).includes(String(id).split('-')[0]) : true;      // collection-level read is filtered per document below
   }
   return false;
+}
+function shape(u, col, data) {              // accounts without the revenue switch get the figures with the money zeroed
+  if (col !== 'sitestats' || !data || permsOf(u).revenue) return data;
+  try { const j = JSON.parse(data.json); (j.rows || []).forEach(r => { if (r.length > 6) r[6] = 0; }); return Object.assign({}, data, { json: JSON.stringify(j) }); } catch (e) { return data; }
 }
 
 /* ---------- storage ---------- */
@@ -63,11 +85,12 @@ db.pragma('journal_mode = WAL'); db.pragma('synchronous = NORMAL'); db.pragma('b
 db.exec(`
 CREATE TABLE IF NOT EXISTS docs (col TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1, updated INTEGER NOT NULL, PRIMARY KEY (col, id)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, hash TEXT NOT NULL, role TEXT NOT NULL, sites TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL, disabled INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS config (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS avatars (email TEXT PRIMARY KEY, img TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (th TEXT PRIMARY KEY, email TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL, ip TEXT);
 CREATE TABLE IF NOT EXISTS audit (ts INTEGER NOT NULL, who TEXT, ip TEXT, action TEXT, col TEXT, id TEXT);
 `);
-for (const c of ['name TEXT', 'tabs TEXT', 'last_login INTEGER']) { try { db.exec('ALTER TABLE users ADD COLUMN ' + c); } catch (e) {} }
+for (const c of ['name TEXT', 'tabs TEXT', 'last_login INTEGER', 'perms TEXT']) { try { db.exec('ALTER TABLE users ADD COLUMN ' + c); } catch (e) {} }
 const q = {
   get: db.prepare('SELECT data, rev FROM docs WHERE col=? AND id=?'),
   all: db.prepare('SELECT id, data FROM docs WHERE col=?'),
@@ -94,7 +117,13 @@ const hashPw = (pw, salt = crypto.randomBytes(16)) => 'scrypt$' + salt.toString(
 const checkPw = (pw, stored) => { const [t, s, h] = String(stored).split('$'); if (t !== 'scrypt') return false; return safeEq(crypto.scryptSync(pw, Buffer.from(s, 'hex'), 64, { N: 16384, r: 8, p: 1 }).toString('hex'), h); };
 const DUMMY = hashPw('not-a-real-password');
 const th = t => crypto.createHash('sha256').update(t).digest('hex');
-function userOf(row) { return { email: row.email, name: row.name || '', role: row.role, sites: JSON.parse(row.sites || '[]'), tabs: row.tabs ? JSON.parse(row.tabs) : (DEF_TABS[row.role] || []) }; }
+function userOf(row) {
+  const sites = JSON.parse(row.sites || '[]'); let perms;
+  if (row.role === 'admin') perms = defPerms('admin');
+  else if (row.perms) perms = cleanPerms(JSON.parse(row.perms), 'site');
+  else { perms = defPerms('site'); const old = row.tabs ? JSON.parse(row.tabs) : null; if (old) ['sites', 'data'].forEach(t => { if (!old.includes(t)) perms.tabs[t] = 'hidden'; }); }      // accounts made before per-tab settings
+  return { email: row.email, name: row.name || '', role: row.role, sites, perms, tabs: ALL_TABS.filter(t => perms.tabs[t] !== 'hidden') };
+}
 const avatarOf = email => { const r = db.prepare('SELECT img FROM avatars WHERE email=?').get(email); return r ? r.img : ''; };
 const withAvatar = u => Object.assign({}, u, { avatar: avatarOf(u.email) });
 function sessionUser(token) {
@@ -178,7 +207,7 @@ function notify(col, id, data) {
   for (const s of subs) {
     if (s.col !== col || (s.id && s.id !== id)) continue;
     if (!can(s.user, 'read', col, id)) continue;
-    try { s.ws.send(JSON.stringify({ t: 'upd', sid: s.sid, id, data })); } catch (e) {}
+    try { s.ws.send(JSON.stringify({ t: 'upd', sid: s.sid, id, data: data === null ? null : shape(s.user, col, data) })); } catch (e) {}
   }
 }
 function opWrite(u, ip, op, out) {      // out collects change notices, sent only after the write has committed
@@ -209,8 +238,8 @@ function cleanAccess(b) {
   const role = b.role === 'admin' ? 'admin' : b.role === 'site' ? 'site' : null; if (!role) return { error: 'Role must be admin or site.' };
   const sites = role === 'site' ? [...new Set((b.sites || []).map(x => String(x).toUpperCase()))] : [];
   if (role === 'site' && (!sites.length || sites.some(x => !SITES.includes(x)))) return { error: 'Pick at least one site for a site account.' };
-  const tabs = [...new Set((b.tabs || DEF_TABS[role]).filter(t => TABS.includes(t)))];
-  return { role, sites, tabs };
+  const perms = role === 'admin' ? defPerms('admin') : cleanPerms(b.perms, 'site');
+  return { role, sites, perms, tabs: ALL_TABS.filter(t => perms.tabs[t] !== 'hidden') };
 }
 const kick = em => { db.prepare('DELETE FROM sessions WHERE email=?').run(em); for (const x of subs) if (x.user && x.user.email === em) { try { x.ws.close(); } catch (e) {} } };
 const flush = out => out.forEach(([c, i, d]) => notify(c, i, d));
@@ -242,6 +271,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/auth/logout' && req.method === 'POST') { const a = req.headers.authorization || ''; if (a.startsWith('Bearer ')) q.sessDel.run(th(a.slice(7))); return send(res, 200, { ok: true }); }
 
     const u = identify(req); if (!u) return send(res, 401, { error: 'not signed in' });
+    if (p === '/access' && req.method === 'GET') return send(res, 200, { perms: permsOf(u), role: u.role, sites: siteScope(u), signedIn: u.role !== 'anon' });
     if (p === '/auth/me' && req.method === 'GET') return send(res, u.role === 'anon' ? 401 : 200, u.role === 'anon' ? { error: 'not signed in' } : { user: withAvatar(u) });
 
     /* ---- account management: admins only (and your own name / picture / password for anyone signed in) ---- */
@@ -261,14 +291,18 @@ const server = http.createServer(async (req, res) => {
       if (u.role !== 'admin') return send(res, 403, { error: 'Admins only.' });
       if (!limit('adm:' + u.email, 120, 60e3)) return send(res, 429, { error: 'slow down' });
       const list = () => db.prepare('SELECT * FROM users ORDER BY email').all().map(r => Object.assign(withAvatar(userOf(r)), { disabled: !!r.disabled, created: r.created, lastLogin: r.last_login || 0 }));
-      if (p === '/users' && req.method === 'GET') return send(res, 200, { users: list(), sites: SITES, tabs: TABS });
+      if (p === '/users' && req.method === 'GET') return send(res, 200, { users: list(), sites: SITES, tabs: ALL_TABS, anon: anonPerms() });
+      if (p === '/users/anon' && req.method === 'PUT') {      // what a visitor who is not signed in can see and edit
+        const np = cleanPerms((await body(req)).perms, 'anon'); db.prepare('INSERT INTO config (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run('anon', JSON.stringify(np)); anonCache = np; audit(u.email, ip, 'anon-access', 'config', 'anon');
+        return send(res, 200, { anon: np });
+      }
       if (p === '/users' && req.method === 'POST') {
         const b = await body(req), e = String(b.email || '').trim().toLowerCase();
         if (!/^[^@\s]+@[^@\s]+$/.test(e) || e.length > 200) return send(res, 400, { error: 'Enter a real email address.' });
         if (String(b.password || '').length < 10) return send(res, 400, { error: 'Password needs at least 10 characters.' });
         if (q.user.get(e)) return send(res, 400, { error: 'That email already has an account.' });
         const f = cleanAccess(b); if (f.error) return send(res, 400, { error: f.error });
-        db.prepare('INSERT INTO users (email,hash,role,sites,tabs,name,created) VALUES (?,?,?,?,?,?,?)').run(e, hashPw(String(b.password)), f.role, JSON.stringify(f.sites), JSON.stringify(f.tabs), cleanName(b.name), Date.now());
+        db.prepare('INSERT INTO users (email,hash,role,sites,tabs,perms,name,created) VALUES (?,?,?,?,?,?,?,?)').run(e, hashPw(String(b.password)), f.role, JSON.stringify(f.sites), JSON.stringify(f.tabs), JSON.stringify(f.perms), cleanName(b.name), Date.now());
         if (b.avatar) setAvatar(e, b.avatar); audit(u.email, ip, 'user-add', 'users', e);
         return send(res, 200, { users: list() });
       }
@@ -282,12 +316,12 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { users: list() });
       }
       if (req.method === 'PATCH') {
-        const b = await body(req), cur = userOf(row), f = cleanAccess({ role: b.role ?? cur.role, sites: b.sites ?? cur.sites, tabs: b.tabs ?? cur.tabs });
+        const b = await body(req), cur = userOf(row), f = cleanAccess({ role: b.role ?? cur.role, sites: b.sites ?? cur.sites, perms: b.perms ?? cur.perms });
         if (f.error) return send(res, 400, { error: f.error });
         const disabled = b.disabled === undefined ? !!row.disabled : !!b.disabled;
         if (em === u.email && (f.role !== 'admin' || disabled)) return send(res, 400, { error: 'You can\u2019t remove your own admin access or disable yourself.' });
         if (row.role === 'admin' && !row.disabled && (f.role !== 'admin' || disabled) && admins() <= 1) return send(res, 400, { error: 'That is the last admin.' });
-        db.prepare('UPDATE users SET role=?, sites=?, tabs=?, disabled=? WHERE email=?').run(f.role, JSON.stringify(f.sites), JSON.stringify(f.tabs), disabled ? 1 : 0, em);
+        db.prepare('UPDATE users SET role=?, sites=?, tabs=?, perms=?, disabled=? WHERE email=?').run(f.role, JSON.stringify(f.sites), JSON.stringify(f.tabs), JSON.stringify(f.perms), disabled ? 1 : 0, em);
         if (b.name !== undefined) db.prepare('UPDATE users SET name=? WHERE email=?').run(cleanName(b.name), em);
         if (b.avatar !== undefined) setAvatar(em, b.avatar);
         if (b.password) { if (String(b.password).length < 10) return send(res, 400, { error: 'Password needs at least 10 characters.' }); db.prepare('UPDATE users SET hash=? WHERE email=?').run(hashPw(String(b.password)), em); }
@@ -301,13 +335,13 @@ const server = http.createServer(async (req, res) => {
     let m;
     if ((m = /^\/c\/([A-Za-z0-9]+)$/.exec(p)) && req.method === 'GET') {            // whole collection
       const col = m[1]; if (!can(u, 'read', col)) return send(res, 403, { error: 'forbidden' });
-      const docs = q.all.all(col).filter(r => can(u, 'read', col, r.id)).map(r => ({ id: r.id, data: JSON.parse(r.data) }));
+      const docs = q.all.all(col).filter(r => can(u, 'read', col, r.id)).map(r => ({ id: r.id, data: shape(u, col, JSON.parse(r.data)) }));
       return send(res, 200, { docs });
     }
     if ((m = /^\/d\/([A-Za-z0-9]+)\/([^/]+)$/.exec(p))) {                             // one document
       const col = m[1]; let id; try { id = decodeURIComponent(m[2]); } catch (e) { return send(res, 400, { error: 'bad id' }); }
       if (!ID_OK.test(id) || !COL_OK(col)) return send(res, 400, { error: 'bad path' });
-      if (req.method === 'GET') { if (!can(u, 'read', col, id)) return send(res, 403, { error: 'forbidden' }); const r = q.get.get(col, id); return send(res, 200, { exists: !!r, rev: r ? r.rev : 0, data: r ? JSON.parse(r.data) : null }); }
+      if (req.method === 'GET') { if (!can(u, 'read', col, id)) return send(res, 403, { error: 'forbidden' }); const r = q.get.get(col, id); return send(res, 200, { exists: !!r, rev: r ? r.rev : 0, data: r ? shape(u, col, JSON.parse(r.data)) : null }); }
       if (req.method === 'PUT' || req.method === 'PATCH') { const b = await body(req); const out = []; opWrite(u, ip, { kind: req.method === 'PUT' ? 'set' : 'update', col, id, data: b.data, merge: !!b.merge, ifRev: b.ifRev }, out); flush(out); return send(res, 200, { ok: true }); }
       if (req.method === 'DELETE') { const out = []; opWrite(u, ip, { kind: 'delete', col, id }, out); flush(out); return send(res, 200, { ok: true }); }
     }
@@ -350,7 +384,7 @@ wss.on('connection', ws => {
       const col = String(m.col || ''), id = m.id == null ? null : String(m.id);
       if (!COL_OK(col) || !can(user, 'read', col, id || undefined)) return ws.send(JSON.stringify({ t: 'err', sid: m.sid, code: 'permission-denied', as: user.role + (user.email ? ' ' + user.email : '') }));
       const s = { ws, sid: m.sid, col, id, user }; subs.add(s); mine.add(s);
-      let docs; if (id) { const r = q.get.get(col, id); docs = r ? [{ id, data: JSON.parse(r.data) }] : []; } else docs = q.all.all(col).filter(r => can(user, 'read', col, r.id)).map(r => ({ id: r.id, data: JSON.parse(r.data) }));
+      let docs; if (id) { const r = q.get.get(col, id); docs = r ? [{ id, data: shape(user, col, JSON.parse(r.data)) }] : []; } else docs = q.all.all(col).filter(r => can(user, 'read', col, r.id)).map(r => ({ id: r.id, data: shape(user, col, JSON.parse(r.data)) }));
       return ws.send(JSON.stringify({ t: 'snap', sid: m.sid, docs }));
     }
     if (m.t === 'unsub') { for (const s of mine) if (s.sid === m.sid) { subs.delete(s); mine.delete(s); } }

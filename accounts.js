@@ -1,6 +1,11 @@
 /* accounts.js — the Accounts screen: admins add logins, choose what each one can see, give each a picture.
    Everyone signed in can also change their own name, picture and password here.  Needs the Pi data server. */
-const ACC = { list: null, sites: [], tabs: [], edit: null, err: '', busy: false };
+const ACC = { list: null, sites: [], tabs: [], edit: null, anon: null, anonEdit: null, err: '', busy: false };
+const ACC_LV = [['hidden', 'Hidden'], ['view', 'View'], ['edit', 'Edit']];
+const accTabName = t => (AX_TABS.find(x => x[0] === t) || [t, t])[1];
+const ACC_YARD = ['daysheet', 'runsheet', 'cleanaway', 'yard', 'mrflots', 'lots', 'crs', 'history', 'naus', 'setup'];
+const accPreset = (name, anon) => { const tabs = {}; AX_TABS.forEach(([t]) => { tabs[t] = name === 'view' ? (t === 'invoices' ? 'hidden' : 'view') : ACC_YARD.includes(t) && name !== 'none' ? 'edit' : 'hidden'; });
+  if (name === 'station'){ tabs.sites = 'view'; tabs.data = 'edit'; } return { tabs, revenue: !anon && name !== 'yard', export: !anon && name !== 'yard' }; };
 const ACC_TABS = { invoices: ['🧾', 'Invoices'], sites: ['🏭', 'Sites'], data: ['📊', 'Data (naus reports)'] };
 const accMe = () => CLOUD.pauth.currentUser;
 const accApi = (m, p, b) => PI.api(m, p, b);
@@ -23,7 +28,7 @@ function renderAccounts(){
 }
 function accAuth(u){ if (!(u && !u.isAnonymous)){ ACC.list = null; ACC.edit = null; } if (view === 'accounts') renderAccounts(); }
 async function accLoad(){
-  try { const r = await accApi('GET', '/users'); ACC.list = r.users; ACC.sites = r.sites; ACC.tabs = r.tabs; ACC.err = ''; }
+  try { const r = await accApi('GET', '/users'); ACC.list = r.users; ACC.sites = r.sites; ACC.tabs = r.tabs; ACC.anon = r.anon; ACC.err = ''; }
   catch (e){ ACC.err = e.message || String(e); ACC.list = []; }
   if (view === 'accounts'){ $('#main').innerHTML = '<div id="acc"></div>'; accDraw(); }
 }
@@ -37,22 +42,22 @@ function accDraw(){
     <span style="flex:1"></span><button class="small" onclick="ACC.edit={self:1};accDraw()">My profile</button><button class="small" onclick="invSignOut()">Sign out</button>
   </div>
   ${ACC.err ? `<div class="panel" style="color:#b91c1c"><b>${esc(ACC.err)}</b></div>` : ''}
-  ${ACC.edit ? accForm() : ''}
+  ${ACC.edit ? accForm() : ''}${ACC.anonEdit ? accAnonForm() : ''}
   ${admin ? `<div class="panel noprint"><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><h2 style="margin:0">👥 Logins</h2><span style="flex:1"></span><button class="primary" onclick="accNew()">+ New login</button></div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px">${(ACC.list || []).map(x => `
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px">${accAnonCard()}${(ACC.list || []).map(x => `
       <div style="border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;gap:12px;${x.disabled ? 'opacity:.55' : ''}">
         ${accAv(x, 48)}<div style="min-width:0;flex:1">
           <div style="font-weight:700">${esc(x.name || x.email)} ${x.disabled ? accPill('Turned off', '#fee2e2') : ''}</div>
           <small class="muted" style="word-break:break-all">${esc(x.email)}</small>
           <div style="display:flex;gap:5px;flex-wrap:wrap;margin:6px 0">${accPill(x.role === 'admin' ? 'Admin' : 'Site account', x.role === 'admin' ? '#ffe9d6' : '#e8eef7')}${x.role === 'site' ? x.sites.map(s => accPill(esc(siteName(s)))).join('') : accPill('All sites')}</div>
-          <div style="display:flex;gap:5px;flex-wrap:wrap">${x.tabs.map(t => accPill((ACC_TABS[t] || ['', t]).join(' '), '#eef6ee')).join('') || '<small class="muted">No screens</small>'}</div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap">${x.role === 'admin' ? accPill('Everything', '#eef6ee') : AX_TABS.filter(([t]) => (x.perms.tabs[t] || 'hidden') !== 'hidden').map(([t, l]) => accPill(l + (x.perms.tabs[t] === 'view' ? ' \u{1F441}' : ''), '#eef6ee')).join('') || '<small class="muted">No screens</small>'}</div>
           <small class="muted">Last sign-in: ${ago(x.lastLogin)}</small>
         </div>
         <div style="display:flex;flex-direction:column;gap:4px"><button class="small" onclick="accEdit('${esc(x.email)}')">Edit</button></div>
       </div>`).join('')}</div></div>` : `<div class="panel muted">Only admins can add logins or change who sees what. Ask an admin if you need access changed.</div>`}`;
 }
-function accNew(){ ACC.edit = { isNew: 1, email: '', name: '', role: 'site', sites: [], tabs: ['sites', 'data'], avatar: '', disabled: false }; accDraw(); $('#acc-email') && $('#acc-email').focus(); }
-function accEdit(email){ const x = ACC.list.find(r => r.email === email); if (!x) return; ACC.edit = JSON.parse(JSON.stringify(x)); accDraw(); window.scrollTo(0, 0); }
+function accNew(){ ACC.edit = { isNew: 1, email: '', name: '', role: 'site', sites: [], perms: accPreset('station'), avatar: '', disabled: false }; ACC.anonEdit = null; accDraw(); $('#acc-email') && $('#acc-email').focus(); }
+function accEdit(email){ const x = ACC.list.find(r => r.email === email); if (!x) return; ACC.edit = JSON.parse(JSON.stringify(x)); ACC.anonEdit = null; if (!ACC.edit.perms) ACC.edit.perms = accPreset('station'); accDraw(); window.scrollTo(0, 0); }
 function accForm(){
   const f = ACC.edit, me = accMe(), self = !!f.self, admin = me.role === 'admin';
   if (self){ f.email = me.email; if (f.name === undefined) f.name = me.name || ''; if (f.avatar === undefined) f.avatar = me.avatar || ''; }
@@ -71,7 +76,7 @@ function accForm(){
       ${self || !admin ? '' : `<div style="flex:1;min-width:280px;display:grid;gap:10px;align-content:start">
         <div><label>Role</label><select id="acc-role" onchange="accRole(this.value)"><option value="site" ${f.role === 'site' ? 'selected' : ''}>Site account: only the sites you tick</option><option value="admin" ${f.role === 'admin' ? 'selected' : ''}>Admin: all sites, can manage logins</option></select></div>
         ${f.role === 'site' ? `<div><label>Sites they can see</label><div>${ACC.sites.map(s => ck('acc-s-' + s, f.sites.includes(s), siteName(s))).join('')}</div></div>` : ''}
-        <div><label>Screens they can open</label><div>${ACC.tabs.map(t => ck('acc-t-' + t, f.tabs.includes(t), (ACC_TABS[t] || ['', t]).join(' '))).join('<br>')}</div></div>
+        ${f.role === 'site' ? `<div><label>What they can do on each screen</label>${accMatrix(f.perms, false)}</div>` : '<small class="muted">Admins can see and change everything, on every site.</small>'}
         ${f.isNew ? '' : `<div>${ck('acc-off', f.disabled, 'Turn this login off (can\u2019t sign in)', f.email === me.email ? 'disabled' : '')}</div>`}
       </div>`}
     </div>
@@ -79,12 +84,45 @@ function accForm(){
       ${!self && !f.isNew && f.email !== me.email ? '<span style="flex:1"></span><button class="danger" onclick="accDelete()">Delete this login</button>' : ''}</div></div>`;
 }
 function accGen(){ const a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', r = new Uint32Array(14); crypto.getRandomValues(r); const pw = [...r].map(n => a[n % a.length]).join(''); const i = $('#acc-pw'); i.value = pw; i.focus(); i.select(); }
-function accRole(v){ accRead(); ACC.edit.role = v; if (v === 'admin') ACC.edit.tabs = ACC.tabs.slice(); accDraw(); }
+function accRole(v){ accRead(); ACC.edit.role = v; accDraw(); }
+function accSetPreset(name){ accRead(); ACC.edit.perms = accPreset(name); accDraw(); }
 function accRead(){                                                 // copy the form back into ACC.edit before redrawing
   const f = ACC.edit; if (!f) return;
   if ($('#acc-pw')) f.pw = $('#acc-pw').value; if ($('#acc-cur')) f.cur = $('#acc-cur').value;
   if ($('#acc-name')) f.name = $('#acc-name').value; if ($('#acc-email') && f.isNew) f.email = $('#acc-email').value;
-  if (!f.self && $('#acc-t-' + ACC.tabs[0])){ f.tabs = ACC.tabs.filter(t => $('#acc-t-' + t).checked); if (f.role === 'site') f.sites = ACC.sites.filter(s => $('#acc-s-' + s) && $('#acc-s-' + s).checked); if ($('#acc-off')) f.disabled = $('#acc-off').checked; }
+  if (!f.self && $('#acc-role')){ f.role = $('#acc-role').value; if (f.role === 'site') f.perms = accReadPerms(f.perms); if (f.role === 'site') f.sites = ACC.sites.filter(s => $('#acc-s-' + s) && $('#acc-s-' + s).checked); if ($('#acc-off')) f.disabled = $('#acc-off').checked; }
+}
+const accCk = (id, on, label, extra = '') => `<label style="font-weight:400;display:inline-flex;gap:6px;align-items:center;margin-right:12px"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} ${extra}> ${label}</label>`;
+function accMatrix(p, anon){
+  const row = ([t, l]) => { const forced = anon && (t === 'invoices' || t === 'data');
+    return `<tr><td>${l}${forced ? ' <small class="muted">(sign-in only)</small>' : ''}</td>${ACC_LV.map(([v]) => { const dis = forced && v !== 'hidden' || anon && t === 'sites' && v === 'edit';
+      return `<td style="text-align:center"><input type="radio" name="acc-p-${t}" value="${v}" ${(p.tabs[t] || 'hidden') === v ? 'checked' : ''} ${dis ? 'disabled' : ''}></td>`; }).join('')}</tr>`; };
+  return `<table class="rpt" style="max-width:420px"><thead><tr><th>Screen</th>${ACC_LV.map(([, l]) => `<th style="text-align:center">${l}</th>`).join('')}</tr></thead><tbody>${AX_TABS.map(row).join('')}</tbody></table>
+    <div style="margin-top:6px">${accCk('acc-rev', !!p.revenue, 'Can see money figures (revenue)', anon ? 'disabled' : '')}${accCk('acc-exp', !!p.export, 'Can export and print', anon ? 'disabled' : '')}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><small class="muted">Quick set:</small><button class="small" type="button" onclick="${anon ? 'accAnonPreset' : 'accSetPreset'}('yard')">Yard screens only</button>${anon ? '' : `<button class="small" type="button" onclick="accSetPreset('station')">Transfer station staff</button><button class="small" type="button" onclick="accSetPreset('view')">Everything view only</button>`}<button class="small" type="button" onclick="${anon ? 'accAnonPreset' : 'accSetPreset'}('none')">Nothing</button></div>
+    <small class="muted" style="display:block;margin-top:4px">Hidden: not shown. View: can look, can\u2019t change. Edit: can change. ${anon ? 'Not-signed-in visitors only ever see the MRF site, and never Invoices or Data.' : 'Sites, Data and the PTS Payment Summary only show the sites ticked above.'}</small>`;
+}
+function accReadPerms(old){ const p = { tabs: {}, revenue: !!($('#acc-rev') && $('#acc-rev').checked), export: !!($('#acc-exp') && $('#acc-exp').checked) };
+  AX_TABS.forEach(([t]) => { const r = document.querySelector(`input[name="acc-p-${t}"]:checked`); p.tabs[t] = r ? r.value : ((old && old.tabs[t]) || 'hidden'); }); return p; }
+function accAnonCard(){
+  const a = ACC.anon; if (!a) return '';
+  const shown = AX_TABS.filter(([t]) => (a.tabs[t] || 'hidden') !== 'hidden').map(([t, l]) => accPill(l + (a.tabs[t] === 'view' ? ' \u{1F441}' : ''), '#eef6ee')).join('');
+  return `<div style="border:1px dashed var(--line);border-radius:12px;padding:12px;display:flex;gap:12px;background:#fafbfc"><span style="width:48px;height:48px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;background:#e5e7eb;font-size:22px">\u{1F310}</span><div style="min-width:0;flex:1">
+    <div style="font-weight:700">Not signed in</div><small class="muted">Anyone who opens the site without a login</small>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">${shown || '<small class="muted">No screens</small>'}</div></div>
+    <div><button class="small" onclick="accAnonOpen()">Edit</button></div></div>`;
+}
+function accAnonOpen(){ ACC.edit = null; ACC.anonEdit = { perms: JSON.parse(JSON.stringify(ACC.anon)) }; accDraw(); window.scrollTo(0, 0); }
+function accAnonPreset(name){ ACC.anonEdit.perms = accPreset(name, true); accDraw(); }
+function accAnonForm(){
+  return `<div class="panel noprint" style="border:2px solid var(--accent,#f47230)"><h2 style="margin-top:0">\u{1F310} Not signed in: what a visitor can see and edit</h2>
+    ${accMatrix(ACC.anonEdit.perms, true)}
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="primary" onclick="accAnonSave()" ${ACC.busy ? 'disabled' : ''}>${ACC.busy ? 'Saving…' : 'Save'}</button><button onclick="ACC.anonEdit=null;accDraw()">Cancel</button></div></div>`;
+}
+async function accAnonSave(){
+  ACC.anonEdit.perms = accReadPerms(ACC.anonEdit.perms); ACC.busy = true; ACC.err = '';
+  try { const r = await accApi('PUT', '/users/anon', { perms: ACC.anonEdit.perms }); ACC.anon = r.anon; ACC.anonEdit = null; toast && toast('Saved'); } catch (e){ ACC.err = e.message || String(e); }
+  ACC.busy = false; accDraw();
 }
 function accPic(v){ accRead(); ACC.edit.avatar = v; accDraw(); }
 function accFile(inp){                                              // shrink to a 128px square so it stays tiny
@@ -103,11 +141,11 @@ async function accSave(){
       const r = await accApi('PATCH', '/auth/me', body); Object.assign(accMe(), { name: r.user.name, avatar: r.user.avatar });
       if (ACC.list){ const x = ACC.list.find(r2 => r2.email === r.user.email); if (x) Object.assign(x, { name: r.user.name, avatar: r.user.avatar }); }
     } else if (f.isNew){
-      const r = await accApi('POST', '/users', { email: f.email, password: pw, name: f.name, role: f.role, sites: f.sites, tabs: f.tabs, avatar: f.avatar || '' }); ACC.list = r.users;
+      const r = await accApi('POST', '/users', { email: f.email, password: pw, name: f.name, role: f.role, sites: f.sites, perms: f.perms, avatar: f.avatar || '' }); ACC.list = r.users;
     } else {
-      const body = { name: f.name, avatar: f.avatar || '', role: f.role, sites: f.sites, tabs: f.tabs, disabled: !!f.disabled }; if (pw) body.password = pw;
+      const body = { name: f.name, avatar: f.avatar || '', role: f.role, sites: f.sites, perms: f.perms, disabled: !!f.disabled }; if (pw) body.password = pw;
       const r = await accApi('PATCH', '/users/' + encodeURIComponent(f.email), body); ACC.list = r.users;
-      const mine = r.users.find(x => x.email === accMe().email); if (mine) Object.assign(accMe(), { name: mine.name, avatar: mine.avatar, tabs: mine.tabs });
+      const mine = r.users.find(x => x.email === accMe().email); if (mine) Object.assign(accMe(), { name: mine.name, avatar: mine.avatar, tabs: mine.tabs, perms: mine.perms });
     }
     ACC.edit = null; toast && toast('Saved');
   } catch (e){ ACC.err = e.message || String(e); }

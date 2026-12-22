@@ -9,6 +9,8 @@ const SITE_LIST = [['MRF', 'Materials Recovery Facility'], ['CA', 'Portsmith Tra
 const SITE_PERIODS = [['m0', 'This month'], ['m1', 'Last month'], ['q', 'Last 3 months'], ['fy', 'This financial year'], ['y12', 'Last 12 months']];
 const SITE_IN = '#257de0', SITE_OUT = '#f47230';
 
+const stMe = () => (CLOUD.pauth && CLOUD.pauth.currentUser) || { email: '', name: 'Not signed in', isAnonymous: true };
+const stOpen = () => typeof AX !== 'undefined' && AX.perms && axLevel('sites') !== 'hidden';      // the Accounts tab lets a visitor who isn't signed in see the open sites
 const stIso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const stFromIso = s => new Date(s + 'T12:00');
 function stAddMonths(iso, k){ const d = stFromIso(iso), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + k); const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); d.setDate(Math.min(day, last)); return stIso(d); }
@@ -28,9 +30,9 @@ function renderSites(){
   const el = $('#main');
   if (!CLOUD){ el.innerHTML = '<div class="panel"><h2>Sites</h2><p>This needs the shared Firebase database (firebase-config.js).</p></div>'; return; }
   invBind();
-  const u = CLOUD.pauth.currentUser;
-  if (!u || u.isAnonymous){ invLogin('', '🏭 Sites', 'Site dashboards (figures include revenue). Sign in with your invoices account to continue.'); return; }
-  invIdle();
+  const u = stMe();
+  if ((!u || u.isAnonymous) && !stOpen()){ invLogin('', '🏭 Sites', 'Site dashboards (figures include revenue). Sign in with your invoices account to continue.'); return; }
+  if (u && !u.isAnonymous) invIdle();
   el.innerHTML = '<div id="sites"></div>'; stDraw();
 }
 async function stLoad(site, ym){
@@ -54,11 +56,11 @@ async function stProbe(){      // which sites may this account read? (the rules 
 async function stDraw(){
   const root = document.getElementById('sites'); if (!root) return;
   if (!SITES.ok){ root.innerHTML = '<div class="panel">Loading…</div>'; await stProbe(); if (!document.getElementById('sites')) return; }
-  if (!SITES.ok.length){ root.innerHTML = `<div class="panel"><h2 style="margin-top:0">🏭 Sites</h2><p><b>${esc(CLOUD.pauth.currentUser.email)} isn't set up to see any site yet.</b></p><p style="color:var(--muted)">Ask the person who looks after MRF Life to add your email to that site's list (siteMRF, siteCA ...) in firestore.rules.</p><button onclick="invSignOut()">Sign out</button></div>`; return; }
+  if (!SITES.ok.length){ root.innerHTML = `<div class="panel"><h2 style="margin-top:0">🏭 Sites</h2><p><b>${esc(stMe().email)} isn't set up to see any site yet.</b></p><p style="color:var(--muted)">Ask the person who looks after MRF Life to add your email to that site's list (siteMRF, siteCA ...) in firestore.rules.</p>${stMe().isAnonymous ? '<button onclick="axGo(\'accounts\')">Sign in</button>' : '<button onclick="invSignOut()">Sign out</button>'}</div>`; return; }
   if (!SITES.ok.includes(SITES.site)) SITES.site = SITES.ok[0];
   const tok = ++SITES.busy, { site, period } = SITES, r = stRange(period), pa = stAddMonths(r.a, -r.shift), pb = stAddMonths(r.b, -r.shift);
   const head = () => `<div class="panel" style="padding:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">🏭 Sites <small style="font-weight:400;color:var(--muted)">figures from naus</small></h2><span style="flex:1"></span>
-      ${window.accAvatarHTML ? accAvatarHTML(CLOUD.pauth.currentUser, 28) : ''}<small style="color:var(--muted)">${esc(CLOUD.pauth.currentUser.name || CLOUD.pauth.currentUser.email)}</small><button onclick="SITES.cache={};stDraw()">Refresh</button><button onclick="invSignOut()">Sign out</button></div>
+      ${window.accAvatarHTML ? accAvatarHTML(stMe(), 28) : ''}<small style="color:var(--muted)">${esc(stMe().name || stMe().email)}</small><button onclick="SITES.cache={};stDraw()">Refresh</button><button onclick="invSignOut()">Sign out</button></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${SITE_LIST.filter(([c]) => SITES.ok.includes(c)).map(([c, n]) => `<button class="${c === site ? 'primary' : ''}" onclick="SITES.site='${c}';stDraw()" title="${esc(n)}">${siteName(c)}</button>`).join('')}
       <span style="flex:1"></span><select onchange="SITES.period=this.value;stDraw()">${SITE_PERIODS.map(([v, l]) => `<option value="${v}" ${v === period ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     <div style="margin-top:6px;color:var(--muted);font-size:13px">${esc(SITE_LIST.find(x => x[0] === site)[1])} · ${invDateLabel(r.a)} to ${invDateLabel(r.b)} ${r.b.slice(0, 4)}</div></div>`;
@@ -68,13 +70,13 @@ async function stDraw(){
   catch (e){
     if (tok !== SITES.busy) return;
     const perm = e && e.code === 'permission-denied';
-    root.innerHTML = head() + `<div class="panel">${perm ? `<p><b>Signed in as ${esc(CLOUD.pauth.currentUser.email)}, but Firebase won't let this account read the site figures.</b></p><p>Publish the latest <code>firestore.rules</code> (it adds <code>sitestats</code>) and make sure this email is on the <code>invoiceUsers</code> list.</p>` : `<p>${esc(e.message || e)}</p>`}</div>`; return; }
+    root.innerHTML = head() + `<div class="panel">${perm ? `<p><b>Signed in as ${esc(stMe().email)}, but Firebase won't let this account read the site figures.</b></p><p>Publish the latest <code>firestore.rules</code> (it adds <code>sitestats</code>) and make sure this email is on the <code>invoiceUsers</code> list.</p>` : `<p>${esc(e.message || e)}</p>`}</div>`; return; }
   if (tok !== SITES.busy) return;
   if (!rows.length){ root.innerHTML = head() + `<div class="panel"><p>No figures for ${esc(siteName(site))} in this period yet.</p><p style="color:var(--muted)">They come from the Raspberry Pi: <code>.venv/bin/python naus_site_stats.py --months 14</code> fills them in, then it keeps them up to date every hour.</p></div>`; return; }
   const s = stSum(rows), p = stSum(prev), card = (l, v, d) => `<div style="flex:1;min-width:170px;background:#fff;border-radius:10px;padding:10px 14px;box-shadow:var(--shadow)"><div style="font-size:12px;color:var(--muted)">${l}</div><div style="font-size:24px;font-weight:700">${v}</div><div style="font-size:12px;margin-top:2px">${d}</div></div>`;
   root.innerHTML = head() + `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
       ${card('<span style="color:' + SITE_IN + '">●</span> Tonnes in', stT(s.tin), stDelta(s.tin, p.tin))}${card('<span style="color:' + SITE_OUT + '">●</span> Tonnes out', stT(s.tout), stDelta(s.tout, p.tout))}
-      ${card('Tickets', s.n.toLocaleString('en-AU'), stDelta(s.n, p.n).replace(/ t</g, '<'))}${card('Revenue ex tax', invMoney(s.rev), stDelta(s.rev, p.rev, true))}</div>
+      ${card('Tickets', s.n.toLocaleString('en-AU'), stDelta(s.n, p.n).replace(/ t</g, '<'))}${axRevenue() ? card('Revenue ex tax', invMoney(s.rev), stDelta(s.rev, p.rev, true)) : ''}</div>
     <div class="panel" style="padding:12px"><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><b>Tonnes ${(stFromIso(r.b) - stFromIso(r.a)) / 864e5 > 62 ? 'per month' : 'per day'}</b><span style="flex:1"></span>
       <span><span style="color:${SITE_IN}">●</span> In</span><span><span style="color:${SITE_OUT}">●</span> Out</span></div><div id="st-chart" style="position:relative">${stChart(rows, r)}</div></div>
     ${site === 'CA' ? '<div id="st-pts"></div>' : ''}<div id="st-tables"></div><div id="st-tip" style="position:fixed;display:none;pointer-events:none;background:#101828;color:#fff;padding:6px 9px;border-radius:7px;font-size:12px;z-index:60;white-space:nowrap"></div>`;
@@ -105,9 +107,9 @@ function stTables(rows){
   const group = k => { const m = new Map(); f.forEach(x => { const g = m.get(x[k]) || { name: x[k] || '(none)', t: 0, n: 0, rev: 0 }; g.t += x.t; g.n += x.n; g.rev += x.rev; m.set(x[k], g); }); return [...m.values()].sort((a, b) => b.t - a.t); };
   const tbl = (title, list, max) => { const top = list.slice(0, max), mx = Math.max(1e-9, ...top.map(g => g.t)), tot = list.reduce((s, g) => s + g.t, 0);
     return `<div class="panel" style="padding:0;overflow:auto;flex:1;min-width:360px"><div style="padding:10px 12px;font-weight:600">${title} <small style="font-weight:400;color:var(--muted)">${list.length > max ? 'top ' + max + ' of ' + list.length : list.length}</small></div>
-      <table class="sheet" style="width:100%"><thead><tr><th>Name</th><th></th><th style="text-align:right">Tonnes</th><th style="text-align:right">Share</th><th style="text-align:right">Tickets</th><th style="text-align:right">Revenue</th></tr></thead><tbody>
+      <table class="sheet" style="width:100%"><thead><tr><th>Name</th><th></th><th style="text-align:right">Tonnes</th><th style="text-align:right">Share</th><th style="text-align:right">Tickets</th>${axRevenue() ? '<th style="text-align:right">Revenue</th>' : ''}</tr></thead><tbody>
       ${top.map(g => `<tr><td style="max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(g.name)}">${esc(g.name)}</td><td style="width:90px"><div style="height:8px;border-radius:4px;background:${col};width:${Math.max(2, g.t / mx * 100)}%"></div></td>
-        <td style="text-align:right">${stT(g.t)}</td><td style="text-align:right">${tot ? (g.t / tot * 100).toFixed(1) : 0}%</td><td style="text-align:right">${g.n.toLocaleString('en-AU')}</td><td style="text-align:right">${g.rev ? invMoney(g.rev) : '<span style="color:#94a3b8">–</span>'}</td></tr>`).join('')}</tbody></table></div>`; };
+        <td style="text-align:right">${stT(g.t)}</td><td style="text-align:right">${tot ? (g.t / tot * 100).toFixed(1) : 0}%</td><td style="text-align:right">${g.n.toLocaleString('en-AU')}</td>${axRevenue() ? `<td style="text-align:right">${g.rev ? invMoney(g.rev) : '<span style="color:#94a3b8">–</span>'}</td>` : ''}</tr>`).join('')}</tbody></table></div>`; };
   el.innerHTML = `<div style="display:flex;gap:6px;margin:12px 0 8px;align-items:center"><b>Breakdown</b>${[['all', 'All'], ['in', 'In'], ['out', 'Out']].map(([v, l]) => `<button class="${v === d ? 'primary' : ''}" onclick="SITES.dir='${v}';stTables(SITES.rows)">${l}</button>`).join('')}</div>
     <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">${tbl('By category', group('cat'), 12)}${tbl('By product', group('prod'), 15)}</div>`;
   SITES.rows = rows;

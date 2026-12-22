@@ -135,7 +135,7 @@ function exDraw(){
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 4px;align-items:center">${exPick(all.filter(([k]) => !c.cols.includes(k)), '', 'v=>exColAdd(v)', '+ Add a column — type to search…')}<button class="small" onclick="exColsDefault()">Reset</button></div>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:4px 10px">${c.cols.map((k, i) => `<div draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${i}')" ondragover="event.preventDefault()" ondrop="event.preventDefault();exColMove(+event.dataTransfer.getData('text/plain'),${i})" style="display:flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:8px;padding:3px 6px;background:#fff;cursor:grab"><span class="muted" style="width:20px;text-align:right">${i + 1}</span><span style="flex:1">${esc(exLabel(k))}</span><button class="small" ${i ? '' : 'disabled'} onclick="exColMove(${i},${i - 1})">▲</button><button class="small" ${i < c.cols.length - 1 ? '' : 'disabled'} onclick="exColMove(${i},${i + 1})">▼</button><button class="small" onclick="exColDel(${i})" title="Remove">✕</button></div>`).join('')}</div></div>`}
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="primary" onclick="exRun()" ${EXD.busy ? 'disabled' : ''}>${EXD.busy ? 'Running…' : 'Run report'}</button>
-      <button onclick="exSaveReport()">Save this report…</button>${EXD.active ? '<button onclick="exDelReport()">Delete saved report</button>' : ''}</div>
+      ${axLevel('data') === 'edit' ? `<button onclick="exSaveReport()">Save this report…</button>${EXD.active ? '<button onclick="exDelReport()">Delete saved report</button>' : ''}` : ''}</div>
   </div>
   <div id="ex-out">${exOut()}</div>`;
 }
@@ -149,7 +149,7 @@ function exOut(){
   const tot = grp && r.totals ? `<tr style="font-weight:700;border-top:2px solid var(--line)">${r.keys.map((k, i) => i === 0 ? '<td>Total</td>' : i < nk ? '<td></td>' : `<td style="text-align:right">${esc(exFmt(r.totals[i - nk]))}</td>`).join('')}</tr>` : '';
   return `${grp ? exChart(r, nk) : ''}
   <div class="panel"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap" class="noprint"><b>${grp ? r.rows.length.toLocaleString('en-AU') + ' rows' : (r.total || 0).toLocaleString('en-AU') + ' tickets' + (r.truncated ? ' (first ' + r.rows.length.toLocaleString('en-AU') + ' shown, narrow the filters or export)' : '')}</b><small class="muted">${r.ms} ms</small>${stale}<span style="flex:1"></span>
-    <button class="small" onclick="exCsv()">Export CSV</button><button class="small" onclick="window.print()">Print</button></div>
+    ${axExport() ? '<button class="small" onclick="exCsv()">Export CSV</button><button class="small" onclick="window.print()">Print</button>' : ''}</div>
     ${r.truncated && grp ? '<p style="color:#b45309">Too many rows: only the first ' + r.rows.length + ' are shown. Group by something broader.</p>' : ''}
     <div class="tbl-wrap" style="overflow:auto;max-height:70vh"><table class="rpt"><thead><tr>${heads}</tr></thead><tbody>${body || '<tr><td class="muted">Nothing matches.</td></tr>'}${tot}</tbody></table></div></div>`;
 }
@@ -223,7 +223,7 @@ function exPtsHTML(){
       <small class="muted">${dd(d.from)} to ${dd(d.to)} · saved ${when(d.at)}</small>
       ${st.ok === false ? `<span style="background:#fee2e2;border-radius:999px;padding:2px 10px;font-size:12px" title="${esc(st.error || '')}">Last hourly run failed ${when(st.at)}</span>` : ''}
       <span style="flex:1"></span><select onchange="exPtsPick(this.value)"><option value="latest" ${(EXD.ptsSel || 'latest') === 'latest' ? 'selected' : ''}>Latest</option>${stamps.map(x => `<option value="${x.id}" ${EXD.ptsSel === x.id ? 'selected' : ''}>${when(x.at)} (${x.tickets.toLocaleString('en-AU')} tickets)</option>`).join('')}</select>
-      <button class="small" onclick="exPtsLoad()">Refresh</button><button class="small" onclick="exPtsCsv()">Export CSV</button></div>
+      <button class="small" onclick="exPtsLoad()">Refresh</button>${axExport() ? '<button class="small" onclick="exPtsCsv()">Export CSV</button>' : ''}</div>
     <table class="rpt" style="margin-top:10px;max-width:640px"><thead><tr><th>Site</th><th>Payment type</th><th class="n">Tickets</th><th class="n">Amount</th></tr></thead><tbody>${d.lines.map(l => `<tr ${l.site === 'Grand Total' || l.type === 'Site Sub-Total' ? 'style="font-weight:700"' : ''}><td>${esc(l.site)}</td><td>${esc(l.type)}</td><td class="n">${(l.tickets || 0).toLocaleString('en-AU')}</td><td class="n">$${Number(l.amount || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td></tr>`).join('')}</tbody></table>
     ${(d.notes || []).map(n => `<p class="muted" style="font-size:12px;margin:6px 0 0">${esc(n)}</p>`).join('')}</div>`;
 }
