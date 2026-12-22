@@ -84,7 +84,7 @@ async function exRun(){
 }
 
 const exFmt = (v, k) => v == null || v === '' ? '' : typeof v === 'number' ? v.toLocaleString('en-AU', { maximumFractionDigits: 2 }) : (/^\d+(\.\d+)?$/.test(String(v)) && EXD.meta && (EXD.meta.fields.find(f => f.name === k) || {}).numeric ? (+v).toLocaleString('en-AU', { maximumFractionDigits: 2 }) : String(v));
-function exHead(k, c){ const lab = EXD.cfg.mode === 'group' && c >= Math.max(1, EXD.cfg.groupBy.filter(Boolean).length) ? exMeasureLabel(EXD.cfg.measures.filter(m => m.fn === 'count' || m.col)[c - EXD.cfg.groupBy.filter(Boolean).length] || {}) : (k === '_site' ? 'Site' : exLabel(k)); return lab; }
+function exHead(k, c){ const lab = EXD.cfg.mode === 'group' && c >= Math.max(1, EXD.cfg.groupBy.filter(Boolean).length) ? exMeasureLabel(EXD.cfg.measures.filter(m => m.fn === 'count' || m.col)[c - Math.max(1, EXD.cfg.groupBy.filter(Boolean).length)] || {}) : (k === '_site' ? 'Site' : exLabel(k)); return lab; }
 
 function exDraw(){
   const root = $('#ex'); if (!root || !EXD.meta) return;
