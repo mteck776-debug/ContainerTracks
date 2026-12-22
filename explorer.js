@@ -9,7 +9,7 @@ const EX_PRESETS = [['m0', 'This month'], ['m1', 'Last month'], ['q', 'Last 3 mo
 const EX_DIMS = { all: 'Everything (one total)', site: 'Site', day: 'Day', week: 'Week (Mon)', month: 'Month', fy: 'Financial year', year: 'Year', hour: 'Hour of day', weekday: 'Weekday' };
 const EX_FN = [['sum', 'Total'], ['avg', 'Average'], ['count', 'Number of tickets'], ['countd', 'Distinct count'], ['min', 'Smallest'], ['max', 'Largest'], ['wavg', 'Ratio (A per B)']];
 const EX_LABEL = { TicketNumber: 'Ticket no.', DateIn: 'Date/time in', DateOut: 'Date/time out', ClientName: 'Customer', ClientAccountNumber: 'Customer account', CarrierName: 'Carrier', ClientOrderNumber: 'Order no.', LicensePlate: 'Rego',
-  ProductName: 'Product', ProductCategory: 'Category', ProductGroup: 'Product group', Direction: 'In / Out', GrossWeight: 'Gross (t)', TareWeight: 'Tare (t)', NetWeight: 'Net (t)', SourceLocationName: 'Source location', DestinationLocationName: 'Destination location', VehicleConfiguration: 'Vehicle configuration', _site: 'Site ID', day: 'Date', time: 'Time in', NettWeightTonnes: 'Net tonnes',
+  ProductName: 'Product', ProductCategory: 'Category', ProductGroup: 'Product group', Direction: 'In / Out', GrossWeight: 'Gross (t)', TareWeight: 'Tare (t)', NetWeight: 'Net (t)', SourceLocationName: 'Source location', DestinationLocationName: 'Destination location', VehicleConfiguration: 'Vehicle configuration', _site: 'Site ID', day: 'Date', time: 'Time in', blank: 'Blank', NettWeightTonnes: 'Net tonnes',
   TotalExTax: 'Total ex tax ($)', TotalPrice: 'Total inc tax ($)', PriceExTax: 'Price ex tax', Tax: 'Tax ($)', EPALevy: 'EPA levy ($)', DriverName: 'Driver', VehicleType: 'Vehicle type', UserName: 'Operator', Notes: 'Notes' };
 const EX_DEF_COLS = ['TicketNumber', 'DateIn', 'Direction', 'ClientName', 'CarrierName', 'ProductName', 'LicensePlate', 'ClientOrderNumber', 'GrossWeight', 'TareWeight', 'NetWeight', 'NettWeightTonnes', 'TotalExTax'];
 const EX_PALETTE = ['#257de0', '#f47230', '#2a9d6f', '#8e5bd1', '#d9a400', '#0aa3b8', '#c2457a', '#64748b'];
@@ -66,7 +66,7 @@ async function exLoadMeta(){
 function exSave(){ try { localStorage.setItem('mrf:data-cfg', JSON.stringify(EXD.cfg)); } catch (e) {} }
 function exSet(patch, run){ Object.assign(EXD.cfg, patch); EXD.active = patch.__keep ? EXD.active : EXD.active; exSave(); if (run) exRun(); else exDraw(); }
 const exNum = () => EXD.meta.fields.filter(f => f.numeric).map(f => [f.name, exLabel(f.name)]).sort((a, b) => a[1].localeCompare(b[1]));
-const exAll = () => [['day', 'Date'], ['time', 'Time in'], ...EXD.meta.fields.map(f => [f.name, exLabel(f.name)])].sort((a, b) => a[1].localeCompare(b[1]));
+const exAll = () => [['day', 'Date'], ['time', 'Time in'], ['blank', 'Blank (empty column)'], ...EXD.meta.fields.map(f => [f.name, exLabel(f.name)])].sort((a, b) => a[1].localeCompare(b[1]));
 
 function exSpec(){
   const c = EXD.cfg, [from, to] = exRange(c), filters = c.filters.filter(f => f.col && (['empty', 'notempty'].includes(f.op) || String(f.val ?? '') !== '')).map(f => ({ col: f.col, op: f.op, val: f.val }));
@@ -179,7 +179,7 @@ function exSort(k){ const s = EXD.sort; EXD.sort = s && s.key === k ? (s.dir ===
 function exTemplate(n){
   if (n !== 'crs') return;
   EXD.cfg = Object.assign(exDefault(), { preset: 'all', dir: 'IN', mode: 'list', sites: [], filters: [{ col: 'ProductName', op: 'starts', val: 'CRS' }],
-    cols: ['TicketNumber', 'ClientOrderNumber', 'day', 'time', 'LicensePlate', 'VehicleConfiguration', 'SourceLocationName', 'ProductName', 'DestinationLocationName', 'ClientName', 'GrossWeight', 'TareWeight', 'NetWeight'] });
+    cols: ['TicketNumber', 'ClientOrderNumber', 'blank', 'day', 'time', 'LicensePlate', 'VehicleConfiguration', 'SourceLocationName', 'ProductName', 'DestinationLocationName', 'ClientName', 'GrossWeight', 'TareWeight', 'NetWeight'] });
   EXD.active = ''; EXD.sort = { key: 'day', dir: 'desc' }; exSave(); exRun();
 }
 function exReset(){ EXD.cfg = exDefault(); EXD.active = ''; EXD.sort = null; exSave(); exRun(); }

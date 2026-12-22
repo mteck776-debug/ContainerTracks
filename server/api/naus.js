@@ -41,7 +41,7 @@ const numExpr = c => (c.cast ? `CAST(${qid(c.name)} AS REAL)` : qid(c.name));
 
 /* time groupings the builder can use (all from _day, the ticket's date) */
 const DIMS = {
-  all: "'All'",
+  all: "'All'", blank: "''",
   site: '_site', day: '_day',
   week: "date(_day, '-' || ((CAST(strftime('%w', _day) AS INTEGER) + 6) % 7) || ' days')",
   month: 'substr(_day, 1, 7)', year: 'substr(_day, 1, 4)',
