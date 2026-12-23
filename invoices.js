@@ -100,6 +100,44 @@ function invLogin(msg, title, blurb){
       <div id="iv-err" style="color:#b91c1c;min-height:18px">${esc(msg || '')}</div>
       <div style="display:flex;gap:10px;align-items:center"><button id="iv-btn" class="primary" type="submit">Sign in</button><a href="#" onclick="invReset();return false" style="font-size:13px">Forgot password</a></div>
     </form></div>`;
+  setTimeout(invTentacles, 0);
+}
+/* just for fun: little tentacles grow out of the Sign in button and reach for the mouse when it comes near (button colour, not black) */
+let INV_TENT = null;
+function invTentacles(){
+  if (INV_TENT || !document.getElementById('iv-btn')) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(pointer: coarse)').matches) return;
+  const cv = document.createElement('canvas'); cv.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:40';
+  document.body.appendChild(cv); const g = cv.getContext('2d'), N = 20, mouse = { x: -999, y: -999 };
+  const size = () => { const d = devicePixelRatio || 1; cv.width = innerWidth * d; cv.height = innerHeight * d; g.setTransform(d, 0, 0, d, 0, 0); };
+  const mm = e => { mouse.x = e.clientX; mouse.y = e.clientY; }; size(); addEventListener('resize', size); addEventListener('mousemove', mm);
+  const st = Array.from({ length: N }, (_, i) => ({ a: i / N * Math.PI * 2 + 0.1, ph: Math.random() * 6.28, len: 12 + Math.random() * 12, max: 90 + Math.random() * 90, off: (Math.random() - 0.5) * 2, x: 0, y: 0, vx: 0, vy: 0, init: false }));
+  INV_TENT = { cv };
+  const stop = () => { removeEventListener('resize', size); removeEventListener('mousemove', mm); cv.remove(); INV_TENT = null; };
+  const frame = t => {
+    const btn = document.getElementById('iv-btn'); if (!btn || !document.body.contains(cv)) return stop();
+    const r = btn.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, hw = r.width / 2 - 8, hh = r.height / 2 - 2, col = getComputedStyle(btn).backgroundColor || '#e2701a';
+    g.clearRect(0, 0, innerWidth, innerHeight); g.save(); g.beginPath(); g.rect(0, 0, innerWidth, innerHeight); g.roundRect(r.left, r.top, r.width, r.height, 10); g.clip('evenodd');      // keeps them off the button's own label
+    g.strokeStyle = col; g.lineCap = 'round';
+    const sec = t / 1000;
+    for (const s of st){
+      const ca = Math.cos(s.a), sa = Math.sin(s.a), bx = cx + hw * ca, by = cy + hh * sa;           // where it grows from, on the button's edge
+      let nx = ca / Math.max(1, hw) , ny = sa / Math.max(1, hh); const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+      const dx = mouse.x - bx, dy = mouse.y - by, dist = Math.hypot(dx, dy), near = dist < 230 && dist > 4;
+      let tx, ty;
+      if (near){ const facing = (nx * dx + ny * dy) / dist, reach = Math.min(s.max, Math.max(14, dist - 10)) * (0.35 + 0.65 * Math.max(0, facing)), k = 1 - dist / 230, L = s.len + (reach - s.len) * Math.min(1, k * 1.8), sp = s.off * 22 * Math.min(1, k * 2); tx = bx + dx / dist * L - dy / dist * sp; ty = by + dy / dist * L + dx / dist * sp; }
+      else { const L = s.len + Math.sin(sec * 1.7 + s.ph) * 3; tx = bx + nx * L + Math.cos(sec * 2.1 + s.ph) * 2; ty = by + ny * L + Math.sin(sec * 1.9 + s.ph) * 2; }
+      if (!s.init){ s.x = bx; s.y = by; s.init = true; }
+      s.vx = (s.vx + (tx - s.x) * 0.14) * 0.74; s.vy = (s.vy + (ty - s.y) * 0.14) * 0.74; s.x += s.vx; s.y += s.vy;
+      const len = Math.hypot(s.x - bx, s.y - by), px = -(s.y - by) / (len || 1), py = (s.x - bx) / (len || 1), sway = Math.sin(sec * 3 + s.ph) * len * (near ? 0.18 : 0.3);
+      const qx = (bx + s.x) / 2 + px * sway, qy = (by + s.y) / 2 + py * sway;
+      let ox = bx, oy = by;                                                                       // drawn in short pieces so the strand tapers to a point
+      for (let i = 1; i <= 12; i++){ const u = i / 12, ix = (1 - u) * (1 - u) * bx + 2 * (1 - u) * u * qx + u * u * s.x, iy = (1 - u) * (1 - u) * by + 2 * (1 - u) * u * qy + u * u * s.y;
+        g.lineWidth = Math.max(0.6, 3.6 * (1 - u)); g.beginPath(); g.moveTo(ox, oy); g.lineTo(ix, iy); g.stroke(); ox = ix; oy = iy; }
+    }
+    g.restore(); requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
 }
 async function invSignIn(ev){
   ev.preventDefault(); const b = $('#iv-btn'); b.disabled = true; $('#iv-err').textContent = '';
