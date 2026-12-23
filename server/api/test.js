@@ -179,5 +179,8 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
     ok((await call('PUT', '/d/nausReports/multi', { token: A, body: { data: { name: 'Multi', sites: ['CA', 'SF'], defSites: ['CA'] } } })).s === 200 && (await call('GET', '/d/nausReports/multi', { token: C })).s === 200, 'default report offered to several sites');
     ok((await call('GET', '/c/nausReports', { token: A })).j.docs.length >= 4, 'admin sees the shared reports');
   }
+  { const A2 = (await login('boss@x.com')).j.token, C2 = (await login('ca@x.com')).j.token;
+  ok((await call('PUT', '/auth/menu', { token: A2, body: { hidden: ['naus', 'sites', 'bogus', 'accounts', 'naus'] } })).j.hiddenTabs.join() === 'naus,sites' && (await call('GET', '/access', { token: A2 })).j.hiddenTabs.join() === 'naus,sites', 'admin menu: saved on the server, junk dropped, comes back with /access');
+  ok((await call('PUT', '/auth/menu', { token: C2, body: { hidden: ['sites'] } })).s === 403 && (await call('GET', '/access', { token: C2 })).j.hiddenTabs.length === 0, 'menu tucking is admin only'); }
 console.log(`${pass} passed, ${fail} failed`); server.close(); db.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

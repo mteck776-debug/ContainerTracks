@@ -5,12 +5,12 @@ const AX = { perms: null, role: 'anon', sites: [], signedIn: false, loaded: fals
 const AX_TABS = [['daysheet', 'Day Sheet'], ['runsheet', 'Run Sheet'], ['cleanaway', 'Tracker'], ['yard', 'Containers'], ['mrflots', 'MRF Lots'], ['lots', 'CRS Lots'], ['crs', 'CRS Various'],
   ['invoices', 'Invoices'], ['sites', 'Sites'], ['data', 'Reports'], ['sitesheet', 'Site Day Sheet'], ['naus', 'naus'], ['setup', 'Setup']];       // Reports now lives inside Data (MRF loads)
 const axLevel = t => !AX.perms || t === 'accounts' ? 'edit' : (AX.perms.tabs[t] || 'edit');
-/* an admin can tuck away menu tabs they never use. Only the menu changes (permissions stay as they are); kept per account, in this browser */
+/* an admin can tuck away menu tabs they never use. Only the menu changes (permissions stay as they are); kept on the server against the account, so it follows the login to any device */
 const axMeEmail = () => { try { return CLOUD.pauth.currentUser.email || ''; } catch (e) { return ''; } };
-const axMineKey = () => 'mrf:hidetabs:' + axMeEmail().toLowerCase();
-const axMine = () => { if (AX.role !== 'admin' || !AX.signedIn) return []; try { return JSON.parse(localStorage.getItem(axMineKey()) || '[]'); } catch (e) { return []; } };
+const axMine = () => AX.role === 'admin' && AX.signedIn && Array.isArray(AX.hidden) ? AX.hidden : [];
 const axTucked = t => t !== 'accounts' && axMine().includes(t);
-function axTuck(t, hide){ const s = new Set(axMine()); hide ? s.add(t) : s.delete(t); try { localStorage.setItem(axMineKey(), JSON.stringify([...s])); } catch (e) {} axApply(); if (typeof accDraw === 'function') accDraw(); }
+async function axTuck(t, hide){ const s = new Set(axMine()); hide ? s.add(t) : s.delete(t); AX.hidden = [...s]; axApply();
+  try { await PI.api('PUT', '/auth/menu', { hidden: AX.hidden }); } catch (e) { try { toast('Couldn\u2019t save your menu: ' + (e.message || e)); } catch (x) {} } if (typeof accDraw === 'function') accDraw(); }
 const axRevenue = () => !AX.perms || AX.perms.revenue !== false;
 const axExport = () => !AX.perms || AX.perms.export !== false;
 const axVisible = () => [...document.querySelectorAll('#nav button[data-v]')].filter(b => b.dataset.v !== 'history' && (b.dataset.v === 'accounts' || (axLevel(b.dataset.v) !== 'hidden' && !axTucked(b.dataset.v))));
@@ -19,7 +19,7 @@ function axGo(v){ const b = document.querySelector(`#nav [data-v="${v}"]`); if (
 async function axLoad(){
   if (!(window.PI && PI.on && PI.routes.size)) return;
   const was = AX.signedIn;
-  try { const j = await PI.api('GET', '/access'); AX.perms = j.perms; AX.role = j.role; AX.sites = j.sites || []; AX.signedIn = !!j.signedIn; }
+  try { const j = await PI.api('GET', '/access'); AX.perms = j.perms; AX.role = j.role; AX.sites = j.sites || []; AX.hidden = j.hiddenTabs || []; AX.signedIn = !!j.signedIn; }
   catch (e){ if (!AX.perms) return; }                       // the server can't be reached: keep what we had
   AX.loaded = true; axApply();
   if (AX.signedIn !== was || !AX.loaded){ const first = typeof STATION !== 'undefined' && STATION && AX.signedIn ? (axLevel('sitesheet') !== 'hidden' ? 'sitesheet' : 'sites') : AX.signedIn && AX.role === 'site' && AX.sites.length === 1 && axLevel('sites') !== 'hidden' ? 'sites' : null; if (first) axGo(first); }

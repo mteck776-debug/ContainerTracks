@@ -109,6 +109,7 @@ CREATE TABLE IF NOT EXISTS docs (col TEXT NOT NULL, id TEXT NOT NULL, data TEXT 
 CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, hash TEXT NOT NULL, role TEXT NOT NULL, sites TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL, disabled INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS config (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS avatars (email TEXT PRIMARY KEY, img TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS menuprefs (email TEXT PRIMARY KEY, hidden TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (th TEXT PRIMARY KEY, email TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL, ip TEXT);
 CREATE TABLE IF NOT EXISTS audit (ts INTEGER NOT NULL, who TEXT, ip TEXT, action TEXT, col TEXT, id TEXT);
 `);
@@ -146,6 +147,7 @@ function userOf(row) {
   else { perms = defPerms('site'); const old = row.tabs ? JSON.parse(row.tabs) : null; if (old) ['sites', 'data'].forEach(t => { if (!old.includes(t)) perms.tabs[t] = 'hidden'; }); }      // accounts made before per-tab settings
   return { email: row.email, name: row.name || '', role: row.role, sites, perms, tabs: ALL_TABS.filter(t => perms.tabs[t] !== 'hidden') };
 }
+const hiddenTabsOf = email => { const r = db.prepare('SELECT hidden FROM menuprefs WHERE email=?').get(email); try { return r ? JSON.parse(r.hidden) : []; } catch (e) { return []; } };   // tabs an admin tucked out of their own menu
 const avatarOf = email => { const r = db.prepare('SELECT img FROM avatars WHERE email=?').get(email); return r ? r.img : ''; };
 const withAvatar = u => Object.assign({}, u, { avatar: avatarOf(u.email) });
 function sessionUser(token) {
@@ -296,7 +298,13 @@ const server = http.createServer(async (req, res) => {
     if (p === '/auth/logout' && req.method === 'POST') { const a = req.headers.authorization || ''; if (a.startsWith('Bearer ')) q.sessDel.run(th(a.slice(7))); return send(res, 200, { ok: true }); }
 
     const u = identify(req); if (!u) return send(res, 401, { error: 'not signed in' });
-    if (p === '/access' && req.method === 'GET') return send(res, 200, { perms: permsOf(u), role: u.role, sites: siteScope(u), signedIn: u.role !== 'anon' });
+    if (p === '/access' && req.method === 'GET') return send(res, 200, { perms: permsOf(u), role: u.role, sites: siteScope(u), signedIn: u.role !== 'anon', hiddenTabs: u.role === 'admin' ? hiddenTabsOf(u.email) : [] });
+    if (p === '/auth/menu' && req.method === 'PUT') {                                   // an admin's own menu: which tabs to hide for themselves (menu only, permissions untouched)
+      if (u.role !== 'admin') return send(res, 403, { error: 'Only admins can change their menu.' });
+      const b = await body(req), list = [...new Set((Array.isArray(b.hidden) ? b.hidden : []).filter(t => ALL_TABS.includes(t) && t !== 'history'))];
+      db.prepare('INSERT INTO menuprefs (email,hidden) VALUES (?,?) ON CONFLICT(email) DO UPDATE SET hidden=excluded.hidden').run(u.email, JSON.stringify(list));
+      return send(res, 200, { ok: true, hiddenTabs: list });
+    }
     if (p === '/auth/me' && req.method === 'GET') return send(res, u.role === 'anon' ? 401 : 200, u.role === 'anon' ? { error: 'not signed in' } : { user: withAvatar(u) });
 
     /* ---- account management: admins only (and your own name / picture / password for anyone signed in) ---- */
@@ -337,7 +345,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'DELETE') {
         if (em === u.email) return send(res, 400, { error: 'You can\u2019t delete the account you are signed in with.' });
         if (row.role === 'admin' && !row.disabled && admins() <= 1) return send(res, 400, { error: 'That is the last admin.' });
-        db.prepare('DELETE FROM users WHERE email=?').run(em); kick(em); db.prepare('DELETE FROM avatars WHERE email=?').run(em); audit(u.email, ip, 'user-remove', 'users', em);
+        db.prepare('DELETE FROM users WHERE email=?').run(em); kick(em); db.prepare('DELETE FROM avatars WHERE email=?').run(em); db.prepare('DELETE FROM menuprefs WHERE email=?').run(em); audit(u.email, ip, 'user-remove', 'users', em);
         return send(res, 200, { users: list() });
       }
       if (req.method === 'PATCH') {
