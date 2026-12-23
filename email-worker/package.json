@@ -1,0 +1,1 @@
+{ "name": "mrf-baler-email", "private": true, "version": "1.0.0", "dependencies": { "postal-mime": "^2.4.0" }, "devDependencies": { "wrangler": "^3" } }

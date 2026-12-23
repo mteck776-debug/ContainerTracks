@@ -32,8 +32,9 @@ fs.mkdirSync(CFG.dataDir, { recursive: true, mode: 0o700 });
 
 /* ---------- which collections exist, and who may do what ---------- */
 const YARD = new Set(['bays', 'containers', 'prefixes', 'materials', 'trucks', 'history', 'settings', 'loads', 'crsSheets', 'nausButtons', 'nausSites', 'nausRequests', 'allotrac', 'cleanaway']);
-const PRIVATE = new Set(['invoices', 'sitestats', 'nausReports', 'nausFolders', 'ptsSnapshots', 'siteItems', 'stocktakes']);
+const PRIVATE = new Set(['invoices', 'sitestats', 'nausReports', 'nausFolders', 'ptsSnapshots', 'siteItems', 'stocktakes', 'balerTotals']);
 const NAUS = require('./naus');
+const BALER = require('./baler');
 const SITES = ['BB', 'CA', 'GV', 'MRF', 'SF'];
 const ALL_TABS = ['daysheet', 'runsheet', 'cleanaway', 'yard', 'mrflots', 'lots', 'crs', 'invoices', 'sites', 'data', 'sitesheet', 'stocktake', 'history', 'naus', 'setup'];   // 'accounts' is always admins only
 const YARD_TABS = ['daysheet', 'runsheet', 'cleanaway', 'yard', 'mrflots', 'lots', 'crs', 'history', 'naus', 'setup'];     // the tabs that sit on the open yard data
@@ -78,7 +79,7 @@ function can(u, op, col, id) {            // op: 'read' | 'write'
     if (!id) return op === 'read';                                // collection-level read is filtered per document
     return siteScope(u).includes(String(id).split('--')[0]);
   }
-  if (col === 'stocktakes') return siteScope(u).includes('MRF') && (op === 'write' ? editTab(u, 'stocktake') : hasTab(u, 'stocktake'));      // the Monday MRF yard count: one document per week ('w-YYYY-MM-DD') plus 'setup' (the list of lines)
+  if (col === 'stocktakes' || col === 'balerTotals') return siteScope(u).includes('MRF') && (op === 'write' ? editTab(u, 'stocktake') : hasTab(u, 'stocktake'));      // the Monday MRF yard count: one document per week ('w-YYYY-MM-DD') plus 'setup' (the list of lines)
   if (col === 'ptsSnapshots') return op === 'read' && (hasTab(u, 'data') || hasTab(u, 'sites')) && siteScope(u).includes('CA');   // hourly PTS Payment Summary: only the Pi's helper writes
   if (col === 'sitestats') {
     if (op !== 'read' || !hasTab(u, 'sites')) return false;       // only the Pi's helpers write the figures
@@ -135,6 +136,9 @@ const audit = (who, ip, action, col, id) => { try { q.audit.run(Date.now(), who 
 const KEY_FILE = path.join(CFG.dataDir, 'machine.key');
 if (!fs.existsSync(KEY_FILE)) fs.writeFileSync(KEY_FILE, crypto.randomBytes(32).toString('hex') + '\n', { mode: 0o600 });
 const MACHINE_KEY = fs.readFileSync(KEY_FILE, 'utf8').trim();
+const INGEST_FILE = path.join(CFG.dataDir, 'ingest.key');      // lets the email worker add baler totals (and nothing else)
+if (!fs.existsSync(INGEST_FILE)) fs.writeFileSync(INGEST_FILE, crypto.randomBytes(24).toString('hex') + '\n', { mode: 0o600 });
+const INGEST_KEY = fs.readFileSync(INGEST_FILE, 'utf8').trim();
 const safeEq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
 /* ---------- passwords + sessions ---------- */
@@ -299,6 +303,16 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/auth/logout' && req.method === 'POST') { const a = req.headers.authorization || ''; if (a.startsWith('Bearer ')) q.sessDel.run(th(a.slice(7))); return send(res, 200, { ok: true }); }
 
+    if (p === '/ingest/baler' && req.method === 'POST') {                  // the 8:21am Paper Baler Totals email: PDF (base64) or its text; from the email worker (ingest key) or a signed-in editor
+      if (!limit('ing:' + ip, 40, 60e3)) return send(res, 429, { error: 'slow down' });
+      const key = req.headers['x-ingest-key'], viaKey = !!key && safeEq(key, INGEST_KEY); let who = 'email';
+      if (!viaKey) { const iu = identify(req); if (!iu || !can(iu, 'write', 'balerTotals', 'x')) return send(res, 403, { error: 'forbidden' }); who = iu.email || 'upload'; }
+      const b = await body(req); let text = typeof b.text === 'string' ? b.text : '';
+      if (!text && typeof b.pdf === 'string') { const buf = Buffer.from(b.pdf, 'base64'); if (buf.length < 100 || buf.slice(0, 4).toString() !== '%PDF') return send(res, 400, { error: 'that is not a PDF' }); text = await BALER.pdfText(buf); }
+      const r = BALER.parseBaler(text); if (!r) return send(res, 400, { error: 'That does not look like the Paper Baler Totals report.' });
+      const out = []; opWrite({ role: 'machine', email: who }, ip, { kind: 'set', col: 'balerTotals', id: r.date, data: { date: r.date, products: r.products, source: viaKey ? 'email' : 'upload', by: who, at: Date.now() } }, out); flush(out);
+      return send(res, 200, { ok: true, date: r.date, products: Object.keys(r.products).length });
+    }
     const u = identify(req); if (!u) return send(res, 401, { error: 'not signed in' });
     if (p === '/access' && req.method === 'GET') return send(res, 200, { perms: permsOf(u), role: u.role, sites: siteScope(u), signedIn: u.role !== 'anon', hiddenTabs: u.role === 'admin' ? hiddenTabsOf(u.email) : [] });
     if (p === '/auth/people' && req.method === 'GET') {                                // names and emails of the other logins, so a folder can be shared with them
@@ -458,4 +472,4 @@ if (require.main === module) {
   const bye = () => { try { db.close(); } catch (e) {} process.exit(0); };
   process.on('SIGTERM', bye); process.on('SIGINT', bye);
 }
-module.exports = { folderKey, server, db, hashPw, CFG, MACHINE_KEY, SITES };
+module.exports = { INGEST_KEY, folderKey, server, db, hashPw, CFG, MACHINE_KEY, SITES };

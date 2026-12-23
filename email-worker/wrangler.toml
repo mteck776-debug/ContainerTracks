@@ -1,0 +1,7 @@
+name = "mrf-baler-email"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+INGEST_URL = "https://api.mrflife.com/ingest/baler"
+# ALLOWED_FROM = "cadenza@example.com"      # optional: only accept mail from these senders (comma separated). Leave it out to accept any sender that has the PDF.

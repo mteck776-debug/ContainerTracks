@@ -15,7 +15,8 @@ process.env.NAUS_DB = path.join(process.env.MRF_DATA, 'naus.db');
    ['SF','6','2026-12-02 09:00:00','2026-12-02','T6','IN','Public','Public','','SF1','Green','Garden',3000,2000,1000,1,50,0]].forEach(r => ins.run(...r));
   D.close(); }
 process.env.PORT = '0'; process.env.ALLOWED_ORIGINS = 'https://app.example';
-const { server, db, hashPw, MACHINE_KEY, folderKey } = require('./server.js');
+const { server, db, hashPw, MACHINE_KEY, folderKey, INGEST_KEY } = require('./server.js');
+const { parseBaler } = require('./baler.js');
 const WebSocket = require('ws');
 let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log('FAIL', m)); };
 (async () => {
@@ -57,6 +58,15 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
   ok((await call('GET', '/d/stocktakes/w-2026-12-20', { token: C })).s === 403, 'a site login has no stocktake until given the tab');
   ok((await call('PUT', '/d/stocktakes/w-2026-12-27', { token: C, body: { data: { date: '2026-12-27', counts: {} } } })).s === 403, 'site login cannot write a stocktake');
   ok((await call('GET', '/c/stocktakes', { token: A })).j.docs.length === 1, 'admin lists stocktake weeks');
+    { const T = 'Materials Recycling Facility\n Baler totals for 22-DEC-2026\n\nProduct   # Bales*\n\nPaper Baler Blend Product Count      1\n\nPaper Baler OCC Product Count     21\n\nPaper Baler All Products (Sum of MXP/OCC/Blend/Commercial) Product Coun      57\n\nTIE QUANTITY      206\n\nMRF STEEL - Mode 5      2\n\nCRS HDPE - Mode 13      -\n\n  * a - indicates no SCADA data\n';
+    const r = parseBaler(T); ok(r && r.date === '2026-12-22' && r.products['Paper Baler OCC'] === 21 && r.products['Paper Baler All Products'] === 57 && r.products['MRF STEEL - Mode 5'] === 2 && r.products['TIE QUANTITY'] === 206 && !('CRS HDPE - Mode 13' in r.products), 'baler report text is read');
+    ok(parseBaler('hello') === null, 'a different document is refused');
+    ok((await call('POST', '/ingest/baler', { body: { text: T } })).s === 403, 'baler ingest needs the key or a login');
+    ok((await call('POST', '/ingest/baler', { headers: { 'x-ingest-key': 'wrong' }, body: { text: T } })).s === 403, 'wrong ingest key refused');
+    ok((await call('POST', '/ingest/baler', { headers: { 'x-ingest-key': INGEST_KEY }, body: { text: 'hello' } })).s === 400, 'ingest refuses a different document');
+    ok((await call('POST', '/ingest/baler', { headers: { 'x-ingest-key': INGEST_KEY }, body: { text: T } })).s === 200, 'email worker key adds a day');
+    ok((await call('GET', '/d/balerTotals/2026-12-22', { token: A })).j.data.products['Paper Baler OCC'] === 21, 'admin reads the baler day');
+    ok((await call('GET', '/d/balerTotals/2026-12-22', { token: C })).s === 403, 'site login cannot read baler totals'); }
   { const l = (await call('GET', '/c/siteItems', { token: C })).j.docs; ok(l.length === 1 && l[0].id === 'CA--n1', 'collection list only holds this site'); }
   ok((await call('GET', '/c/siteItems')).s === 403 && (await call('PUT', '/d/siteItems/CA--n9', { body: { data: { text: 'x' } } })).s === 403, 'not signed in: no site sheet at all');
   ok((await call('PATCH', '/d/siteItems/CA--n1', { token: C, body: { data: { done: true } } })).s === 200 && (await call('GET', '/d/siteItems/CA--n1', { token: A })).j.data.done === true, 'a login can update its site items; admin sees them');

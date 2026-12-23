@@ -4,7 +4,7 @@
      'w-YYYY-MM-DD'  { date:'YYYY-MM-DD' (the Sunday the week ends), counts:{ 'MRF|HDPE Clear': 24, … }, exprs:{ key:'22+2' }, note, by, at }
      'setup'         { groups:[ { name, lines:[…] } ] }   (the list of lines; editors can add and remove lines)
    Nothing is ever deleted from old weeks when a line is removed from the list. */
-const STK = { weeks: new Map(), setup: null, date: '', err: '', ready: false, hist: false, timer: null, saved: '', bound: false };
+const STK = { weeks: new Map(), setup: null, date: '', err: '', ready: false, hist: false, bales: false, baler: new Map(), balerReady: false, zero: false, timer: null, saved: '', bound: false };
 const ST_DEFAULT = [
   { name: 'MRF', lines: ['HDPE Clear', 'HDPE Colour', 'PET Clear', 'PET Colour', 'Aluminium', 'Steel', 'PP', 'DrumMuster', 'Car Bumpers', 'Fert Bags'] },
   { name: 'CRS', lines: ['Aluminium', 'PET Clear', 'PET Colour', 'HDPE', 'LPB', 'Steel'] },
@@ -33,7 +33,7 @@ async function stkLoad(){
   } catch (e){ STK.err = /forbidden|403/.test(e.message || '') ? 'Your login can\u2019t open the Stocktake.' : (e.message || String(e)); STK.ready = true; }
   if (view === 'stocktake') stkDraw();
 }
-function stkAuth(u){ if (!(u && !u.isAnonymous)){ STK.ready = false; STK.weeks.clear(); STK.setup = null; STK.date = ''; } if (view === 'stocktake') renderStocktake(); }
+function stkAuth(u){ if (!(u && !u.isAnonymous)){ STK.ready = false; STK.weeks.clear(); STK.setup = null; STK.date = ''; STK.baler.clear(); STK.balerReady = false; STK.balerSeen = false; } if (view === 'stocktake') renderStocktake(); }
 
 function renderStocktake(){
   const el = $('#main');
@@ -50,7 +50,7 @@ function stkDraw(){
   const el = $('#main'); if (!el || view !== 'stocktake') return;
   if (STK.err){ el.innerHTML = '<div class="panel" style="max-width:640px"><h2>\u{1F4E6} Stocktake</h2><p><b>' + esc(STK.err) + '</b></p><button onclick="STK.ready=false;renderStocktake()">Try again</button></div>'; return; }
   const keep = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null;
-  el.innerHTML = STK.hist ? stkHistHtml() : stkCountHtml();
+  el.innerHTML = STK.bales ? stkBalesHtml() : STK.hist ? stkHistHtml() : stkCountHtml();
   if (keep){ const i = el.querySelector('[data-k="' + CSS.escape(keep) + '"]'); if (i){ i.focus(); try { i.select(); } catch (e) {} } }
 }
 
@@ -62,7 +62,8 @@ function stkHead(){
     <div><label>Week ending (Sunday)</label><input type="date" value="${STK.date}" onchange="stkSetDate(this.value)"></div>
     <button onclick="stkWeek(7)" title="Next week">\u25B6</button>
     ${isNow ? '' : '<button onclick="STK.date=stkSunday();stkDraw()">This week</button>'}
-    <button onclick="STK.hist=${!STK.hist};stkDraw()">${STK.hist ? '\u2190 Back to count' : '\u{1F4C8} History'}</button>
+    <button onclick="stkShow('bales')">${STK.bales ? '\u2190 Back to count' : '\u{1F4E6} Bales made'}</button>
+    <button onclick="stkShow('hist')">${STK.hist ? '\u2190 Back to count' : '\u{1F4C8} History'}</button>
   </div>`;
 }
 function stkSetDate(v){ if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return; const d = new Date(v + 'T12:00:00'); d.setDate(d.getDate() - d.getDay()); STK.date = stkIso(d); stkDraw(); }
@@ -167,6 +168,50 @@ async function stkImportRun(){
   await Promise.all([worker(), worker(), worker(), worker()]);
   STK.ready = false; await stkLoad();
   stkBox('<h3 style="margin:0 0 8px">' + (failed ? 'Import finished with problems' : 'Import finished \u2713') + '</h3><p style="margin:0 0 14px"><b>' + done + '</b> of ' + total + ' weeks imported' + (failed ? ', <b style="color:#b42318">' + failed + ' failed</b> (' + esc(STK.lastErr || '') + '). Run the import again to retry the missing ones \u2014 weeks already saved are skipped.' : '. The History view now goes back to ' + stkNice(([...STK.weeks.values()].map(d => d.date).filter(Boolean).sort())[0]) + '.') + '</p><div style="text-align:right"><button class="primary" onclick="stkBoxClose()">OK</button></div>');
+}
+
+/* ---------- bales made: the daily Paper Baler Totals email, added up for the week and set against last week ---------- */
+function stkShow(w){ const on = !STK[w]; STK.hist = false; STK.bales = false; STK[w] = on; if (on && w === 'bales' && !STK.balerReady) stkLoadBaler(); stkDraw(); }
+async function stkLoadBaler(){
+  try { const r = await stkApi('GET', '/c/balerTotals'); STK.baler.clear(); (r.docs || []).forEach(d => STK.baler.set(d.id, d.data)); STK.balerReady = true; STK.balerErr = ''; const latest = [...STK.baler.keys()].sort().pop(); if (latest && !STK.balerSeen){ STK.balerSeen = true; const dw = new Date(latest + 'T12:00:00').getDay(); STK.date = stkAdd(latest, dw === 0 ? 0 : 7 - dw); } }      // open on the week of the newest report
+  catch (e){ STK.balerErr = e.message || String(e); STK.balerReady = true; }
+  if (view === 'stocktake') stkDraw();
+}
+const stkModeNo = k => { const m = /Mode (\d+)/i.exec(k); return m ? +m[1] : 999; };
+const stkProdName = k => k.replace(/\s*-\s*Mode \d+\s*$/i, '').replace(/^Paper Baler /i, '').replace(/^TIE QUANTITY$/i, 'Ties used');
+function stkBalesHtml(){
+  if (!STK.balerReady) return stkHead() + '<div class="panel"><p class="muted">Loading the baler totals\u2026</p></div>';
+  if (STK.balerErr) return stkHead() + '<div class="panel"><p><b>' + esc(STK.balerErr) + '</b></p><button onclick="STK.balerReady=false;stkLoadBaler();stkDraw()">Try again</button></div>';
+  const days = n => Array.from({ length: 7 }, (_, i) => stkAdd(STK.date, i - 6 - n)), thisW = days(0), lastW = days(7), D = d => STK.baler.get(d);
+  const sum = (ds, k) => ds.reduce((a, d) => a + ((D(d) && D(d).products[k]) || 0), 0), have = ds => ds.filter(d => D(d)).length;
+  const idx = thisW.map((d, i) => D(d) ? i : -1).filter(i => i >= 0), cmpW = idx.length ? idx.map(i => lastW[i]) : lastW, partial = idx.length > 0 && idx.length < 7;      // a week still in progress is set against the same days of last week
+  const all = new Set(); [...thisW, ...lastW].forEach(d => D(d) && Object.keys(D(d).products).forEach(k => all.add(k)));
+  const PAPER = ['Paper Baler Blend', 'Paper Baler Commercial', 'Paper Baler Mixed Paper', 'Paper Baler OCC'], TOT = 'Paper Baler All Products';
+  const others = [...all].filter(k => !PAPER.includes(k) && k !== TOT && !/^TIE/i.test(k)).sort((a, b) => stkModeNo(a) - stkModeNo(b));
+  const show = k => STK.zero || sum(thisW, k) || sum(cmpW, k);
+  const dayDow = d => new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'short' });
+  const chg = (n, p) => n === p ? '<span class="muted">0</span>' : `<b style="color:${n > p ? '#16803c' : '#b42318'}">${n > p ? '+' : ''}${n - p}</b>`;
+  const row = (k, bold) => { const t = sum(thisW, k), p = sum(cmpW, k); return `<tr ${bold ? 'class="tot"' : ''}><td>${bold ? '<b>' : ''}${esc(k === TOT ? 'All paper' : stkProdName(k))}${bold ? '</b>' : ''}</td>${thisW.map(d => `<td class="n">${D(d) ? (D(d).products[k] == null ? '\u2013' : D(d).products[k]) : '<span class="muted">\u00b7</span>'}</td>`).join('')}<td class="n"><b>${t}</b></td><td class="n muted">${p}</td><td class="n">${chg(t, p)}</td></tr>`; };
+  const sect = t => `<tr><td colspan="11" style="background:#f3f0ff;font-weight:700">${t}</td></tr>`;
+  const missing = thisW.filter(d => !D(d) && d < stkIso(new Date())), latest = [...STK.baler.keys()].sort().pop(), edit = stkCanEdit();
+  const paperRows = [...PAPER, TOT].filter(k => all.has(k) && (k === TOT || show(k))).map(k => row(k, k === TOT)).join(''), otherRows = others.filter(show).map(k => row(k)).join(''), ties = [...all].filter(k => /^TIE/i.test(k)).map(k => row(k)).join('');
+  return `${stkHead()}<div class="panel"><div class="row" style="align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px"><h3 style="margin:0">Bales made \u2014 ${stkShort(thisW[0])} to ${stkShort(thisW[6])}</h3><div class="spacer"></div>
+      <label style="display:inline-flex;gap:5px;align-items:center"><input type="checkbox" ${STK.zero ? 'checked' : ''} onchange="STK.zero=this.checked;stkDraw()"> Show lines with no bales</label>
+      ${edit ? `<label class="btn small" style="cursor:pointer">Add a day\u2019s PDF\u2026<input type="file" accept="application/pdf" multiple hidden onchange="stkBalerUpload(this.files);this.value=''"></label>` : ''}</div>
+    <p class="muted" style="margin:0 0 8px">From the 8:21am Paper Baler Totals email. Each column is the day the bales were made. ${have(thisW)} of 7 days received this week, ${have(lastW)} of 7 last week${partial ? ' (last week is shown for the same days of the week, so the two are fair to compare)' : ''}${latest ? '; latest report is for ' + stkNice(latest) : ''}.</p>
+    ${missing.length ? `<div style="background:#fff7e6;border:1px solid #f3d9a0;border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:13px"><b>No report yet for:</b> ${missing.map(d => stkNice(d)).join(' \u00b7 ')}. The week total only counts the days that came in.</div>` : ''}
+    ${!STK.baler.size ? '<p>No baler reports have come in yet. Once the email is forwarded to the Pi they appear here by themselves, or add a PDF by hand with the button above.</p>' : `<div class="tbl-wrap"><table class="sheet" style="white-space:nowrap"><thead><tr><th style="text-align:left">Product</th>${thisW.map(d => `<th class="n">${dayDow(d)}<small class="muted" style="display:block;font-weight:400">${stkShort(d)}</small></th>`).join('')}<th class="n">This week</th><th class="n">${partial ? 'Last week<small class="muted" style="display:block;font-weight:400">same days</small>' : 'Last week'}</th><th class="n">Change</th></tr></thead><tbody>
+      ${paperRows ? sect('Paper balers') + paperRows : ''}${otherRows ? sect('Other products') + otherRows : ''}${ties ? sect('Ties') + ties : ''}</tbody></table></div>`}</div>`;
+}
+async function stkBalerUpload(files){
+  const list = [...files]; if (!list.length) return; let ok = 0, bad = 0, last = '';
+  for (let i = 0; i < list.length; i++){
+    stkBox('<h3 style="margin:0 0 8px">Adding baler reports\u2026</h3><p style="margin:0">' + (i + 1) + ' of ' + list.length + ' \u2014 ' + esc(list[i].name) + '</p>');
+    try { const buf = new Uint8Array(await list[i].arrayBuffer()); let s = ''; for (let k = 0; k < buf.length; k += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(k, k + 0x8000));
+      const r = await stkApi('POST', '/ingest/baler', { pdf: btoa(s) }); ok++; last = r.date; } catch (e){ bad++; STK.lastErr = e.message || String(e); }
+  }
+  await stkLoadBaler();
+  stkMsg(bad ? 'Done, with problems' : 'Added \u2713', ok + ' report' + (ok === 1 ? '' : 's') + ' added' + (last ? ' (latest for ' + stkNice(last) + ')' : '') + '.' + (bad ? ' ' + bad + ' failed: ' + esc(STK.lastErr || '') : ''));
 }
 function stkExport(){
   const weeks = [...STK.weeks.values()].filter(d => d.date).sort((a, b) => a.date.localeCompare(b.date)), q = s => '"' + String(s).replace(/"/g, '""') + '"';
