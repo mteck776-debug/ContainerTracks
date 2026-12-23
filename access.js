@@ -3,7 +3,7 @@
    "view only" notice, and stops saves from view-only screens.  Without the Pi data server nothing is restricted. */
 const AX = { perms: null, role: 'anon', sites: [], signedIn: false, loaded: false };
 const AX_TABS = [['daysheet', 'Day Sheet'], ['runsheet', 'Run Sheet'], ['cleanaway', 'Tracker'], ['yard', 'Containers'], ['mrflots', 'MRF Lots'], ['lots', 'CRS Lots'], ['crs', 'CRS Various'],
-  ['invoices', 'Invoices'], ['sites', 'Sites'], ['data', 'Reports'], ['sitesheet', 'Site Day Sheet'], ['naus', 'naus'], ['setup', 'Setup']];       // Reports now lives inside Data (MRF loads)
+  ['invoices', 'Invoices'], ['sites', 'Sites'], ['data', 'Reports'], ['sitesheet', 'Site Day Sheet'], ['stocktake', 'Stocktake'], ['naus', 'naus'], ['setup', 'Setup']];       // Reports now lives inside Data (MRF loads)
 const axLevel = t => !AX.perms || t === 'accounts' ? 'edit' : (AX.perms.tabs[t] || 'edit');
 /* an admin can tuck away menu tabs they never use. Only the menu changes (permissions stay as they are); kept on the server against the account, so it follows the login to any device */
 const axMeEmail = () => { try { return CLOUD.pauth.currentUser.email || ''; } catch (e) { return ''; } };

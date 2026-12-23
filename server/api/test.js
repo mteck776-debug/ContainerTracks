@@ -53,6 +53,10 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
   ok((await call('PUT', '/d/siteItems/MRF--n2', { token: C, body: { data: { site: 'MRF', kind: 'note', text: 'x' } } })).s === 403, 'site login cannot write another site sheet');
   ok((await call('PUT', '/d/siteItems/MRF--n3', { token: A, body: { data: { site: 'MRF', kind: 'todo', text: 'office' } } })).s === 200, 'admin writes any site sheet');
   ok((await call('GET', '/d/siteItems/MRF--n3', { token: C })).s === 403, 'site login cannot read another site sheet');
+    ok((await call('PUT', '/d/stocktakes/w-2026-12-20', { token: A, body: { data: { date: '2026-12-20', counts: { 'MRF|HDPE Clear': 24 } } } })).s === 200, 'admin saves a stocktake week');
+  ok((await call('GET', '/d/stocktakes/w-2026-12-20', { token: C })).s === 403, 'a site login has no stocktake until given the tab');
+  ok((await call('PUT', '/d/stocktakes/w-2026-12-27', { token: C, body: { data: { date: '2026-12-27', counts: {} } } })).s === 403, 'site login cannot write a stocktake');
+  ok((await call('GET', '/c/stocktakes', { token: A })).j.docs.length === 1, 'admin lists stocktake weeks');
   { const l = (await call('GET', '/c/siteItems', { token: C })).j.docs; ok(l.length === 1 && l[0].id === 'CA--n1', 'collection list only holds this site'); }
   ok((await call('GET', '/c/siteItems')).s === 403 && (await call('PUT', '/d/siteItems/CA--n9', { body: { data: { text: 'x' } } })).s === 403, 'not signed in: no site sheet at all');
   ok((await call('PATCH', '/d/siteItems/CA--n1', { token: C, body: { data: { done: true } } })).s === 200 && (await call('GET', '/d/siteItems/CA--n1', { token: A })).j.data.done === true, 'a login can update its site items; admin sees them');

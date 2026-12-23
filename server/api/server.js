@@ -32,10 +32,10 @@ fs.mkdirSync(CFG.dataDir, { recursive: true, mode: 0o700 });
 
 /* ---------- which collections exist, and who may do what ---------- */
 const YARD = new Set(['bays', 'containers', 'prefixes', 'materials', 'trucks', 'history', 'settings', 'loads', 'crsSheets', 'nausButtons', 'nausSites', 'nausRequests', 'allotrac', 'cleanaway']);
-const PRIVATE = new Set(['invoices', 'sitestats', 'nausReports', 'nausFolders', 'ptsSnapshots', 'siteItems']);
+const PRIVATE = new Set(['invoices', 'sitestats', 'nausReports', 'nausFolders', 'ptsSnapshots', 'siteItems', 'stocktakes']);
 const NAUS = require('./naus');
 const SITES = ['BB', 'CA', 'GV', 'MRF', 'SF'];
-const ALL_TABS = ['daysheet', 'runsheet', 'cleanaway', 'yard', 'mrflots', 'lots', 'crs', 'invoices', 'sites', 'data', 'sitesheet', 'history', 'naus', 'setup'];   // 'accounts' is always admins only
+const ALL_TABS = ['daysheet', 'runsheet', 'cleanaway', 'yard', 'mrflots', 'lots', 'crs', 'invoices', 'sites', 'data', 'sitesheet', 'stocktake', 'history', 'naus', 'setup'];   // 'accounts' is always admins only
 const YARD_TABS = ['daysheet', 'runsheet', 'cleanaway', 'yard', 'mrflots', 'lots', 'crs', 'history', 'naus', 'setup'];     // the tabs that sit on the open yard data
 const LEVELS = ['hidden', 'view', 'edit'];
 const TABS = ALL_TABS;
@@ -47,7 +47,7 @@ function defPerms(kind) {                                        // kind: 'admin
 function cleanPerms(p, kind) {                                   // kind: 'site' | 'anon'; fills gaps from the defaults and removes anything not allowed
   const d = defPerms(kind), out = { tabs: {}, revenue: p && 'revenue' in p ? !!p.revenue : d.revenue, export: p && 'export' in p ? !!p.export : d.export };
   for (const t of ALL_TABS) { const l = p && p.tabs && p.tabs[t]; out.tabs[t] = LEVELS.includes(l) ? l : d.tabs[t]; }
-  if (kind === 'anon') { out.tabs.invoices = 'hidden'; out.tabs.data = 'hidden'; out.tabs.sitesheet = 'hidden'; if (out.tabs.sites === 'edit') out.tabs.sites = 'view'; out.revenue = false; out.export = false; }   // not-signed-in visitors never get Invoices or Data
+  if (kind === 'anon') { out.tabs.invoices = 'hidden'; out.tabs.data = 'hidden'; out.tabs.sitesheet = 'hidden'; out.tabs.stocktake = 'hidden'; if (out.tabs.sites === 'edit') out.tabs.sites = 'view'; out.revenue = false; out.export = false; }   // not-signed-in visitors never get Invoices or Data
   return out;
 }
 let anonCache = null;
@@ -78,6 +78,7 @@ function can(u, op, col, id) {            // op: 'read' | 'write'
     if (!id) return op === 'read';                                // collection-level read is filtered per document
     return siteScope(u).includes(String(id).split('--')[0]);
   }
+  if (col === 'stocktakes') return siteScope(u).includes('MRF') && (op === 'write' ? editTab(u, 'stocktake') : hasTab(u, 'stocktake'));      // the Monday MRF yard count: one document per week ('w-YYYY-MM-DD') plus 'setup' (the list of lines)
   if (col === 'ptsSnapshots') return op === 'read' && (hasTab(u, 'data') || hasTab(u, 'sites')) && siteScope(u).includes('CA');   // hourly PTS Payment Summary: only the Pi's helper writes
   if (col === 'sitestats') {
     if (op !== 'read' || !hasTab(u, 'sites')) return false;       // only the Pi's helpers write the figures

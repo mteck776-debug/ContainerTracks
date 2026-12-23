@@ -527,6 +527,7 @@
       <button data-i="🏭" data-v="sites">Sites</button>
       <button data-i="🔎" data-v="data">Reports</button>
       <button data-i="🗒️" data-v="sitesheet">Site Sheet</button>
+      <button data-i="📦" data-v="stocktake">Stocktake</button>
       <button data-i="👥" data-v="accounts">Accounts</button>
       <button data-i="📊" data-v="history" style="display:none">Reports</button>
       <button data-i="🗂️" data-v="naus">naus</button>
@@ -573,12 +574,13 @@
 <script src="pi-config.js?v=6"></script>
 <script src="piclient.js?v=9"></script>
 <script src="naus-match.js?v=3"></script>
-<script src="invoices.js?v=17"></script>
+<script src="invoices.js?v=18"></script>
 <script src="sites.js?v=12"></script>
 <script src="explorer.js?v=29"></script>
 <script src="sitesheet.js?v=2"></script>
+<script src="stocktake.js?v=2"></script>
 <script src="accounts.js?v=9"></script>
-<script src="access.js?v=6"></script>
+<script src="access.js?v=7"></script>
 <script>/* stale-page guard: if a newer index.html is on the server (kiosk/yard screens stay open for days), reload once to pick it up.
    It compares every script version on the page, so any update reaches open screens within ~10 minutes. */
 (function(){ const sig = h => (h.match(/<script[^>]+src="[^"]+"/g) || []).map(x => x.replace(/^.*src="/, '').replace(/"$/, '')).filter(x => !/^https?:/.test(x)).join('|');
@@ -947,7 +949,7 @@ function render(){
   document.body.classList.toggle('rs-on', rs);
   rsPost(true);
   if (rs){ rsShow(); saveUI(); dsCheck(); return; }
-  ({ yard:renderYard, daysheet:renderDaySheet, lots:renderLots, mrflots:renderMrfLots, crs:renderCrs, history:() => { if (typeof EXD !== 'undefined') EXD.page = 'loads'; const b = document.querySelector('#nav [data-v=data]'); if (b) b.click(); }, naus:renderNaus, cleanaway:renderCleanaway, invoices:renderInvoices, sites:renderSites, data:renderData, sitesheet:renderSiteSheet, accounts:renderAccounts, setup:renderSetup })[view]();
+  ({ yard:renderYard, daysheet:renderDaySheet, lots:renderLots, mrflots:renderMrfLots, crs:renderCrs, history:() => { if (typeof EXD !== 'undefined') EXD.page = 'loads'; const b = document.querySelector('#nav [data-v=data]'); if (b) b.click(); }, naus:renderNaus, cleanaway:renderCleanaway, invoices:renderInvoices, sites:renderSites, data:renderData, sitesheet:renderSiteSheet, stocktake:renderStocktake, accounts:renderAccounts, setup:renderSetup })[view]();
   if (YARD) yardLock();
   dsCheck();
   if (PENDING_SCROLL != null){ const y = PENDING_SCROLL; PENDING_SCROLL = null; requestAnimationFrame(() => scrollTo(0, y)); }
