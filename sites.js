@@ -193,7 +193,8 @@ function accBuild(rows){      // rows: [product, customer, tonnes]
     ACC_GROUPS.forEach((G, gi) => {
       if (hit) return;
       if (G.lines){ const i = G.lines.findIndex(l => l[1].test(prod || '')); if (i >= 0){ out[gi].items[i].t += t; hit = true; } }
-      else if (G.cust){ const i = G.cust.findIndex(c => accC(cust).startsWith(c[1])); if (i >= 0 && G.prod.test(prod || '')){ out[gi].items[i].t += t; hit = true; } }
+      else if (G.cust){ const i = G.cust.findIndex(c => accC(cust).startsWith(c[1])); if (i >= 0 && G.prod.test(prod || '')){ out[gi].items[i].t += t; hit = true; }
+        else if (i >= 0){ const o = out[gi].other || (out[gi].other = new Map()), k = G.cust[i][0] + ' \u2013 ' + (prod || '(no product)'); o.set(k, (o.get(k) || 0) + t); } }     // this customer's other products: shown under the card so a name that doesn't match is easy to spot
       else if (G.byCustomer && G.products.some(x => accN(x) === accN(prod))){ const k = accC(cust), it = out[gi].items.find(x => x.k === k); if (it) it.t += t; else out[gi].items.push({ name: cust || '(no customer)', k, t }); hit = true; }
     });
     if (!hit && /outgoing/i.test(prod || '')) loose.set(prod, (loose.get(prod) || 0) + t);
@@ -214,7 +215,8 @@ async function stAccruals(){
     const card = G => `<div class="panel" style="padding:0;min-width:300px;flex:1 1 300px;max-width:520px"><div style="padding:10px 12px;font-weight:700;background:#f1f5f9;border-radius:10px 10px 0 0">${esc(G.g)}</div>
       <table class="sheet" style="width:100%"><thead><tr><th>Product name</th><th style="text-align:right">Net weight (t)</th></tr></thead><tbody>
       ${G.items.length ? G.items.map(x => `<tr><td>${esc(x.name)}</td><td style="text-align:right">${accT(x.t)}</td></tr>`).join('') : '<tr><td colspan="2" style="color:#94a3b8">Nothing in this period</td></tr>'}
-      <tr style="font-weight:700"><td>Total</td><td style="text-align:right">${accT(G.items.reduce((a, x) => a + x.t, 0))}</td></tr></tbody></table></div>`;
+      <tr style="font-weight:700"><td>Total</td><td style="text-align:right">${accT(G.items.reduce((a, x) => a + x.t, 0))}</td></tr></tbody></table>
+      ${G.other && G.other.size ? `<div style="padding:8px 12px;font-size:12px;color:#64748b;border-top:1px solid #eef0f4"><b>Other products from these customers (not counted)</b>${[...G.other.entries()].sort((a, b) => b[1] - a[1]).map(([k, t]) => `<div style="display:flex;justify-content:space-between;gap:10px"><span>${esc(k)}</span><span>${accT(t)}</span></div>`).join('')}</div>` : ''}</div>`;
     el().innerHTML = `<div style="color:var(--muted);font-size:13px;margin-bottom:8px">Net weight in tonnes, ${r.a === r.b ? invDateLabel(r.a) : invDateLabel(r.a) + ' to ' + invDateLabel(r.b)} ${r.b.slice(0, 4)} (change the period at the top)</div>
       <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start">${res.groups.map(card).join('')}</div>
       ${res.loose.length ? `<div class="panel" style="margin-top:12px"><b>Outgoing products not in any group</b> <small style="color:var(--muted)">not counted above, check these for accruals</small><table class="sheet" style="width:100%;margin-top:6px"><tbody>${res.loose.map(x => `<tr><td>${esc(x.name)}</td><td style="text-align:right">${accT(x.t)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
