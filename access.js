@@ -19,7 +19,7 @@ function axGo(v){ const b = document.querySelector(`#nav [data-v="${v}"]`); if (
 async function axLoad(){
   if (!(window.PI && PI.on && PI.routes.size)) return;
   const was = AX.signedIn;
-  try { const j = await PI.api('GET', '/access'); AX.perms = j.perms; AX.role = j.role; AX.sites = j.sites || []; AX.hidden = j.hiddenTabs || []; AX.signedIn = !!j.signedIn; }
+  try { const j = await PI.api('GET', '/access'); AX.perms = j.perms; AX.role = j.role; AX.sites = j.sites || []; AX.hidden = j.hiddenTabs || []; AX.order = j.menuOrder || []; AX.signedIn = !!j.signedIn; }
   catch (e){ if (!AX.perms) return; }                       // the server can't be reached: keep what we had
   AX.loaded = true; axApply();
   if (AX.signedIn !== was || !AX.loaded){ const first = typeof STATION !== 'undefined' && STATION && AX.signedIn ? (axLevel('sitesheet') !== 'hidden' ? 'sitesheet' : 'sites') : AX.signedIn && (AX.role === 'site' || AX.role === 'manager') && AX.sites.length === 1 && axLevel('sites') !== 'hidden' ? 'sites' : null; if (first) axGo(first); }
@@ -33,7 +33,36 @@ function axApply(){
     else { b.style.display = axLevel(t) === 'hidden' || axTucked(t) ? 'none' : ''; if (t === 'sites') b.textContent = AX.signedIn && (AX.role === 'site' || AX.role === 'manager') && AX.sites.length === 1 ? siteName(AX.sites[0]) : 'Sites'; }
   });
   if (typeof view !== 'undefined' && view !== 'accounts' && (axLevel(view) === 'hidden' || axTucked(view))){ const f = axVisible()[0]; if (f) f.click(); }
-  axBanner();
+  axSortNav(); axDragBind(); axBanner();
+}
+/* menu order: a signed-in login can drag the left menu tabs into their own order; it is kept on the server against the account, so it follows the login to any device.
+   A visitor who is not signed in (or someone logged out) sees the standard order. */
+let axDefOrder = null, axDrag = null;
+const axNavKeys = () => [...document.querySelectorAll('#nav button[data-v]')].map(b => b.dataset.v);
+function axSortNav(){
+  const nav = document.getElementById('nav'); if (!nav || axDrag) return;
+  if (!axDefOrder) axDefOrder = axNavKeys();
+  const want = AX.signedIn && AX.order && AX.order.length ? AX.order.filter(k => axDefOrder.includes(k)).concat(axDefOrder.filter(k => !AX.order.includes(k))) : axDefOrder;
+  if (want.join() === axNavKeys().join()) return;
+  want.forEach(k => { const b = nav.querySelector(`button[data-v="${k}"]`); if (b) nav.appendChild(b); });
+}
+async function axSaveOrder(){
+  AX.order = axNavKeys();
+  try { await PI.api('PUT', '/auth/menu/order', { order: AX.order }); } catch (e) { try { toast('Couldn\u2019t save your menu order: ' + (e.message || e)); } catch (x) {} }
+}
+function axDragBind(){
+  const nav = document.getElementById('nav'); if (!nav) return;
+  nav.querySelectorAll('button[data-v]').forEach(b => { b.draggable = !!AX.signedIn; if (AX.signedIn && !b._tt) { b._tt = 1; b.title = b.title || 'Drag to move this tab (saved on your login)'; } });
+  if (nav._dr) return; nav._dr = 1;
+  nav.addEventListener('dragstart', e => { const b = e.target.closest && e.target.closest('button[data-v]'); if (!b || !AX.signedIn){ e.preventDefault(); return; } axDrag = b; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', b.dataset.v); } catch (x) {} b.style.opacity = '.45'; });
+  nav.addEventListener('dragover', e => {
+    if (!axDrag) return; e.preventDefault();
+    const t = e.target.closest && e.target.closest('button[data-v]'); if (!t || t === axDrag) return;
+    const r = t.getBoundingClientRect(), col = getComputedStyle(nav).flexDirection.startsWith('column') || nav.scrollHeight > nav.clientHeight + 4 && r.width > nav.clientWidth * .6, after = col ? e.clientY > r.top + r.height / 2 : e.clientX > r.left + r.width / 2;
+    t.parentNode.insertBefore(axDrag, after ? t.nextSibling : t);
+  });
+  nav.addEventListener('drop', e => { if (axDrag) e.preventDefault(); });
+  nav.addEventListener('dragend', () => { if (!axDrag) return; axDrag.style.opacity = ''; axDrag = null; axSaveOrder(); });
 }
 function axBanner(){
   let el = document.getElementById('ax-banner');

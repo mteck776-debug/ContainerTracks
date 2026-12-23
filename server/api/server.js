@@ -153,6 +153,9 @@ function userOf(row) {
   else { perms = defPerms('site'); const old = row.tabs ? JSON.parse(row.tabs) : null; if (old) ['sites', 'data'].forEach(t => { if (!old.includes(t)) perms.tabs[t] = 'hidden'; }); }      // accounts made before per-tab settings
   return { email: row.email, name: row.name || '', role: row.role, sites, perms, canPassword: row.role === 'admin' || row.can_pw !== 0, tabs: ALL_TABS.filter(t => perms.tabs[t] !== 'hidden') };
 }
+try { db.exec('ALTER TABLE menuprefs ADD COLUMN ord TEXT'); } catch (e) {}      // each login's own menu order (added later)
+const MENU_KEYS = ALL_TABS.concat(['accounts']);
+const menuOrderOf = email => { const r = db.prepare('SELECT ord FROM menuprefs WHERE email=?').get(email); try { return r && r.ord ? JSON.parse(r.ord).filter(t => MENU_KEYS.includes(t)) : []; } catch (e) { return []; } };
 const hiddenTabsOf = email => { const r = db.prepare('SELECT hidden FROM menuprefs WHERE email=?').get(email); try { return r ? JSON.parse(r.hidden) : []; } catch (e) { return []; } };   // tabs an admin tucked out of their own menu
 const avatarOf = email => { const r = db.prepare('SELECT img FROM avatars WHERE email=?').get(email); return r ? r.img : ''; };
 const withAvatar = u => Object.assign({}, u, { avatar: avatarOf(u.email) });
@@ -314,10 +317,16 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, date: r.date, products: Object.keys(r.products).length });
     }
     const u = identify(req); if (!u) return send(res, 401, { error: 'not signed in' });
-    if (p === '/access' && req.method === 'GET') return send(res, 200, { perms: permsOf(u), role: u.role, sites: siteScope(u), signedIn: u.role !== 'anon', hiddenTabs: u.role === 'admin' ? hiddenTabsOf(u.email) : [] });
+    if (p === '/access' && req.method === 'GET') return send(res, 200, { perms: permsOf(u), role: u.role, sites: siteScope(u), signedIn: u.role !== 'anon', hiddenTabs: u.role === 'admin' ? hiddenTabsOf(u.email) : [], menuOrder: u.role === 'anon' || u.role === 'machine' ? [] : menuOrderOf(u.email) });
     if (p === '/auth/people' && req.method === 'GET') {                                // names and emails of the other logins, so a folder can be shared with them
       if (u.role === 'anon' || u.role === 'machine') return send(res, 401, { error: 'not signed in' });
       return send(res, 200, { people: db.prepare('SELECT email,name FROM users WHERE disabled=0 AND email<>? ORDER BY name,email').all(u.email).map(r => ({ email: r.email, name: r.name || '' })) });
+    }
+    if (p === '/auth/menu/order' && req.method === 'PUT') {                              // any signed-in login: the order of their own menu tabs (follows the account to any device)
+      if (u.role === 'anon' || u.role === 'machine') return send(res, 401, { error: 'not signed in' });
+      const b = await body(req), list = [...new Set((Array.isArray(b.order) ? b.order : []).filter(t => MENU_KEYS.includes(t)))];
+      db.prepare("INSERT INTO menuprefs (email,hidden,ord) VALUES (?,'[]',?) ON CONFLICT(email) DO UPDATE SET ord=excluded.ord").run(u.email, JSON.stringify(list));
+      return send(res, 200, { ok: true, menuOrder: list });
     }
     if (p === '/auth/menu' && req.method === 'PUT') {                                   // an admin's own menu: which tabs to hide for themselves (menu only, permissions untouched)
       if (u.role !== 'admin') return send(res, 403, { error: 'Only admins can change their menu.' });

@@ -157,7 +157,11 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
     const pp = (await call('GET', '/auth/people', { token: O })).j.people; ok(pp.some(x => x.email === 'boss@x.com') && !pp.some(x => x.email === 'own@x.com'), 'people list: other logins only');
     ok((await call('GET', '/auth/people')).s === 401, 'people list needs a login');
   ok((await call('PUT', '/auth/menu', { token: A, body: { hidden: ['naus', 'sites', 'bogus', 'accounts', 'naus'] } })).j.hiddenTabs.join() === 'naus,sites' && (await call('GET', '/access', { token: A })).j.hiddenTabs.join() === 'naus,sites', 'admin menu: saved on the server, junk dropped, comes back with /access');
-  ok((await call('PUT', '/auth/menu', { token: O, body: { hidden: ['sites'] } })).s === 403 && (await call('GET', '/access', { token: O })).j.hiddenTabs.length === 0, 'menu tucking is admin only');   }
+  ok((await call('PUT', '/auth/menu', { token: O, body: { hidden: ['sites'] } })).s === 403 && (await call('GET', '/access', { token: O })).j.hiddenTabs.length === 0, 'menu tucking is admin only');
+    ok((await call('PUT', '/auth/menu/order', { token: O, body: { order: ['sites', 'bogus', 'daysheet', 'sites'] } })).j.menuOrder.join() === 'sites,daysheet' && (await call('GET', '/access', { token: O })).j.menuOrder.join() === 'sites,daysheet' && (await call('GET', '/access', { token: A })).j.menuOrder.length === 0, 'each login saves its own menu order')
+    ok((await call('PUT', '/auth/menu/order', { body: { order: ['sites'] } })).s === 401, 'menu order needs a login')
+    ok((await call('PUT', '/auth/menu', { token: A, body: { hidden: ['naus'] } })).j.hiddenTabs.join() === 'naus' && (await call('GET', '/access', { token: A })).j.menuOrder.length === 0, 'tucking tabs does not disturb the order')
+  }
   { const lg2 = async em => (await call('POST', '/auth/login', { body: { email: em, password: 'a-good-password' } })).j.token;
     const mkm = await call('POST', '/users', { token: A, body: { email: 'dan@x.com', password: 'a-good-password', role: 'manager', sites: ['CA'], perms: { tabs: { data: 'edit', sites: 'view', yard: 'edit', invoices: 'hidden' }, revenue: true, export: false } } });
     ok(mkm.s === 200 && mkm.j.users.find(x => x.email === 'dan@x.com').role === 'manager', 'admin can make a manager');
