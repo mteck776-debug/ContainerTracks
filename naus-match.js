@@ -40,6 +40,7 @@
           rego: t.LicensePlate || '', product: t.ProductName || '', cat: t.ProductCategory || '', mat: matOf(t.ProductName),
           gross: t2kg(t.GrossWeight), tare: t2kg(t.TareWeight), net: t2kg(t.NetWeight), notes: t.Notes || '' }));
       NM.from = from; NM.to = to; NM.err = null; NM.loadedAt = Date.now(); NM.ver++;
+      try { match(); if (typeof autoBales === 'function') autoBales(); } catch (e) { console.error(e); }
       if (typeof render === 'function') { try { render(); } catch (e) {} }
     } catch (e) { NM.err = e.message || String(e); }
     NM.loading = false;
@@ -50,8 +51,8 @@
     const out = [];
     (S.history || []).forEach(h => out.push({ id: h.id, kind: 'container', day: ymd(h.date), mat: h.material, company: h.company || '', rego: h.rego || '', order: h.orderNo || '', bales: h.bales,
       net: (() => { const t = h.weighIn != null ? h.weighIn - (h.inTare || 0) : (h.truckTare ?? null); return h.actualOut != null && t != null ? h.actualOut - t - h.outTare : null; })(), gross: h.actualOut ?? null }));
-    (S.loads || []).forEach(l => { if (l.weighOut == null || l.lotId) return;
-      out.push({ id: l.id, kind: 'truck', day: l.date, mat: l.material, company: l.company || '', rego: l.rego || '', order: '', bales: l.bales ?? null, net: l.tare != null ? l.weighOut - l.tare : null, gross: l.weighOut }); });
+    (S.loads || []).forEach(l => { if (l.weighOut == null) return;
+      out.push({ id: l.id, kind: l.lotId ? 'crs' : 'truck', day: l.date, mat: l.material, company: l.company || '', rego: l.rego || '', order: '', bales: l.bales ?? null, net: l.tare != null ? l.weighOut - l.tare : null, gross: l.weighOut }); });
     return out;
   }
 
@@ -85,7 +86,7 @@
         if (m.how === 'order' && r.rego && t.rego && rego(r.rego) !== rego(t.rego)) {/* already listed above */}
         if (m.how === 'order' && dayDiff(t.day, r.day) > 1) f.push(`Date: yard ${r.day}, naus ${t.day}`);
         if (t.net != null) NM.net.set(r.id, t.net);
-      } else if (r.day <= addDays(today, -2) && r.net != null && nausDays.has(r.day)) f.push('No naus ticket found for this load');
+      } else if (r.kind !== 'crs' && r.day <= addDays(today, -2) && r.net != null && nausDays.has(r.day)) f.push('No naus ticket found for this load');
       if (f.length) NM.flags[r.id] = f;
       if (m) NM.flags['@' + r.id] = m;
     });

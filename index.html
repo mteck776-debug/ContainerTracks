@@ -572,7 +572,7 @@
 <script src="cleanaway.js?v=26"></script>
 <script src="pi-config.js?v=6"></script>
 <script src="piclient.js?v=8"></script>
-<script src="naus-match.js?v=1"></script>
+<script src="naus-match.js?v=2"></script>
 <script src="invoices.js?v=14"></script>
 <script src="sites.js?v=10"></script>
 <script src="explorer.js?v=23"></script>
@@ -824,18 +824,36 @@ function hCalc(h){
   const diff      = (h.actualOut!=null && predicted!=null) ? (nn != null && localNet != null ? h.actualOut + (nn - localNet) : h.actualOut) - predicted : null;
   return { truckTare, predicted, actualNet, localNet, perBale, diff };
 }
+const LEARN_LOADS = 30, LEARN_MIN_AUTO = 5;
+/* the real average t per bale for a material, from its most recent weighed loads. A load that is matched to a naus ticket counts with the weighbridge's own net. */
 function learned(code){
-  let net=0, bales=0, loads=0;
+  const e = [];
   S.history.forEach(h => {
     if (h.material !== code) return;
     const c = hCalc(h);
-    if (c.actualNet!=null && h.bales>0){ net += c.actualNet; bales += h.bales; loads++; }
+    if (c.actualNet != null && h.bales > 0) e.push({ day: ymd(h.date), net: c.actualNet, bales: h.bales, naus: !!(window.NM && NM.netOf(h.id) != null) });
   });
   (S.loads||[]).forEach(l => {
     if (l.material !== code || l.weighOut == null || l.tare == null || !(l.bales > 0)) return;
-    net += truckNet(l); bales += l.bales; loads++;
+    e.push({ day: l.date, net: truckNet(l), bales: l.bales, naus: !!(window.NM && NM.netOf(l.id) != null) });
   });
-  return loads ? { avg: net/bales, loads } : null;
+  if (!e.length) return null;
+  const use = e.sort((a, b) => String(b.day).localeCompare(String(a.day))).slice(0, LEARN_LOADS);
+  const net = use.reduce((s, x) => s + x.net, 0), bales = use.reduce((s, x) => s + x.bales, 0);
+  return { avg: net / bales, loads: use.length, naus: use.filter(x => x.naus).length, all: e.length };
+}
+/* materials switched to Auto keep their Avg t / bale in step with what the weighbridge says, once there are enough loads */
+function autoBales(){
+  if (!S || typeof YARD !== 'undefined' && YARD || typeof WB !== 'undefined' && WB || typeof STATION !== 'undefined' && STATION) return;
+  if (CLOUD && !CLOUD.loaded) return; if (typeof axLevel === 'function' && axLevel('setup') !== 'edit') return;
+  let changed = [];
+  [...(S.materials || []), ...(S.crsMaterials || [])].forEach(m => {
+    if (!m.autoBale) return;
+    const l = learned(m.code); if (!l || l.loads < LEARN_MIN_AUTO) return;
+    const kg = Math.round(l.avg); if (m.baleKg && Math.abs(kg - m.baleKg) < 3) return;
+    changed.push(`${m.code} ${bt(m.baleKg || 0)} \u2192 ${bt(kg)}`); m.baleKg = kg;
+  });
+  if (changed.length){ save(); try { toast('Bale averages updated from naus: ' + changed.join(', ')); } catch (e) {} }
 }
 
 
@@ -2682,7 +2700,8 @@ function matRows(g){
           <td><input class="wide" value="${esc(m.name)}" onchange="setMatField(${i},'name',this.value${G})" style="width:150px"></td>
           <td class="n"><input type="number" step="0.005" value="${m.baleKg ? tv(m.baleKg,3) : ''}" placeholder="set" onchange="setMatField(${i},'baleKg',this.value${G})" style="width:90px"></td>
           <td class="n"><input type="number" value="${m.typical||''}" onchange="setMatField(${i},'typical',this.value${G})" style="width:80px"></td>
-          <td class="n">${l ? `<b>${bt(l.avg)}</b> <span class="muted">(${l.loads} load${l.loads>1?'s':''})</span> <button class="small" onclick="useLearned(${i}${G})">Use</button>` : '<span class="muted">no weigh-outs yet</span>'}</td>
+          <td class="n">${l ? `<b>${bt(l.avg)}</b> <span class="muted" title="The most recent ${LEARN_LOADS} weighed loads. A load matched to a naus ticket uses the weighbridge's own net weight.">(${l.loads} load${l.loads>1?'s':''}${l.naus ? ', ' + l.naus + ' from naus' : ''})</span> <button class="small" onclick="useLearned(${i}${G})">Use</button>` : '<span class="muted">no weigh-outs yet</span>'}
+            <div><label style="font-weight:400;font-size:12px;display:inline-flex;gap:4px;align-items:center" title="Keeps Avg t / bale in step with the last ${LEARN_LOADS} weighed loads (once there are at least ${LEARN_MIN_AUTO})"><input type="checkbox" ${m.autoBale ? 'checked' : ''} onchange="setAutoBale(${i},this.checked${G})"> Auto-update</label></div></td>
           <td><select onchange="setMatField(${i},'deliveryTo',this.value${G})" style="max-width:220px">${S.deliveryLocations.some(d => locKey(d.name) === locKey(m.deliveryTo)) ? '' : `<option value="${esc(m.deliveryTo||'')}" selected>${esc(m.deliveryTo||'— choose —')}</option>`}${S.deliveryLocations.map(d => `<option value="${esc(d.name)}" ${locKey(d.name) === locKey(m.deliveryTo) ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></td>
           <td class="n">${(() => { const pr = priceFor(m.code); return pr ? `<a href="#" onclick="jumpTo('s-prices');return false" class="${pr.price < 0 ? 'neg' : ''}" style="text-decoration:none"><b>${priceText(pr, latestSheet())}</b></a><div class="muted">${esc(pr.purchaser)}</div>` : `<a href="#" class="muted" onclick="jumpTo('s-prices');return false">link a price</a>`; })()}</td>
           <td>${g === 'crs'
@@ -2756,6 +2775,7 @@ function setSetting(k, v){
   S.settings[k] = (k==='quantity' || k==='weightKg') ? (num(v) ?? BOOKING_DEFAULTS[k]) : v;
   save(); toast('Booking details updated');
 }
+function setAutoBale(i, on, g){ const m = grpList(g)[i]; m.autoBale = !!on; save(); if (on) autoBales(); render(); toast(on ? `${m.code} will follow the weighed loads` : `${m.code} stays as set`); }
 function useLearned(i, g){ const m = grpList(g)[i], l = learned(m.code); m.baleKg = Math.round(l.avg); save(); render(); toast(`${m.code} now ${bt(m.baleKg)} per bale`); }
 function addMat(g){
   const p = g === 'crs' ? 'c' : 'm', list = grpList(g);
