@@ -90,13 +90,20 @@ async function stkLoadOut(date){
   if (view === 'stocktake') stkDraw();
 }
 /* bales for one line: the ticket quantities when naus counts in bales, else the weight over this line's average kg per bale (set by clicking the figure) */
+const stkNorm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function stkMat(key){      // the saved average bale weight (Setup -> Materials) for a stocktake line, matched by exact name or code
+  const list = (typeof S !== 'undefined' && S && S.materials) || [], line = stkNorm(key.split('|')[1]); if (!line) return null;
+  const ok = m => m.baleKg > 0, ex = list.filter(m => ok(m) && (stkNorm(m.name) === line || stkNorm(m.code) === line));
+  if (ex.length) return ex[0];
+  return null;      // only an exact name or code counts, so HDPE Clear is never given HDPE Colour's weight
+}
 function stkOutCell(key){
   const o = STK.out[STK.date]; if (!o || o.loading) return { txt: '\u2026', n: null }; if (o.err) return { txt: '', n: null, err: o.err };
   const b = o.by[key]; if (!b) return { txt: '<span class="muted">0</span>', n: 0 };
-  const kg = ((STK.setup && STK.setup.kgBale) || {})[key], tonnes = Math.round(b.t * 10) / 10;
+  const own = ((STK.setup && STK.setup.kgBale) || {})[key], mat = own ? null : stkMat(key), kg = own || (mat && mat.baleKg), tonnes = Math.round(b.t * 10) / 10;
   if (b.n === b.tickets && b.bales > 0) return { txt: '<b>' + Math.round(b.bales) + '</b>', n: Math.round(b.bales), tip: b.tickets + ' tickets, ' + tonnes + ' t' };
-  if (kg > 0){ const n = Math.round(b.t * 1000 / kg); return { txt: '<b>~' + n + '</b>', n, est: true, tip: tonnes + ' t \u00f7 ' + kg + ' kg per bale (click to change)' }; }
-  return { txt: tonnes + ' t', n: null, tip: 'naus does not give a bale count for this line. Click to say how many kg an average bale is, and it will count bales.' };
+  if (kg > 0){ const n = Math.round(b.t * 1000 / kg); return { txt: '<b>~' + n + '</b>', n, est: true, tip: tonnes + ' t \u00f7 ' + kg + ' kg per bale' + (mat ? ' (the saved ' + mat.name + ' average from Setup \u2192 Materials; click to use a different figure for this line)' : ' (click to change)') }; }
+  return { txt: tonnes + ' t', n: null, tip: 'naus gives no bale count for this line and there is no saved average for it in Setup \u2192 Materials. Click to say how many kg an average bale is.' };
 }
 function stkSetKg(key){
   if (!stkCanEdit()) return; const cur = ((STK.setup && STK.setup.kgBale) || {})[key] || '';
@@ -122,7 +129,7 @@ function stkCountHtml(){
   </div>`;
   stkLoadOut(STK.date);
   const oo = STK.out[STK.date] || {}, otherOut = oo.other ? Object.entries(oo.other).filter(([, t]) => t > 0).sort((x, y) => y[1] - x[1]) : [];
-  const outNote = oo.err ? `<div class="panel" style="padding:8px 12px"><b>Bales out unavailable:</b> ${esc(oo.err)} <button class="small" onclick="STK.out={};stkDraw()">Try again</button></div>` : oo.ok ? `<div class="muted" style="font-size:12.5px;margin:2px 4px 10px"><b>Bales out</b> = what left MRF on naus OUT tickets, ${stkNice(oo.from)} to ${stkNice(oo.to)}. A figure with ~ is worked out from the weight, and a figure in tonnes means no bale count is known yet \u2014 click it to set the kg per bale.${otherOut.length ? ' <b>Not matched to a line:</b> ' + otherOut.map(([p, t]) => esc(p) + ' (' + (Math.round(t * 10) / 10) + ' t)').join(', ') + '.' : ''}</div>` : '';
+  const outNote = oo.err ? `<div class="panel" style="padding:8px 12px"><b>Bales out unavailable:</b> ${esc(oo.err)} <button class="small" onclick="STK.out={};stkDraw()">Try again</button></div>` : oo.ok ? `<div class="muted" style="font-size:12.5px;margin:2px 4px 10px"><b>Bales out</b> = what left MRF on naus OUT tickets, ${stkNice(oo.from)} to ${stkNice(oo.to)}. A figure with ~ is worked out from the weight using the average bale weight saved in Setup \u2192 Materials. A figure in tonnes means no average is saved for that line \u2014 click it to set one just for the stocktake.${otherOut.length ? ' <b>Not matched to a line:</b> ' + otherOut.map(([p, t]) => esc(p) + ' (' + (Math.round(t * 10) / 10) + ' t)').join(', ') + '.' : ''}</div>` : '';
   return `${stkHead()}
     ${!edit ? '<div class="panel" style="padding:8px 12px"><span class="muted">View only \u2014 your login can see the stocktake but not change it.</span></div>' : ''}
     <div class="ch-grid2" style="align-items:start">${stkGroups().map(sect).join('')}</div>${outNote}
