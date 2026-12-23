@@ -64,6 +64,7 @@ function stkHead(){
     ${isNow ? '' : '<button onclick="STK.date=stkSunday();stkDraw()">This week</button>'}
     <button onclick="stkShow('bales')">${STK.bales ? '\u2190 Back to count' : '\u{1F4E6} Bales made'}</button>
     <button onclick="stkShow('hist')">${STK.hist ? '\u2190 Back to count' : '\u{1F4C8} History'}</button>
+    <button onclick="stkExportXlsx()" title="Download this week as an Excel file">\u2B07 Export</button>
   </div>`;
 }
 function stkSetDate(v){ if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return; const d = new Date(v + 'T12:00:00'); d.setDate(d.getDate() - d.getDay()); STK.date = stkIso(d); stkDraw(); }
@@ -75,6 +76,7 @@ const STK_OUT_RULES = [   // naus product name -> stocktake line (first match wi
   [/hdpe.*clear/i, 'MRF|HDPE Clear'], [/hdpe.*colou?r/i, 'MRF|HDPE Colour'], [/pet.*clear/i, 'MRF|PET Clear'], [/pet.*colou?r/i, 'MRF|PET Colour'], [/alumin/i, 'MRF|Aluminium'], [/steel/i, 'MRF|Steel'],
   [/\bPP\b|polyprop/i, 'MRF|PP'], [/drum ?muster/i, 'MRF|DrumMuster'], [/bumper/i, 'MRF|Car Bumpers'], [/fert/i, 'MRF|Fert Bags']];
 const STK_IGNORE = /\b(OCC|MXP)\b|cardboard|mixed paper|paper|glass|cullet|blend|commercial/i;      // paper has its own Bales made view; glass is not baled
+const stkPaperOf = p => /\bmixed paper\b|\bMXP\b/i.test(p) ? 'Paper|Mixed Paper' : /\bOCC\b|cardboard/i.test(p) ? 'Paper|OCC' : null;      // paper isn't counted in the stocktake, but its bales out and bales made go in the Excel export
 const stkLineOf = p => { for (const [re, k] of STK_OUT_RULES) if (re.test(p)) return k; return null; };
 const stkBaleUnit = u => /bale|^ea$|^each$|^no\.?$|^unit/i.test(String(u || '').trim());
 async function stkLoadOut(date){
@@ -83,7 +85,7 @@ async function stkLoadOut(date){
     const from = stkAdd(date, -6), r = await stkApi('GET', '/naus/tickets?from=' + from + '&to=' + date), ix = Object.fromEntries(r.keys.map((k, i) => [k, i])), by = {}, other = {};
     r.rows.forEach(a => { const g = k => ix[k] == null ? null : a[ix[k]]; if (!/out/i.test(g('Direction') || '')) return; const day = g('_day'); if (!day || day < from || day > date) return;
       const p = String(g('ProductName') || ''), net = Number(g('NetWeight')) || 0, q = Number(g('Quantity')), unit = g('StockUnitSymbol');
-      const key = stkLineOf(p); if (!key){ if (!STK_IGNORE.test(p) && p){ other[p] = (other[p] || 0) + net; } return; }
+      const key = stkLineOf(p) || stkPaperOf(p); if (!key){ if (!STK_IGNORE.test(p) && p){ other[p] = (other[p] || 0) + net; } return; }
       const o = by[key] = by[key] || { t: 0, bales: 0, n: 0, tickets: 0 }; o.t += net; o.tickets++; if (stkBaleUnit(unit) && q > 0){ o.bales += q; o.n++; } });
     STK.out[date] = { ok: true, by, other, from, to: date };
   } catch (e){ STK.out[date] = { err: e.message || String(e) }; }
@@ -99,16 +101,19 @@ function stkMat(key){      // the saved average bale weight (Setup -> Materials)
 }
 function stkOutCell(key){
   const o = STK.out[STK.date]; if (!o || o.loading) return { txt: '\u2026', n: null }; if (o.err) return { txt: '', n: null, err: o.err };
-  const b = o.by[key]; if (!b) return { txt: '<span class="muted">0</span>', n: 0 };
+  const b = o.by[key]; if (!b) return { txt: '<span class="muted">0</span>', n: 0, t: null };
   const own = ((STK.setup && STK.setup.kgBale) || {})[key], mat = own ? null : stkMat(key), kg = own || (mat && mat.baleKg), tonnes = Math.round(b.t * 10) / 10;
-  if (b.n === b.tickets && b.bales > 0) return { txt: '<b>' + Math.round(b.bales) + '</b>', n: Math.round(b.bales), tip: b.tickets + ' tickets, ' + tonnes + ' t' };
-  if (kg > 0){ const n = Math.round(b.t * 1000 / kg); return { txt: '<b>~' + n + '</b>', n, est: true, tip: tonnes + ' t \u00f7 ' + kg + ' kg per bale' + (mat ? ' (the saved ' + mat.name + ' average from Setup \u2192 Materials; click to use a different figure for this line)' : ' (click to change)') }; }
-  return { txt: tonnes + ' t', n: null, tip: 'naus gives no bale count for this line and there is no saved average for it in Setup \u2192 Materials. Click to say how many kg an average bale is.' };
+  if (b.n === b.tickets && b.bales > 0) return { txt: '<b>' + Math.round(b.bales) + '</b>', n: Math.round(b.bales), t: tonnes, tip: b.tickets + ' tickets, ' + tonnes + ' t' };
+  if (kg > 0){ const n = Math.round(b.t * 1000 / kg); return { txt: '<b>~' + n + '</b>', n, t: tonnes, est: true, tip: tonnes + ' t \u00f7 ' + kg + ' kg per bale' + (mat ? ' (the saved ' + mat.name + ' average from Setup \u2192 Materials; click to use a different figure for this line)' : ' (click to change)') }; }
+  return { txt: tonnes + ' t', n: null, t: null, tip: 'naus gives no bale count for this line and there is no saved average for it in Setup \u2192 Materials. Click to say how many kg an average bale is.' };
 }
 const stkKg = key => { const own = ((STK.setup && STK.setup.kgBale) || {})[key]; if (own > 0) return own; const m = stkMat(key); return m ? m.baleKg : 0; };      // kg per bale for a line: its own figure, else the saved Materials average
 const stkTon = (n, key) => { const kg = stkKg(key); return n == null || !(kg > 0) ? null : Math.round(n * kg / 100) / 10; };      // bales -> tonnes, to 0.1
 const stkTxt = t => t == null ? '' : ' <span class="muted" style="font-size:12px;white-space:nowrap">(' + t.toLocaleString('en-AU', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + 't)</span>';
 const stkTonSum = (doc, g) => { let t = 0, any = false; g.lines.forEach(l => { const x = stkTon(stkVal(doc, stkKey(g.name, l)), stkKey(g.name, l)); if (x != null){ t += x; any = true; } }); return any ? Math.round(t * 10) / 10 : null; };
+const stkTxS = t => t == null ? '' : ' <span class="muted" style="font-size:12px;white-space:nowrap">(' + (t > 0 ? '+' : t < 0 ? '\u2212' : '') + Math.abs(t).toLocaleString('en-AU', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + 't)</span>';
+const stkChgTon = (v, p, k) => v == null || p == null ? null : stkTon(v - p, k);
+const stkSumT = a => { const x = a.filter(t => t != null); return x.length ? Math.round(x.reduce((s, t) => s + t, 0) * 10) / 10 : null; };
 function stkSetKg(key){
   if (!stkCanEdit()) return; const cur = ((STK.setup && STK.setup.kgBale) || {})[key] || '';
   const v = prompt('Average weight of one ' + key.split('|')[1] + ' bale, in kg?\n(naus has no bale count for it, so bales are worked out from the weight sent out. Leave blank to show tonnes.)', cur); if (v === null) return;
@@ -132,12 +137,12 @@ function stkCountHtml(){
   const sect = (g, gi) => `<div class="panel" style="padding:12px">
     <div class="row" style="align-items:center;margin-bottom:6px"><h3 style="margin:0">${esc(g.name)}${g.odd ? ' <span class="muted" style="font-weight:400;font-size:13px">\u2014 random bales lying around, noted so they aren\u2019t forgotten</span>' : ''}</h3><div class="spacer"></div>
       ${edit ? `<button class="small" onclick="stkAddLine(${gi})">+ Add line</button>` : ''}</div>
-    <table class="sheet" style="width:100%"><thead><tr><th style="text-align:left">Product</th><th class="n" style="width:90px">${prev ? 'Last (' + stkShort(prev.date) + ')' : 'Last'}</th><th style="width:260px;text-align:center">Count</th><th class="n" style="width:70px">Change</th><th class="n" style="width:90px" title="Went out on naus tickets in the week">Bales out</th><th class="n" style="width:80px" title="Bales the baler counted in the week (SCADA)">SCADA</th></tr></thead><tbody>
+    <table class="sheet" style="width:100%"><thead><tr><th style="text-align:left">Product</th><th class="n" style="width:90px">${prev ? 'Last (' + stkShort(prev.date) + ')' : 'Last'}</th><th style="width:260px;text-align:center">Count</th><th class="n" style="width:110px">Change</th><th class="n" style="width:120px" title="Went out on naus tickets in the week">Bales out</th><th class="n" style="width:110px" title="Bales the baler counted in the week (SCADA)">SCADA</th></tr></thead><tbody>
     ${g.lines.map((l, li) => { const k = stkKey(g.name, l), v = stkVal(doc, k), p = prev ? stkVal(prev, k) : null, shown = ex[k] != null ? ex[k] : v == null ? '' : v;
       return `<tr><td>${esc(l)}</td><td class="n muted" style="white-space:nowrap">${p == null ? '\u2013' : p}${stkTxt(stkTon(p, k))}</td>
         <td style="text-align:center;white-space:nowrap">${edit ? `<button class="small" onclick="stkStep('${esc(k).replace(/'/g, "\\'")}',-1)" tabindex="-1">\u2212</button> ` : ''}<input data-k="${esc(k)}" value="${esc(shown)}" ${edit ? '' : 'disabled'} inputmode="tel" autocomplete="off" placeholder="\u2013" style="width:80px;text-align:center;font-size:17px;font-weight:600" onchange="stkSet(this)" onfocus="this.select()">${edit ? ` <button class="small" onclick="stkStep('${esc(k).replace(/'/g, "\\'")}',1)" tabindex="-1">+</button>` : ''}<span style="display:inline-block;min-width:64px;text-align:left">${stkTxt(stkTon(v, k))}</span></td>
-        <td class="n">${chg(v, p)}</td>${(() => { if (g.odd) return '<td></td>'; const oc = stkOutCell(k); return `<td class="n" ${oc.tip ? 'title="' + esc(oc.tip) + '"' : ''} ${oc.tip && stkCanEdit() ? 'style="cursor:pointer" onclick="stkSetKg(\'' + esc(k).replace(/'/g, "\\'") + '\')"' : ''}>${oc.txt}</td>`; })()}${(() => { if (g.odd) return '<td></td>'; const sc = stkScadaCell(k); return `<td class="n" ${sc.tip ? 'title="' + esc(sc.tip) + '"' : ''}>${sc.txt}</td>`; })()}</tr>`; }).join('')}
-    </tbody><tfoot><tr class="tot"><td><b>Total</b></td><td class="n muted" style="white-space:nowrap">${prev ? stkTotal(prev, g) : '\u2013'}${prev ? stkTxt(stkTonSum(prev, g)) : ''}</td><td style="text-align:center"><b>${stkTotal(doc, g)}</b>${stkTxt(stkTonSum(doc, g))}</td><td class="n">${chg(stkTotal(doc, g), prev ? stkTotal(prev, g) : null)}</td><td class="n"><b>${g.odd ? '' : (() => { const ns = g.lines.map(l => stkOutCell(stkKey(g.name, l)).n); return ns.some(x => x != null) ? ns.reduce((a, x) => a + (x || 0), 0) : ''; })()}</b></td><td class="n"><b>${g.odd ? '' : (() => { const ns = g.lines.map(l => stkScadaCell(stkKey(g.name, l)).n); return ns.some(x => x != null) ? ns.reduce((a, x) => a + (x || 0), 0) : ''; })()}</b></td></tr></tfoot></table>
+        <td class="n" style="white-space:nowrap">${chg(v, p)}${stkTxS(stkChgTon(v, p, k))}</td>${(() => { if (g.odd) return '<td></td>'; const oc = stkOutCell(k); return `<td class="n" style="white-space:nowrap${oc.tip && stkCanEdit() ? ';cursor:pointer' : ''}" ${oc.tip ? 'title="' + esc(oc.tip) + '"' : ''} ${oc.tip && stkCanEdit() ? 'onclick="stkSetKg(\'' + esc(k).replace(/'/g, "\\'") + '\')"' : ''}>${oc.txt}${oc.t != null && oc.n != null ? stkTxt(oc.t) : ''}</td>`; })()}${(() => { if (g.odd) return '<td></td>'; const sc = stkScadaCell(k); return `<td class="n" style="white-space:nowrap" ${sc.tip ? 'title="' + esc(sc.tip) + '"' : ''}>${sc.txt}${sc.n != null ? stkTxt(stkTon(sc.n, k)) : ''}</td>`; })()}</tr>`; }).join('')}
+    </tbody><tfoot><tr class="tot"><td><b>Total</b></td><td class="n muted" style="white-space:nowrap">${prev ? stkTotal(prev, g) : '\u2013'}${prev ? stkTxt(stkTonSum(prev, g)) : ''}</td><td style="text-align:center"><b>${stkTotal(doc, g)}</b>${stkTxt(stkTonSum(doc, g))}</td><td class="n" style="white-space:nowrap">${chg(stkTotal(doc, g), prev ? stkTotal(prev, g) : null)}${g.odd ? '' : stkTxS(stkSumT(g.lines.map(l => stkChgTon(stkVal(doc, stkKey(g.name, l)), prev ? stkVal(prev, stkKey(g.name, l)) : null, stkKey(g.name, l)))))}</td><td class="n" style="white-space:nowrap"><b>${g.odd ? '' : (() => { const ns = g.lines.map(l => stkOutCell(stkKey(g.name, l)).n); return ns.some(x => x != null) ? ns.reduce((a, x) => a + (x || 0), 0) : ''; })()}</b>${g.odd ? '' : stkTxt(stkSumT(g.lines.map(l => stkOutCell(stkKey(g.name, l)).t)))}</td><td class="n" style="white-space:nowrap"><b>${g.odd ? '' : (() => { const ns = g.lines.map(l => stkScadaCell(stkKey(g.name, l)).n); return ns.some(x => x != null) ? ns.reduce((a, x) => a + (x || 0), 0) : ''; })()}</b>${g.odd ? '' : stkTxt(stkSumT(g.lines.map(l => { const n = stkScadaCell(stkKey(g.name, l)).n; return n == null ? null : stkTon(n, stkKey(g.name, l)); })))}</td></tr></tfoot></table>
     ${edit && g.lines.length ? `<div class="muted" style="margin-top:6px;font-size:12px">Remove a line: ${g.lines.map((l, li) => `<a href="#" onclick="stkDelLine(${gi},${li});return false" style="margin-right:8px;color:inherit;opacity:.65">\u2715 ${esc(l)}</a>`).join('')}</div>` : ''}
   </div>`;
   stkLoadOut(STK.date); if (!STK.balerReady && !STK.balerLoading){ STK.balerLoading = true; stkLoadBaler().finally(() => { STK.balerLoading = false; }); }
@@ -271,6 +276,37 @@ async function stkBalerUpload(files){
   }
   await stkLoadBaler();
   stkMsg(bad ? 'Done, with problems' : 'Added \u2713', ok + ' report' + (ok === 1 ? '' : 's') + ' added' + (last ? ' (latest for ' + stkNice(last) + ')' : '') + '.' + (bad ? ' ' + bad + ' failed: ' + esc(STK.lastErr || '') : ''));
+}
+/* Excel export of the week on screen: every column with its bales and its estimated tonnes, plus Mixed Paper and OCC (bales made from the baler email, bales out from naus) */
+function stkExportXlsx(){
+  const o = STK.out[STK.date]; if (!STK.balerReady || !o || o.loading){ toast('Still loading the Bales out / SCADA figures, try again in a moment'); return; }
+  const doc = stkDoc(STK.date) || {}, prev = stkPrev(STK.date), num = v => v == null || v === '' ? '' : v, rows = [], bold = [];
+  rows.push(['MRF Stocktake', '']); rows.push(['Week ending', { date: STK.date }]);
+  if (doc.note) rows.push(['Notes', doc.note]);
+  const head = ['Product', prev ? 'Last ' + prev.date + ' (bales)' : 'Last (bales)', 'Last (t)', 'Count (bales)', 'Count (t)', 'Change (bales)', 'Change (t)', 'Bales out', 'Bales out (t)', 'SCADA (bales)', 'SCADA (t)'];
+  const block = (title, items, odd) => {
+    rows.push([]); bold.push(rows.length); rows.push([title]); bold.push(rows.length); rows.push(head);
+    const T = { p: 0, v: 0, c: 0, o: 0, s: 0, pt: [], vt: [], ct: [], ot: [], st: [] }, has = { p: 0, c: 0, o: 0, s: 0 };
+    items.forEach(it => {
+      rows.push([it.name, num(it.p), num(it.pt), num(it.v), num(it.vt), num(it.ch), num(it.cht), num(it.o), num(it.ot), num(it.s), num(it.st)]);
+      [['p', it.p], ['v', it.v], ['c', it.ch], ['o', it.o], ['s', it.s]].forEach(([k, x]) => { if (x != null && x !== ''){ T[k] += x; if (has[k] !== undefined) has[k] = 1; } });
+      T.pt.push(it.pt); T.vt.push(it.vt); T.ct.push(it.cht); T.ot.push(it.ot); T.st.push(it.st);
+    });
+    if (items.length > 1){ bold.push(rows.length); rows.push(['Total', has.p ? T.p : '', num(stkSumT(T.pt)), T.v || items.some(i => i.v != null) ? T.v : '', num(stkSumT(T.vt)), has.c ? T.c : '', num(stkSumT(T.ct)), has.o ? T.o : '', num(stkSumT(T.ot)), has.s ? T.s : '', num(stkSumT(T.st))]); }
+  };
+  stkGroups().forEach(g => {
+    block(g.name + (g.odd ? ' (random bales lying around)' : ''), g.lines.map(l => {
+      const k = stkKey(g.name, l), v = stkVal(doc, k), p = prev ? stkVal(prev, k) : null, oc = g.odd ? { n: null, t: null } : stkOutCell(k), sc = g.odd ? { n: null } : stkScadaCell(k);
+      return { name: l, p, pt: stkTon(p, k), v, vt: stkTon(v, k), ch: v != null && p != null ? v - p : null, cht: stkChgTon(v, p, k), o: oc.n, ot: oc.t, s: sc.n, st: sc.n == null ? null : stkTon(sc.n, k) };
+    }), g.odd);
+  });
+  const scadaPaper = prod => { const days = Array.from({ length: 7 }, (_, i) => stkAdd(STK.date, i - 6)).map(d => STK.baler.get(d)).filter(Boolean); if (!days.length) return null; let n = 0, has = false; days.forEach(d => { if (d.products && d.products[prod] != null){ n += d.products[prod]; has = true; } }); return has ? n : null; };
+  block('Paper (not counted in the stocktake: bales made from the baler email, bales out from naus)', [['Mixed Paper', 'Paper Baler Mixed Paper'], ['OCC', 'Paper Baler OCC']].map(([l, bp]) => {
+    const k = 'Paper|' + l, oc = stkOutCell(k), n = scadaPaper(bp);
+    return { name: l, p: null, v: null, ch: null, o: oc.n, ot: oc.n != null && oc.t != null ? oc.t : (oc.txt && /t$/.test(String(oc.txt)) ? parseFloat(oc.txt) : null), s: n, st: n == null ? null : stkTon(n, k) };
+  }), false);
+  rows.push([]); rows.push(['Tonnes in brackets on screen and the (t) columns are bales times the average bale weight from Setup \u2192 Materials (or the figure set by clicking a Bales out cell); lines with no saved average have no tonnes. Bales out shown with a ~ on screen are worked out from the weight sent out. Bales out (t) is the naus weight.']);
+  downloadXlsx('MRF Stocktake week ending ' + STK.date + '.xlsx', [{ name: 'Stocktake', rows, widths: [34, 16, 10, 14, 10, 14, 11, 11, 13, 13, 11], boldRows: bold, titleRows: [0] }]);
 }
 function stkExport(){
   const weeks = [...STK.weeks.values()].filter(d => d.date).sort((a, b) => a.date.localeCompare(b.date)), q = s => '"' + String(s).replace(/"/g, '""') + '"';
