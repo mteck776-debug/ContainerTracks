@@ -572,7 +572,7 @@
 <script src="cleanaway.js?v=26"></script>
 <script src="pi-config.js?v=6"></script>
 <script src="piclient.js?v=8"></script>
-<script src="naus-match.js?v=2"></script>
+<script src="naus-match.js?v=3"></script>
 <script src="invoices.js?v=14"></script>
 <script src="sites.js?v=10"></script>
 <script src="explorer.js?v=23"></script>
@@ -834,8 +834,11 @@ function learned(code){
     if (c.actualNet != null && h.bales > 0) e.push({ day: ymd(h.date), net: c.actualNet, bales: h.bales, naus: !!(window.NM && NM.netOf(h.id) != null) });
   });
   (S.loads||[]).forEach(l => {
-    if (l.material !== code || l.weighOut == null || l.tare == null || !(l.bales > 0)) return;
-    e.push({ day: l.date, net: truckNet(l), bales: l.bales, naus: !!(window.NM && NM.netOf(l.id) != null) });
+    if (l.material !== code) return;
+    const lot = l.lotId ? S.lots.find(x => x.id === l.lotId) : null, bales = lot && lot.bales != null ? lot.bales : l.bales;   // a CRS load's bales live on its lot
+    const nn = window.NM ? NM.netOf(l.id) : null, net = nn != null ? nn : (l.weighOut != null && l.tare != null ? l.weighOut - l.tare : null);
+    if (net == null || !(bales > 0) || !/^\d{4}-/.test(l.date || '')) return;
+    e.push({ day: l.date, net, bales, naus: nn != null });
   });
   if (!e.length) return null;
   const use = e.sort((a, b) => String(b.day).localeCompare(String(a.day))).slice(0, LEARN_LOADS);

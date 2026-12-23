@@ -27,7 +27,7 @@
   }
   async function load(){
     if (!window.PI || !PI.on || !PI.api || NM.loading || typeof S === 'undefined') return;
-    const days = [...(S.history || []).map(h => ymd(h.date)), ...(S.loads || []).filter(l => l.weighOut != null).map(l => l.date)].filter(d => /^\d{4}-/.test(d)).sort();
+    const days = [...(S.history || []).map(h => ymd(h.date)), ...(S.loads || []).filter(l => l.weighOut != null || l.lotId).map(l => l.date)].filter(d => /^\d{4}-/.test(d)).sort();
     if (!days.length) return;
     const from = addDays(days[0], -2), to = addDays(ymd(), 1);
     NM.loading = true;
@@ -51,8 +51,8 @@
     const out = [];
     (S.history || []).forEach(h => out.push({ id: h.id, kind: 'container', day: ymd(h.date), mat: h.material, company: h.company || '', rego: h.rego || '', order: h.orderNo || '', bales: h.bales,
       net: (() => { const t = h.weighIn != null ? h.weighIn - (h.inTare || 0) : (h.truckTare ?? null); return h.actualOut != null && t != null ? h.actualOut - t - h.outTare : null; })(), gross: h.actualOut ?? null }));
-    (S.loads || []).forEach(l => { if (l.weighOut == null) return;
-      out.push({ id: l.id, kind: l.lotId ? 'crs' : 'truck', day: l.date, mat: l.material, company: l.company || '', rego: l.rego || '', order: '', bales: l.bales ?? null, net: l.tare != null ? l.weighOut - l.tare : null, gross: l.weighOut }); });
+    (S.loads || []).forEach(l => { if (l.weighOut == null && !l.lotId) return;
+      out.push({ id: l.id, kind: l.lotId ? 'crs' : 'truck', day: l.date, mat: l.material, company: l.company || '', rego: l.rego || '', order: '', bales: l.bales ?? null, net: l.tare != null && l.weighOut != null ? l.weighOut - l.tare : null, gross: l.weighOut ?? null }); });
     return out;
   }
 
@@ -69,7 +69,7 @@
       c.sort((a, b) => dayDiff(NM.tix[a].day, r.day) - dayDiff(NM.tix[b].day, r.day)); if (dayDiff(NM.tix[c[0]].day, r.day) <= 45) take(r, c[0], 'order'); });
     /* 2) same rego, same material (when both known) within a day, closest weight */
     rows.forEach(r => { if (res.has(r.id) || !r.rego) return;
-      const c = []; NM.tix.forEach((t, i) => { if (used.has(i) || rego(t.rego) !== rego(r.rego) || dayDiff(t.day, r.day) > 1 || (t.mat && r.mat && t.mat !== r.mat)) return; c.push(i); });
+      const c = []; NM.tix.forEach((t, i) => { if (used.has(i) || rego(t.rego) !== rego(r.rego) || dayDiff(t.day, r.day) > 1 || (r.kind !== 'crs' && t.mat && r.mat && t.mat !== r.mat)) return; c.push(i); });
       c.sort((a, b) => Math.abs((NM.tix[a].net ?? 0) - (r.net ?? 0)) - Math.abs((NM.tix[b].net ?? 0) - (r.net ?? 0)) || dayDiff(NM.tix[a].day, r.day) - dayDiff(NM.tix[b].day, r.day));
       if (c.length) take(r, c[0], 'rego'); });
     /* 3) discrepancies */
@@ -79,7 +79,7 @@
         const t = m.t;
         if (r.net != null && t.net != null && Math.abs(r.net - t.net) > TOL_KG) f.push(`Net weight: yard ${r.net.toLocaleString('en-AU')} kg, naus ${t.net.toLocaleString('en-AU')} kg (${(r.net - t.net) > 0 ? '+' : ''}${(r.net - t.net).toLocaleString('en-AU')} kg)`);
         if (r.net == null && t.net != null) f.push('Yard has no net weight yet, naus has ' + t.net.toLocaleString('en-AU') + ' kg');
-        if (r.mat && t.mat && r.mat !== t.mat) f.push(`Material: yard ${r.mat}, naus ${t.mat}`);
+        if (r.kind !== 'crs' && r.mat && t.mat && r.mat !== t.mat) f.push(`Material: yard ${r.mat}, naus ${t.mat}`);
         if (r.company && t.client && !sameCo(r.company, t.client) && !sameCo(r.company, t.carrier)) f.push(`Company: yard “${r.company}”, naus “${t.client}”`);
         if (r.rego && t.rego && rego(r.rego) !== rego(t.rego)) f.push(`Rego: yard ${r.rego}, naus ${t.rego}`);
         if (m.how === 'rego' && r.order) f.push(`Order no. ${r.order} not on the naus ticket (${t.order || 'none'})`);
