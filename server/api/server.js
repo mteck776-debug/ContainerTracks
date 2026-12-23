@@ -52,6 +52,7 @@ function cleanPerms(p, kind) {                                   // kind: 'site'
 }
 let anonCache = null;
 const anonPerms = () => anonCache || (anonCache = (() => { try { const r = db.prepare("SELECT v FROM config WHERE k='anon'").get(); return cleanPerms(r ? JSON.parse(r.v) : null, 'anon'); } catch (e) { return cleanPerms(null, 'anon'); } })());
+const mgrCeil = () => { try { const r = db.prepare("SELECT v FROM config WHERE k='mgrCeil'").get(); return cleanPerms(r ? JSON.parse(r.v) : null, 'site'); } catch (e) { return cleanPerms(null, 'site'); } };      // the most a manager may give a site login: whatever an admin hasn't set to Hidden here
 const permsOf = u => u.role === 'machine' || u.role === 'admin' ? defPerms('admin') : u.role === 'anon' ? anonPerms() : (u.perms || defPerms('site'));
 const lvl = (u, t) => permsOf(u).tabs[t] || 'hidden';
 const hasTab = (u, t) => u.role === 'machine' || lvl(u, t) !== 'hidden';
@@ -331,9 +332,14 @@ const server = http.createServer(async (req, res) => {
       if (!limit('adm:' + u.email, 120, 60e3)) return send(res, 429, { error: 'slow down' });
       const rk = { hidden: 0, view: 1, edit: 2 }, myScope = u.sites || [];
       const inScope = r => !isMgr || (r.role === 'site' && (() => { const x = JSON.parse(r.sites || '[]'); return x.length && x.every(c => myScope.includes(c)); })());
-      const capPerms = pm => { if (!isMgr) return pm; const o = JSON.parse(JSON.stringify(pm)); ALL_TABS.forEach(t => { const mine = u.perms.tabs[t] || 'hidden'; if ((rk[o.tabs[t]] || 0) > rk[mine]) o.tabs[t] = mine; }); if (u.perms.revenue === false) o.revenue = false; if (u.perms.export === false) o.export = false; return o; };
+      const ceil = mgrCeil(), capPerms = pm => { if (!isMgr) return pm; const o = JSON.parse(JSON.stringify(pm)); ALL_TABS.forEach(t => { const top = ceil.tabs[t] || 'hidden'; if ((rk[o.tabs[t]] || 0) > rk[top]) o.tabs[t] = top; }); if (ceil.revenue === false) o.revenue = false; if (ceil.export === false) o.export = false; return o; };
       const list = () => db.prepare('SELECT * FROM users ORDER BY email').all().filter(inScope).map(r => Object.assign(withAvatar(userOf(r)), { disabled: !!r.disabled, created: r.created, lastLogin: r.last_login || 0 }));
-      if (p === '/users' && req.method === 'GET') return send(res, 200, { users: list(), sites: isMgr ? myScope : SITES, tabs: isMgr ? ALL_TABS.filter(t => u.perms.tabs[t] !== 'hidden') : ALL_TABS, anon: isMgr ? null : anonPerms() });
+      if (p === '/users' && req.method === 'GET') return send(res, 200, { users: list(), sites: isMgr ? myScope : SITES, tabs: ALL_TABS, anon: isMgr ? null : anonPerms(), ceil });
+      if (p === '/users/ceiling' && req.method === 'PUT') {      // what managers may hand out to the site logins they look after (admins only)
+        if (isMgr) return send(res, 403, { error: 'Only admins can change what managers may hand out.' });
+        const np = cleanPerms((await body(req)).perms, 'site'); db.prepare('INSERT INTO config (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run('mgrCeil', JSON.stringify(np)); audit(u.email, ip, 'manager-ceiling', 'config', 'mgrCeil');
+        return send(res, 200, { ceil: np });
+      }
       if (p === '/users/anon' && req.method === 'PUT') {
         if (isMgr) return send(res, 403, { error: 'Only admins can change what a visitor who is not signed in sees.' });      // what a visitor who is not signed in can see and edit
         const np = cleanPerms((await body(req)).perms, 'anon'); db.prepare('INSERT INTO config (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run('anon', JSON.stringify(np)); anonCache = np; audit(u.email, ip, 'anon-access', 'config', 'anon');

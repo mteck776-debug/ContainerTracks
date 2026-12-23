@@ -28,7 +28,7 @@ function renderAccounts(){
 }
 function accAuth(u){ if (!(u && !u.isAnonymous)){ ACC.list = null; ACC.edit = null; } if (view === 'accounts') renderAccounts(); }
 async function accLoad(){
-  try { const r = await accApi('GET', '/users'); ACC.list = r.users; ACC.sites = r.sites; ACC.tabs = r.tabs; ACC.anon = r.anon; ACC.err = ''; }
+  try { const r = await accApi('GET', '/users'); ACC.list = r.users; ACC.sites = r.sites; ACC.tabs = r.tabs; ACC.anon = r.anon; ACC.ceil = r.ceil; ACC.err = ''; }
   catch (e){ ACC.err = e.message || String(e); ACC.list = []; }
   if (view === 'accounts'){ $('#main').innerHTML = '<div id="acc"></div>'; accDraw(); }
 }
@@ -44,9 +44,9 @@ function accDraw(){
   ${admin ? `<div class="panel noprint"><b>My menu</b> <small class="muted">Untick a tab to tuck it out of your own menu. Saved with your login, so it follows you to any device; nobody else's menu changes.</small>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${AX_TABS.filter(([t]) => t !== 'sitesheet' || true).map(([t, l]) => `<label style="display:inline-flex;gap:5px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-weight:400;cursor:pointer"><input type="checkbox" ${axTucked(t) ? '' : 'checked'} onchange="axTuck('${t}',!this.checked)"> ${esc(l)}</label>`).join('')}</div></div>` : ''}
   ${ACC.err ? `<div class="panel" style="color:#b91c1c"><b>${esc(ACC.err)}</b></div>` : ''}
-  ${ACC.edit ? accForm() : ''}${ACC.anonEdit ? accAnonForm() : ''}
+  ${ACC.edit ? accForm() : ''}${ACC.anonEdit ? accAnonForm() : ''}${ACC.ceilEdit ? accCeilForm() : ''}
   ${manage ? `<div class="panel noprint"><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><h2 style="margin:0">👥 Logins</h2><span style="flex:1"></span><button class="primary" onclick="accNew()">+ New login</button></div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px">${accAnonCard()}${(ACC.list || []).map(x => `
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px">${accAnonCard()}${accCeilCard()}${(ACC.list || []).map(x => `
       <div style="border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;gap:12px;${x.disabled ? 'opacity:.55' : ''}">
         ${accAv(x, 48)}<div style="min-width:0;flex:1">
           <div style="font-weight:700">${esc(x.name || x.email)} ${x.disabled ? accPill('Turned off', '#fee2e2') : ''}</div>
@@ -78,7 +78,7 @@ function accForm(){
       ${self || !manage ? '' : `<div style="flex:1;min-width:280px;display:grid;gap:10px;align-content:start">
         ${admin ? `<div><label>Role</label><select id="acc-role" onchange="accRole(this.value)"><option value="site" ${f.role === 'site' ? 'selected' : ''}>Site account: only the sites you tick</option><option value="manager" ${f.role === 'manager' ? 'selected' : ''}>Manager: looks after the site logins for the sites you tick (not an admin)</option><option value="admin" ${f.role === 'admin' ? 'selected' : ''}>Admin: all sites, can manage everything</option></select></div>` : ''}
         ${f.role !== 'admin' ? `<div><label>Sites they can see</label><div>${ACC.sites.map(s => ck('acc-s-' + s, f.sites.includes(s), siteName(s))).join('')}</div></div>` : ''}
-        ${f.role !== 'admin' ? `<div><label>What they can do on each screen</label>${accMatrix(f.perms, false)}${me.role === 'manager' ? '<small class="muted" style="display:block">You can only give a login screens that you have yourself.</small>' : ''}</div><div>${ck('acc-canpw', f.canPassword !== false, 'Can change their own password')}</div>` : '<small class="muted">Admins can see and change everything, on every site.</small>'}
+        ${f.role !== 'admin' ? `<div><label>What they can do on each screen</label>${accMatrix(f.perms, false, me.role === 'manager' ? ACC.ceil : null)}${me.role === 'manager' ? '<small class="muted" style="display:block">You can only give a login the screens an admin has made available to you.</small>' : ''}</div><div>${ck('acc-canpw', f.canPassword !== false, 'Can change their own password')}</div>` : '<small class="muted">Admins can see and change everything, on every site.</small>'}
         ${f.isNew ? '' : `<div>${ck('acc-off', f.disabled, 'Turn this login off (can\u2019t sign in)', f.email === me.email ? 'disabled' : '')}</div>`}
       </div>`}
     </div>
@@ -95,13 +95,14 @@ function accRead(){                                                 // copy the 
   if (!f.self && ($('#acc-role') || $('#acc-matrix-managed') || $('input[name^="acc-p-"]'))){ if ($('#acc-role')) f.role = $('#acc-role').value; if (f.role !== 'admin'){ f.perms = accReadPerms(f.perms); f.sites = ACC.sites.filter(s => $('#acc-s-' + s) && $('#acc-s-' + s).checked); if ($('#acc-canpw')) f.canPassword = $('#acc-canpw').checked; } if ($('#acc-off')) f.disabled = $('#acc-off').checked; }
 }
 const accCk = (id, on, label, extra = '') => `<label style="font-weight:400;display:inline-flex;gap:6px;align-items:center;margin-right:12px"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} ${extra}> ${label}</label>`;
-function accMatrix(p, anon){
-  const row = ([t, l]) => { const forced = anon && (t === 'invoices' || t === 'data');
-    return `<tr><td>${l}${forced ? ' <small class="muted">(sign-in only)</small>' : ''}</td>${ACC_LV.map(([v]) => { const dis = forced && v !== 'hidden' || anon && t === 'sites' && v === 'edit';
+const ACC_RK = { hidden: 0, view: 1, edit: 2 };
+function accMatrix(p, anon, ceil, noPreset){
+  const row = ([t, l]) => { const forced = anon && (t === 'invoices' || t === 'data'), top = ceil ? (ceil.tabs[t] || 'hidden') : 'edit';
+    return `<tr><td>${l}${forced ? ' <small class="muted">(sign-in only)</small>' : top === 'hidden' ? ' <small class="muted">(not available to you)</small>' : top === 'view' ? ' <small class="muted">(view only)</small>' : ''}</td>${ACC_LV.map(([v]) => { const dis = forced && v !== 'hidden' || anon && t === 'sites' && v === 'edit' || ACC_RK[v] > ACC_RK[top];
       return `<td style="text-align:center"><input type="radio" name="acc-p-${t}" value="${v}" ${(p.tabs[t] || 'hidden') === v ? 'checked' : ''} ${dis ? 'disabled' : ''}></td>`; }).join('')}</tr>`; };
   return `<table class="rpt" style="max-width:420px"><thead><tr><th>Screen</th>${ACC_LV.map(([, l]) => `<th style="text-align:center">${l}</th>`).join('')}</tr></thead><tbody>${AX_TABS.map(row).join('')}</tbody></table>
-    <div style="margin-top:6px">${accCk('acc-rev', !!p.revenue, 'Can see money figures (revenue)', anon ? 'disabled' : '')}${accCk('acc-exp', !!p.export, 'Can export and print', anon ? 'disabled' : '')}</div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><small class="muted">Quick set:</small><button class="small" type="button" onclick="${anon ? 'accAnonPreset' : 'accSetPreset'}('yard')">Yard screens only</button>${anon ? '' : `<button class="small" type="button" onclick="accSetPreset('station')">Transfer station staff</button><button class="small" type="button" onclick="accSetPreset('view')">Everything view only</button>`}<button class="small" type="button" onclick="${anon ? 'accAnonPreset' : 'accSetPreset'}('none')">Nothing</button></div>
+    <div style="margin-top:6px">${accCk('acc-rev', !!p.revenue, 'Can see money figures (revenue)', anon || (ceil && !ceil.revenue) ? 'disabled' : '')}${accCk('acc-exp', !!p.export, 'Can export and print', anon || (ceil && !ceil.export) ? 'disabled' : '')}</div>
+    ${noPreset ? '' : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><small class="muted">Quick set:</small><button class="small" type="button" onclick="${anon ? 'accAnonPreset' : 'accSetPreset'}('yard')">Yard screens only</button>${anon ? '' : `<button class="small" type="button" onclick="accSetPreset('station')">Transfer station staff</button><button class="small" type="button" onclick="accSetPreset('view')">Everything view only</button>`}<button class="small" type="button" onclick="${anon ? 'accAnonPreset' : 'accSetPreset'}('none')">Nothing</button></div>`}
     <small class="muted" style="display:block;margin-top:4px">Hidden: not shown. View: can look, can\u2019t change. Edit: can change. ${anon ? 'Not-signed-in visitors only ever see the MRF site, and never Invoices or Data.' : 'Sites, Data and the PTS Payment Summary only show the sites ticked above.'}</small>`;
 }
 function accReadPerms(old){ const p = { tabs: {}, revenue: !!($('#acc-rev') && $('#acc-rev').checked), export: !!($('#acc-exp') && $('#acc-exp').checked) };
@@ -113,6 +114,25 @@ function accAnonCard(){
     <div style="font-weight:700">Not signed in</div><small class="muted">Anyone who opens the site without a login</small>
     <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">${shown || '<small class="muted">No screens</small>'}</div></div>
     <div><button class="small" onclick="accAnonOpen()">Edit</button></div></div>`;
+}
+function accCeilCard(){
+  const a = ACC.ceil; if (!a || accMe().role !== 'admin') return '';
+  const shown = AX_TABS.filter(([t]) => (a.tabs[t] || 'hidden') !== 'hidden').map(([t, l]) => accPill(l + (a.tabs[t] === 'view' ? ' \u{1F441}' : ''), '#eef6ee')).join('');
+  return `<div style="border:1px dashed var(--line);border-radius:12px;padding:12px;display:flex;gap:12px;background:#faf8fe"><span style="width:48px;height:48px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;background:#efe4fb;font-size:22px">\u{1F6E0}</span><div style="min-width:0;flex:1">
+    <div style="font-weight:700">What managers can hand out</div><small class="muted">The most a manager can give the site logins they look after. Anything set to Hidden here is out of their reach.</small>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">${shown || '<small class="muted">No screens</small>'}</div></div>
+    <div><button class="small" onclick="ACC.edit=null;ACC.anonEdit=null;ACC.ceilEdit={perms:JSON.parse(JSON.stringify(ACC.ceil))};accDraw();window.scrollTo(0,0)">Edit</button></div></div>`;
+}
+function accCeilForm(){
+  return `<div class="panel noprint" style="border:2px solid var(--accent,#f47230)"><h2 style="margin-top:0">\u{1F6E0} What managers can hand out to site logins</h2>
+    <p class="muted" style="margin-top:0">A manager can give a login any screen set to View or Edit here, up to that level. Hidden screens can\u2019t be given out by managers (only by admins).</p>
+    ${accMatrix(ACC.ceilEdit.perms, false, null, true)}
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="primary" onclick="accCeilSave()" ${ACC.busy ? 'disabled' : ''}>${ACC.busy ? 'Saving\u2026' : 'Save'}</button><button onclick="ACC.ceilEdit=null;accDraw()">Cancel</button></div></div>`;
+}
+async function accCeilSave(){
+  ACC.ceilEdit.perms = accReadPerms(ACC.ceilEdit.perms); ACC.busy = true; ACC.err = '';
+  try { const r = await accApi('PUT', '/users/ceiling', { perms: ACC.ceilEdit.perms }); ACC.ceil = r.ceil; ACC.ceilEdit = null; toast && toast('Saved'); } catch (e){ ACC.err = e.message || String(e); }
+  ACC.busy = false; accDraw();
 }
 function accAnonOpen(){ ACC.edit = null; ACC.anonEdit = { perms: JSON.parse(JSON.stringify(ACC.anon)) }; accDraw(); window.scrollTo(0, 0); }
 function accAnonPreset(name){ ACC.anonEdit.perms = accPreset(name, true); accDraw(); }
