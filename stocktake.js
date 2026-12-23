@@ -15,6 +15,7 @@ const stkCanEdit = () => axLevel('stocktake') === 'edit';
 const stkKey = (g, l) => g + '|' + l;
 const stkIso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const stkAdd = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return stkIso(d); };
+const stkWeekEnd = () => { const d = new Date(); d.setHours(12); d.setDate(d.getDate() + (7 - d.getDay()) % 7); return stkIso(d); };      // the Sunday that ends the week we are in now (today, if it is Sunday)
 const stkSunday = () => { const d = new Date(); d.setHours(12); d.setDate(d.getDate() - d.getDay()); return stkIso(d); };      // the Sunday that has just ended (today, if it is Sunday)
 const stkNice = iso => new Date(iso + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 const stkShort = iso => new Date(iso + 'T12:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
@@ -61,7 +62,7 @@ function stkHead(){
     <button onclick="stkWeek(-7)" title="Previous week">\u25C0</button>
     <div><label>Week ending (Sunday)</label><input type="date" value="${STK.date}" onchange="stkSetDate(this.value)"></div>
     <button onclick="stkWeek(7)" title="Next week">\u25B6</button>
-    ${isNow ? '' : '<button onclick="STK.date=stkSunday();stkDraw()">This week</button>'}
+    ${STK.bales ? '<button onclick="STK.date=stkWeekEnd();stkDraw()">This week</button>' : isNow ? '' : '<button onclick="STK.date=stkSunday();stkDraw()">This week</button>'}
     <button onclick="stkShow('bales')">${STK.bales ? '\u2190 Back to count' : '\u{1F4E6} Bales made'}</button>
     <button onclick="stkShow('hist')">${STK.hist ? '\u2190 Back to count' : '\u{1F4C8} History'}</button>
   </div>`;
@@ -171,7 +172,7 @@ async function stkImportRun(){
 }
 
 /* ---------- bales made: the daily Paper Baler Totals email, added up for the week and set against last week ---------- */
-function stkShow(w){ const on = !STK[w]; STK.hist = false; STK.bales = false; STK[w] = on; if (on && w === 'bales' && !STK.balerReady) stkLoadBaler(); stkDraw(); }
+function stkShow(w){ const on = !STK[w]; STK.hist = false; STK.bales = false; STK[w] = on; if (on && w === 'bales'){ STK.balerSeen = false; stkLoadBaler(); } stkDraw(); }      // opening Bales made always fetches the newest reports
 async function stkLoadBaler(){
   try { const r = await stkApi('GET', '/c/balerTotals'); STK.baler.clear(); (r.docs || []).forEach(d => STK.baler.set(d.id, d.data)); STK.balerReady = true; STK.balerErr = ''; const latest = [...STK.baler.keys()].sort().pop(); if (latest && !STK.balerSeen){ STK.balerSeen = true; const dw = new Date(latest + 'T12:00:00').getDay(); STK.date = stkAdd(latest, dw === 0 ? 0 : 7 - dw); } }      // open on the week of the newest report
   catch (e){ STK.balerErr = e.message || String(e); STK.balerReady = true; }
