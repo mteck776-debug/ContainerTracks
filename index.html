@@ -841,7 +841,8 @@ function learned(code){
 
 /* look, accent colour and emblem: remembered per browser */
 const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } };
-const BRAND_KEY = WB ? 'mrf-name-wb' : 'mrf-name', BRAND_DEF = WB ? 'PTS Dashboard' : 'MRF Life';   // the Portsmith Weighbridge screens have their own name
+const BRAND_ST = new URLSearchParams(location.search).has('station');     // the transfer station page has its own name (and keeps its own if someone renames it)
+const BRAND_KEY = WB ? 'mrf-name-wb' : BRAND_ST ? 'mrf-name-station' : 'mrf-name', BRAND_DEF = WB ? 'PTS Dashboard' : BRAND_ST ? 'Transfer Station Dashboard' : 'MRF Life';   // the Portsmith Weighbridge screens have their own name
 const ACCENTS = ['#2563eb', '#0ea5e9', '#14b8a6', '#16a34a', '#e2701a', '#ef4444', '#db2777', '#7c3aed', '#334155'];
 const EMOJIS = ['♻️', '🏭', '📦', '🚛', '🌿', '🔧', '⚙️', '🌏'];
 function uiRefreshHdr(){ document.documentElement.style.setProperty('--hdr', document.querySelector('header').offsetHeight + 'px'); }
@@ -1011,7 +1012,7 @@ function yardSetup(){
 }
 function stationSetup(){
   document.body.classList.add('yardmode');
-  document.title = 'MRF Life \u00b7 Transfer station'; $('#yard-tag').textContent = 'Transfer station';
+  document.title = 'Transfer Station Dashboard';
   document.querySelectorAll('#nav button').forEach(b => { if (!['sitesheet', 'sites', 'data', 'naus', 'accounts'].includes(b.dataset.v)) b.remove(); });
   const dsb = document.querySelector('#nav [data-v="sitesheet"]'); if (dsb) dsb.textContent = 'Day Sheet';
   ['sitesheet', 'sites', 'data', 'naus', 'accounts'].forEach(v => { const b = document.querySelector('#nav [data-v="' + v + '"]'); if (b) b.parentNode.appendChild(b); });      // the order people see
