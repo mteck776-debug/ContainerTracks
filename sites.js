@@ -79,16 +79,77 @@ async function stDraw(){
   if (tok !== SITES.busy) return;
   if (!rows.length && r.days){ root.innerHTML = head() + `<div class="panel"><p>No tickets for ${esc(siteName(site))} in this period yet.</p><p style="color:var(--muted)">Figures update every hour, so a ticket can take up to an hour to show here.</p></div>`; return; }
   if (!rows.length){ root.innerHTML = head() + `<div class="panel"><p>No figures for ${esc(siteName(site))} in this period yet.</p><p style="color:var(--muted)">They come from the Raspberry Pi: <code>.venv/bin/python naus_site_stats.py --months 14</code> fills them in, then it keeps them up to date every hour.</p></div>`; return; }
-  const s = stSum(rows), p = stSum(prev), card = (l, v, d) => `<div style="flex:1;min-width:170px;background:#fff;border-radius:10px;padding:10px 14px;box-shadow:var(--shadow)"><div style="font-size:12px;color:var(--muted)">${l}</div><div style="font-size:24px;font-weight:700">${v}</div><div style="font-size:12px;margin-top:2px">${d}</div></div>`;
-  root.innerHTML = head() + `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
-      ${card('<span style="color:' + SITE_IN + '">●</span> Tonnes in', stT(s.tin), stDelta(s.tin, p.tin))}${card('<span style="color:' + SITE_OUT + '">●</span> Tonnes out', stT(s.tout), stDelta(s.tout, p.tout))}
-      ${card('Tickets', s.n.toLocaleString('en-AU'), stDelta(s.n, p.n).replace(/ t</g, '<'))}${axRevenue() ? card('Revenue ex tax', invMoney(s.rev), stDelta(s.rev, p.rev, true)) : ''}</div>
-    ${r.a === r.b ? '' : `<div class="panel" style="padding:12px"><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><b>Tonnes ${(stFromIso(r.b) - stFromIso(r.a)) / 864e5 > 62 ? 'per month' : 'per day'}</b><span style="flex:1"></span>
-      <span><span style="color:${SITE_IN}">●</span> In</span><span><span style="color:${SITE_OUT}">●</span> Out</span></div><div id="st-chart" style="position:relative">${stChart(rows, r)}</div></div>`}
-    ${site === 'CA' ? '<div id="st-pts"></div>' : ''}<div id="st-tables"></div><div id="st-tip" style="position:fixed;display:none;pointer-events:none;background:#101828;color:#fff;padding:6px 9px;border-radius:7px;font-size:12px;z-index:60;white-space:nowrap"></div>`;
+  const s = stSum(rows), p = stSum(prev), money = axRevenue(), prods = stGroup(rows, 'prod'), single = r.a === r.b;
+  stStyle();
+  const tile = (g, k) => `<div class="stg-tile" style="background:${STG_GRAD[k]}"><div class="stg-ico">${['\u2605', '\u25B2', '\u25CF', '\u25C6'][k]}</div><div><div class="stg-big">${g ? stT(g.t) : '\u2013'}</div><div class="stg-sub" title="${g ? esc(g.name) : ''}">${g ? esc(g.name) : 'No more products'}</div><div class="stg-sub2">${g ? g.n.toLocaleString('en-AU') + ' tickets' : ''}</div></div></div>`;
+  const mini = (c, l, v) => `<div class="stg-mini"><span class="stg-dot" style="background:${c}"></span><div><div class="stg-sub">${l}</div><b>${v}</b></div></div>`;
+  const tot = s.tin + s.tout, net = s.tin - s.tout;
+  root.innerHTML = head() + `<div class="stg">
+    <div class="stg-title" style="grid-column:1/-1">Top products <small>${esc(SITE_PERIODS.find(x => x[0] === period)[1].toLowerCase())}, by tonnes</small></div>
+    ${[0, 1, 2, 3].map(k => `<div class="stg-c3">${tile(prods[k], k)}</div>`).join('')}
+    <div class="stg-card stg-c8">
+      <div class="stg-rev"><div class="stg-title">Revenue</div>
+        ${money ? `<div class="stg-kpi">${invMoney(s.rev)}</div><div class="stg-sub">Revenue ex tax</div><div class="stg-delta">${stDelta(s.rev, p.rev, true)}</div>` : `<div class="stg-kpi">${stT(tot)}</div><div class="stg-sub">Tonnes in and out</div><div class="stg-delta">${stDelta(tot, p.tin + p.tout)}</div>`}
+        <div class="stg-kpi" style="margin-top:14px">${s.n.toLocaleString('en-AU')}</div><div class="stg-sub">Tickets</div><div class="stg-delta">${stDelta(s.n, p.n).replace(/ t</g, '<')}</div>
+        ${window.axGo && typeof axLevel === 'function' && axLevel('data') !== 'hidden' ? `<button class="primary" style="margin-top:14px;border-radius:999px" onclick="axGo('data')">Open in Reports</button>` : ''}</div>
+      <div class="stg-chart">${single ? '<div class="stg-sub" style="padding:30px 0">One day selected, so there is no chart. Pick a longer period to see tonnes over time.</div>' : `<div class="stg-legend"><span><span style="color:${SITE_IN}">\u25CF</span> In</span><span><span style="color:${SITE_OUT}">\u25CF</span> Out</span><small>Tonnes ${(stFromIso(r.b) - stFromIso(r.a)) / 864e5 > 62 ? 'per month' : 'per day'}</small></div><div id="st-chart" style="position:relative">${stChart(rows, r)}</div>`}</div>
+      <div class="stg-strip">${mini(SITE_IN, 'Tonnes in', stT(s.tin))}${mini(SITE_OUT, 'Tonnes out', stT(s.tout))}${mini('#7c5cf0', 'In minus out', stT(net))}${mini('#14b8a6', 'Average per ticket', s.n ? stT(tot / s.n) : '\u2013')}</div>
+    </div>
+    <div class="stg-card stg-c4"><div class="stg-title">Product mix</div>${stDonut(prods)}</div>
+    <div class="stg-card ${site === 'MRF' ? '' : 'stg-c4'}" style="${site === 'MRF' ? 'grid-column:1/-1' : ''}"><div class="stg-title">Recent tickets</div><div id="st-recent"><div class="stg-sub">Loading\u2026</div></div></div>
+    ${site === 'MRF' ? '' : `<div class="stg-c8"><div id="st-pts">${site === 'CA' ? '' : stPayHolder(site)}</div></div>`}
+    <div style="grid-column:1/-1"><div id="st-tables"></div></div>
+    <div id="st-tip" style="position:fixed;display:none;pointer-events:none;background:#101828;color:#fff;padding:6px 9px;border-radius:7px;font-size:12px;z-index:60"></div></div>`;
+  stRecent(site, tok);
   stTables(rows); stTip();
   if (site === 'CA' && window.exPtsLoad && window.exPtsHTML){ if (EXD.ptsDocs) exPtsRedraw(); else exPtsLoad(); }
 }
+
+/* ---- dashboard layout (top products, revenue + chart, product mix, recent tickets, payment summary, breakdown) ---- */
+const STG_GRAD = ['linear-gradient(135deg,#8b6ff0,#b3a0f2)', 'linear-gradient(135deg,#2f66d6,#3f8cf6)', 'linear-gradient(135deg,#f25c5c,#fa8585)', 'linear-gradient(135deg,#f58a3a,#fbae6c)'];
+const STG_COL = ['#6c4ff0', '#fbbf24', '#f87171', '#2dd4bf', '#94a3b8'];
+function stStyle(){
+  if (document.getElementById('stg-style')) return;
+  const st = document.createElement('style'); st.id = 'stg-style';
+  st.textContent = `.stg{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px;margin-top:14px}
+  .stg-c3{grid-column:span 3}.stg-c4{grid-column:span 4}.stg-c8{grid-column:span 8}
+  @media(max-width:1100px){.stg-c3{grid-column:span 6}.stg-c4,.stg-c8{grid-column:1/-1}}@media(max-width:560px){.stg-c3{grid-column:1/-1}}
+  .stg-title{font-weight:700;font-size:15px;margin-bottom:6px}.stg-title small{font-weight:400;color:var(--muted);margin-left:6px}
+  .stg-tile{border-radius:16px;padding:18px;color:#fff;display:flex;gap:14px;align-items:center;box-shadow:0 10px 22px rgba(60,60,120,.18);min-height:92px}
+  .stg-ico{width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.28);display:flex;align-items:center;justify-content:center;font-size:18px;flex:none}
+  .stg-big{font-size:24px;font-weight:800;line-height:1.1}.stg-tile .stg-sub,.stg-tile .stg-sub2{color:rgba(255,255,255,.92);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:210px}.stg-tile .stg-sub2{opacity:.8;font-size:12px}
+  .stg-card{background:#fff;border-radius:16px;box-shadow:0 8px 24px rgba(40,50,90,.08);padding:18px;min-width:0}
+  .stg-card:has(.stg-rev){display:grid;grid-template-columns:minmax(170px,230px) 1fr;gap:6px 22px;padding-bottom:0}
+  .stg-rev{padding-bottom:12px}.stg-kpi{font-size:30px;font-weight:800;letter-spacing:-.5px}.stg-sub{color:var(--muted);font-size:13px}.stg-delta{font-size:12px;margin-top:2px}
+  .stg-chart{min-width:0}.stg-legend{display:flex;gap:14px;align-items:center;font-size:13px;justify-content:flex-end}.stg-legend small{color:var(--muted);margin-right:auto}
+  .stg-strip{grid-column:1/-1;display:flex;flex-wrap:wrap;border-top:1px solid #eef0f4;margin:0 -18px;padding:14px 18px}.stg-mini{flex:1;min-width:150px;display:flex;gap:10px;align-items:center;padding:4px 0}.stg-dot{width:34px;height:34px;border-radius:50%;flex:none;opacity:.9}
+  .stg-row{display:flex;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid #f0f2f6}.stg-row:last-child{border:0}.stg-when{width:62px;font-size:12px;color:var(--muted);flex:none}.stg-pip{width:32px;height:32px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px}
+  .stg-legendv{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:center;margin-top:10px;font-size:13px}.stg-legendv i{display:inline-block;width:11px;height:11px;border-radius:4px;margin-right:6px}`;
+  document.head.appendChild(st);
+}
+function stGroup(rows, k){ const m = new Map(); rows.forEach(x => { const g = m.get(x[k]) || { name: x[k] || '(none)', t: 0, n: 0, rev: 0 }; g.t += x.t; g.n += x.n; g.rev += x.rev; m.set(x[k], g); }); return [...m.values()].filter(g => g.t > 0 || g.n > 0).sort((a, b) => b.t - a.t); }
+function stDonut(prods){
+  const total = prods.reduce((a, g) => a + g.t, 0); if (!total) return '<div class="stg-sub">No tonnes in this period.</div>';
+  const parts = prods.slice(0, 4).map(g => ({ name: g.name, t: g.t })), rest = prods.slice(4).reduce((a, g) => a + g.t, 0); if (rest > 0) parts.push({ name: 'Everything else', t: rest });
+  const R = 78, C = 2 * Math.PI * R; let off = 0;
+  const arcs = parts.map((g, i) => { const len = g.t / total * C, a = `<circle cx="100" cy="100" r="${R}" fill="none" stroke="${STG_COL[i]}" stroke-width="26" stroke-dasharray="${Math.max(0, len - 3)} ${C - Math.max(0, len - 3)}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)" stroke-linecap="butt"><title>${esc(g.name)}: ${stT(g.t)} (${(g.t / total * 100).toFixed(1)}%)</title></circle>`; off += len; return a; }).join('');
+  const lead = parts[0];
+  return `<svg viewBox="0 0 200 200" width="100%" style="max-width:230px;display:block;margin:6px auto" role="img" aria-label="Product mix"><circle cx="100" cy="100" r="${R}" fill="none" stroke="#f1f3f8" stroke-width="26"/>${arcs}
+    <text x="100" y="98" text-anchor="middle" font-size="30" font-weight="800" fill="#1b1f3b">${Math.round(lead.t / total * 100)}%</text><text x="100" y="120" text-anchor="middle" font-size="12" fill="#667085">${esc(lead.name.length > 20 ? lead.name.slice(0, 19) + '\u2026' : lead.name)}</text></svg>
+    <div class="stg-legendv">${parts.map((g, i) => `<span title="${esc(g.name)}: ${stT(g.t)}"><i style="background:${STG_COL[i]}"></i>${esc(g.name.length > 18 ? g.name.slice(0, 17) + '\u2026' : g.name)}</span>`).join('')}</div>`;
+}
+const stAgo = iso => { const t = new Date(String(iso).replace(' ', 'T')), m = Math.round((Date.now() - t) / 60000); if (isNaN(m)) return ''; if (m < 1) return 'just now'; if (m < 60) return m + ' min ago'; const h = Math.round(m / 60); if (h < 24) return h + ' h ago'; const d = Math.round(h / 24); return d === 1 ? 'yesterday' : d + ' days ago'; };
+async function stRecent(site, tok){
+  const el = () => tok === SITES.busy ? document.getElementById('st-recent') : null;
+  try {
+    const to = stIso(new Date()), from = stIso(new Date(Date.now() - 14 * 864e5));
+    const r = await PI.api('POST', '/naus/query', { sites: [site], from, to, cols: ['DateIn', 'Direction', 'ProductName', 'NettWeightTonnes', 'TicketNumber'], limit: 6 });
+    const ix = Object.fromEntries(r.keys.map((k, i) => [k, i])); if (!el()) return;
+    el().innerHTML = r.rows.length ? r.rows.map(a => { const out = /out/i.test(a[ix.Direction] || ''), t = +a[ix.NettWeightTonnes] || 0;
+      return `<div class="stg-row"><div class="stg-when">${esc(stAgo(a[ix.DateIn]))}</div><div class="stg-pip" style="background:${out ? SITE_OUT : SITE_IN}" title="${out ? 'Out' : 'In'}">${out ? '\u2191' : '\u2193'}</div><div style="min-width:0;flex:1"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(a[ix.ProductName] || '')}">${esc(a[ix.ProductName] || 'Ticket')}</div><div class="stg-sub">${stT(t)} \u00B7 ticket ${esc(a[ix.TicketNumber] || '')}</div></div></div>`; }).join('') : '<div class="stg-sub">No tickets in the last two weeks.</div>';
+  } catch (e){ if (el()) el().innerHTML = '<div class="stg-sub">Recent tickets need the Reports screen on your login.</div>'; }
+}
+const stPayHolder = site => `<div class="stg-card"><div class="stg-title">Payment summary</div><div class="stg-sub">The ${esc(siteName(site))} payment summary will show here once it is set up.</div></div>`;
 function stChart(rows, r){
   const monthly = (stFromIso(r.b) - stFromIso(r.a)) / 864e5 > 62, key = x => monthly ? x.d.slice(0, 7) : x.d, map = new Map();
   if (monthly) stMonths(r.a, r.b).forEach(k => map.set(k, { in: 0, out: 0 })); else for (let d = r.a; d <= r.b; d = stIso(new Date(stFromIso(d).getTime() + 864e5))) map.set(d, { in: 0, out: 0 });
