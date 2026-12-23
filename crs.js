@@ -205,14 +205,17 @@ function renderCrs(){
 }
 
 /* ---------- home: open a load, recent loads, search, report ---------- */
+/* the yard screens and anyone not signed in only get the open-a-sheet box (no manifests, reports or search) */
+const crsLite = () => (typeof YARD !== 'undefined' && YARD) || (typeof AX !== 'undefined' && AX.perms && !AX.signedIn);
 function crsHomeHtml(){
+  const lite = crsLite();
   const list = crsInPeriod(), { rows, total } = crsGroup(list, CRS_UI.group);
   const opts = (arr, sel) => arr.map(([v, l]) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${l}</option>`).join('');
   const dl = (id, arr) => `<datalist id="${id}">${arr.map(v => `<option value="${esc(v)}">`).join('')}</datalist>`;
   const bags = Object.entries(total.counts).filter(([m]) => crsGroupOf(m) !== 'glass').reduce((a, [, n]) => a + n, 0);
   const groupLabel = CRS_GROUPS.find(g => g[0] === CRS_UI.group)[1];
   const empty = !crsSheets().length;
-  return `
+  const html = `
   <div class="crs-home">
     <div class="panel crs-open noprint">
       <h2>Incoming CRS Various Material</h2>
@@ -225,13 +228,13 @@ function crsHomeHtml(){
         <div><label>&nbsp;</label><button class="primary" type="submit">Open sheet</button></div>
         <div class="spacer"></div>
         <div><label>&nbsp;</label><button type="button" onclick="crsCalc()">🧮 MAM's Calculator</button></div>
-        <div><label>&nbsp;</label><button type="button" onclick="CRS_MAN=true;scrollTo(0,0);render()">📄 Manifests${(S.crsManifests || []).length ? ` (${S.crsManifests.length})` : ''}</button></div>
+        ${lite ? '' : `<div><label>&nbsp;</label><button type="button" onclick="CRS_MAN=true;scrollTo(0,0);render()">📄 Manifests${(S.crsManifests || []).length ? ` (${S.crsManifests.length})` : ''}</button></div>`}
       </form>
       ${dl('crs-carriers', crsCarriers())}${dl('crs-locs', crsLocations())}
       <p class="muted" style="margin:8px 0 0">Same date, carrier, rego, bin and location opens the same sheet, so anyone can carry on where someone else left off.</p>
-      ${empty ? `<div class="crs-import"><b>Bringing loads over from the old CRS Intake app?</b> <label class="btn small">Import file…<input type="file" accept=".json" hidden onchange="crsImport(this.files[0]);this.value=''"></label></div>` : ''}
+      ${empty && !lite ? `<div class="crs-import"><b>Bringing loads over from the old CRS Intake app?</b> <label class="btn small">Import file…<input type="file" accept=".json" hidden onchange="crsImport(this.files[0]);this.value=''"></label></div>` : ''}
     </div>
-
+<!--crs-rest-->
     <div class="panel crs-filter noprint">
       <div class="row">
         <div><label>Period</label><select onchange="crsUI({period:this.value})">${opts(CRS_PERIODS, CRS_UI.period)}</select></div>
@@ -275,6 +278,7 @@ function crsHomeHtml(){
       </div>
     </div>
   </div>`;
+  return lite ? html.slice(0, html.indexOf('<!--crs-rest-->')) + '</div>' : html;
 }
 function crsTableHtml(rows, total, label){
   const numTd = (n, d = 0) => { const v = +(n || 0).toFixed(d); return `<td class="n ${v ? '' : 'zero'}">${v ? v.toLocaleString('en-AU') : '–'}</td>`; };
