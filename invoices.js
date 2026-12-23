@@ -22,7 +22,7 @@ const invMonthLabel = ym => ym ? new Date(ym + '-15T12:00').toLocaleDateString('
 const invDateLabel = d => d ? new Date(d + 'T12:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }) : '';
 const invCarrierKey = name => Object.keys(INV.rates.carriers).find(k => k.toLowerCase() === String(name || '').trim().toLowerCase()) || null;
 /* CRS (container deposit scheme) tickets never show on the Invoices screen. They stay in the stored month, only hidden here. */
-const CRS_PRODUCTS = 'CRS Aluminium, CRS Glass, CRS Glass Cullet, CRS HDPE, CRS LPB, CRS PET - Clear, CRS PET - Colour, CRS Steel, Outgoing Aluminium Cans, Outgoing Aluminum Cans, Outgoing drumMUSTER Plastic, Outgoing HDPE, Outgoing HDPE Clear, Outgoing HDPE Colour, Outgoing PET Clear, Outgoing PET Colour, Outgoing PP, Outgoing Steel Cans, MRF Crushed Glass 4.75mm minus, Outgoing Bumper Bars, Incoming Glass, CRS Crushed Glass 4.75mm Minus';
+const CRS_PRODUCTS = 'CRS Aluminium, CRS Glass, CRS Glass Cullet, CRS HDPE, CRS LPB, CRS PET - Clear, CRS PET - Colour, CRS Steel, Outgoing Aluminium Cans, Outgoing Aluminum Cans, Outgoing drumMUSTER Plastic, Outgoing HDPE, Outgoing HDPE Clear, Outgoing HDPE Colour, Outgoing PET Clear, Outgoing PET Colour, Outgoing PP, MRF Crushed Glass 4.75mm minus, Outgoing Bumper Bars, Incoming Glass, CRS Crushed Glass 4.75mm Minus';
 const INV_CRS_SET = new Set(CRS_PRODUCTS.split(',').map(x => x.trim().toLowerCase()));
 const invIsCrs = t => INV_CRS_SET.has(String(t.product || '').trim().toLowerCase()) || /\bcrs\b/i.test([t.product, t.order, t.client, t.dest].join(' '));
 const invMonthRows = ym => (INV.months[ym] || []).filter(t => !invIsCrs(t));
