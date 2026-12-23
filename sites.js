@@ -69,24 +69,25 @@ async function stDraw(){
   const head = () => `<div class="panel" style="padding:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">🏭 Sites <small style="font-weight:400;color:var(--muted)">figures from naus</small></h2><span style="flex:1"></span>
       ${window.accAvatarHTML ? accAvatarHTML(stMe(), 28) : ''}<small style="color:var(--muted)">${esc(stMe().name || stMe().email)}</small><button onclick="SITES.cache={};stDraw()">Refresh</button><button onclick="invSignOut()">Sign out</button></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${SITE_LIST.filter(([c]) => SITES.ok.includes(c)).map(([c, n]) => `<button class="${c === site ? 'primary' : ''}" onclick="SITES.site='${c}';stDraw()" title="${esc(n)}">${siteName(c)}</button>`).join('')}
-      <span style="flex:1"></span><label style="display:inline-flex;gap:6px;align-items:center;font-weight:400;cursor:pointer;margin-right:8px" title="Products with RWF in the name are left out of every figure on this page unless this is ticked"><input type="checkbox" ${SITES.rwf ? 'checked' : ''} onchange="stRwf(this.checked)"> Include RWF products</label><select onchange="SITES.period=this.value;stDraw()">${SITE_PERIODS.map(([v, l]) => `<option value="${v}" ${v === period ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <span style="flex:1"></span><label style="display:inline-flex;gap:6px;align-items:center;font-weight:400;cursor:pointer;margin-right:8px" title="Products with RWF in the name are left out of every figure on this page unless this is ticked"><input type="checkbox" ${SITES.rwf ? 'checked' : ''} onchange="stRwf(this.checked)"> Include RWF products</label><select onchange="stPeriod(this.value)">${SITE_PERIODS.map(([v, l]) => `<option value="${v}" ${v === period ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     <div style="margin-top:6px;color:var(--muted);font-size:13px">${esc(SITE_LIST.find(x => x[0] === site)[1])} · ${r.a === r.b ? invDateLabel(r.a) + ' ' + r.a.slice(0, 4) : invDateLabel(r.a) + ' to ' + invDateLabel(r.b) + ' ' + r.b.slice(0, 4)}</div></div>`;
-  root.innerHTML = head() + '<div class="panel">Loading…</div>';
+  if (root.querySelector('.stg')){ root.style.opacity = '.5'; root.style.pointerEvents = 'none'; }      // keep what is on screen (dimmed) until the new figures arrive, no blank flash
+  else root.innerHTML = head() + '<div class="panel">Loading…</div>';
   let rows, prev;
   try { [rows, prev] = (await Promise.all([stRows(site, r.a, r.b), stRows(site, pa, pb)])).map(l => SITES.rwf ? l : l.filter(x => !stIsRwf(x.prod))); }
   catch (e){
     if (tok !== SITES.busy) return;
     const perm = e && e.code === 'permission-denied';
-    root.innerHTML = head() + `<div class="panel">${perm ? `<p><b>Signed in as ${esc(stMe().email)}, but Firebase won't let this account read the site figures.</b></p><p>Publish the latest <code>firestore.rules</code> (it adds <code>sitestats</code>) and make sure this email is on the <code>invoiceUsers</code> list.</p>` : `<p>${esc(e.message || e)}</p>`}</div>`; return; }
+    root.style.opacity = root.style.pointerEvents = ''; root.innerHTML = head() + `<div class="panel">${perm ? `<p><b>Signed in as ${esc(stMe().email)}, but Firebase won't let this account read the site figures.</b></p><p>Publish the latest <code>firestore.rules</code> (it adds <code>sitestats</code>) and make sure this email is on the <code>invoiceUsers</code> list.</p>` : `<p>${esc(e.message || e)}</p>`}</div>`; return; }
   if (tok !== SITES.busy) return;
-  if (!rows.length && r.days){ root.innerHTML = head() + `<div class="panel"><p>No tickets for ${esc(siteName(site))} in this period yet.</p><p style="color:var(--muted)">Figures update every hour, so a ticket can take up to an hour to show here.</p></div>`; return; }
-  if (!rows.length){ root.innerHTML = head() + `<div class="panel"><p>No figures for ${esc(siteName(site))} in this period yet.</p><p style="color:var(--muted)">They come from the Raspberry Pi: <code>.venv/bin/python naus_site_stats.py --months 14</code> fills them in, then it keeps them up to date every hour.</p></div>`; return; }
+  if (!rows.length && r.days){ root.style.opacity = root.style.pointerEvents = ''; root.innerHTML = head() + `<div class="panel"><p>No tickets for ${esc(siteName(site))} in this period yet.</p><p style="color:var(--muted)">Figures update every hour, so a ticket can take up to an hour to show here.</p></div>`; return; }
+  if (!rows.length){ root.style.opacity = root.style.pointerEvents = ''; root.innerHTML = head() + `<div class="panel"><p>No figures for ${esc(siteName(site))} in this period yet.</p><p style="color:var(--muted)">They come from the Raspberry Pi: <code>.venv/bin/python naus_site_stats.py --months 14</code> fills them in, then it keeps them up to date every hour.</p></div>`; return; }
   const s = stSum(rows), p = stSum(prev), money = axRevenue(), prods = stGroup(rows, 'prod'), single = r.a === r.b;
   stStyle();
   const tile = (g, k) => `<div class="stg-tile" style="background:${STG_GRAD[k]}"><div class="stg-ico">${['\u2605', '\u25B2', '\u25CF', '\u25C6'][k]}</div><div><div class="stg-big">${g ? stT(g.t) : '\u2013'}</div><div class="stg-sub" title="${g ? esc(g.name) : ''}">${g ? esc(g.name) : 'No more products'}</div><div class="stg-sub2">${g ? g.n.toLocaleString('en-AU') + ' tickets' : ''}</div></div></div>`;
   const mini = (c, l, v) => `<div class="stg-mini"><span class="stg-dot" style="background:${c}"></span><div><div class="stg-sub">${l}</div><b>${v}</b></div></div>`;
   const tot = s.tin + s.tout, net = s.tin - s.tout;
-  root.innerHTML = head() + `<div class="stg">
+  root.style.opacity = root.style.pointerEvents = ''; root.innerHTML = head() + `<div class="stg">
     <div class="stg-title" style="grid-column:1/-1">Top products <small>${esc(SITE_PERIODS.find(x => x[0] === period)[1].toLowerCase())}, by tonnes</small></div>
     ${[0, 1, 2, 3].map(k => `<div class="stg-c3">${tile(prods[k], k)}</div>`).join('')}
     <div class="stg-card stg-c8">
@@ -178,9 +179,9 @@ const ACC_GROUPS = [
   { g: 'HDPE', lines: [['Outgoing HDPE Clear', /outgoing\s+hdpe\s+clear/i], ['Outgoing HDPE Colour', /outgoing\s+hdpe\s+colou?r/i]] },
   { g: 'PP, DrumMUSTER, Car Bumpers', lines: [['Outgoing PP', /outgoing\s+pp\b/i], ['Outgoing DrumMUSTER Plastic', /outgoing\s+drum\s*muster\s+plastic/i], ['Outgoing Bumper Bars', /outgoing\s+bumper/i]] },
   { g: 'PET', lines: [['Outgoing PET Clear', /outgoing\s+pet\s+clear/i], ['Outgoing PET Colour', /outgoing\s+pet\s+colou?r/i]] },
-  { g: 'Commercial - Large', prod: /incoming\s+recycling|incoming\s+cairns\s+airport/i, cust: [['JJ Richards & Sons Pty Ltd', 'jjrichardsandsons'], ['Cleanaway Pty Ltd', 'cleanaway']] },
+  { g: 'Commercial - Large', prod: /incoming\s+(commercial\s+)?recycling|incoming\s+cairns\s+airport/i, cust: [['JJ Richards & Sons Pty Ltd', 'jjrichardsandsons'], ['Cleanaway Pty Ltd', 'cleanaway']] },
   { g: 'Glass', lines: [['CRS Crushed Glass', /crs\s+crushed\s+glass/i], ['MRF Crushed Glass', /mrf\s+crushed\s+glass/i]] },
-  { g: 'Commercial - Small', prod: /incoming\s+recycling/i, cust: [['Cairns Recycling', 'cairnsrecycling'], ['North Qld Recycling Agents', 'northqldrecyclingagents']] },
+  { g: 'Commercial - Small', prod: /incoming\s+(commercial\s+)?recycling/i, cust: [['Cairns Recycling', 'cairnsrecycling'], ['North Qld Recycling Agents', 'northqldrecyclingagents']] },
   { g: 'Councils', byCustomer: true, products: ['Cassowary Coast Domestic Recycling', 'Cassowary Coast Recycling Rejection', 'Douglas Kerbside Commercial Recycling', 'Douglas Kerbside Domestic Recycling', 'Mareeba Recycling', 'Tablelands Kerbside Domestic Recycling', 'Transfer Cow Bay Recycling', 'Transfer Killaloe Recycling', 'Transfer Kuranda Recycling'] }
 ];
 const accN = s => String(s || '').toLowerCase().replace(/aluminum/g, 'aluminium').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -202,6 +203,13 @@ function accBuild(rows){      // rows: [product, customer, tonnes]
   out.forEach(o => { if (ACC_GROUPS.find(G => G.g === o.g).byCustomer) o.items.sort((a, b) => a.name.localeCompare(b.name)); });
   return { groups: out, loose: [...loose.entries()].map(([name, t]) => ({ name, t })).filter(x => x.t).sort((a, b) => b.t - a.t) };
 }
+function stPeriod(v){      // picking a period: the Accruals tables update straight away, then the rest of the page catches up behind them
+  SITES.period = v;
+  const a = document.getElementById('st-acc');
+  document.querySelectorAll('#sites select').forEach(e => { if (e.value !== v && [...e.options].some(o => o.value === v)) e.value = v; });
+  if (SITES.dir === 'acc' && SITES.site === 'MRF' && a){ a.style.opacity = '.5'; stAccruals(); }
+  stDraw();
+}
 async function stAccruals(){
   const el = () => document.getElementById('st-acc'); if (!el()) return;
   const r = stRange(SITES.period), tok = SITES.accTok = (SITES.accTok || 0) + 1, key = SITES.site + r.a + r.b;
@@ -212,6 +220,7 @@ async function stAccruals(){
       res = accBuild(q.rows.map(a => [a[0], a[1], +a[2] || 0])); SITES.accCache = { key, at: Date.now(), res };
     }
     if (tok !== SITES.accTok || !el()) return;
+    el().style.opacity = '';
     const card = G => `<div class="panel" style="padding:0;min-width:300px;flex:1 1 300px;max-width:520px"><div style="padding:10px 12px;font-weight:700;background:#f1f5f9;border-radius:10px 10px 0 0">${esc(G.g)}</div>
       <table class="sheet" style="width:100%"><thead><tr><th>Product name</th><th style="text-align:right">Net weight (t)</th></tr></thead><tbody>
       ${G.items.length ? G.items.map(x => `<tr><td>${esc(x.name)}</td><td style="text-align:right">${accT(x.t)}</td></tr>`).join('') : '<tr><td colspan="2" style="color:#94a3b8">Nothing in this period</td></tr>'}
@@ -220,7 +229,7 @@ async function stAccruals(){
     el().innerHTML = `<div style="color:var(--muted);font-size:13px;margin-bottom:8px">Net weight in tonnes, ${r.a === r.b ? invDateLabel(r.a) : invDateLabel(r.a) + ' to ' + invDateLabel(r.b)} ${r.b.slice(0, 4)} (change the period at the top)</div>
       <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start">${res.groups.map(card).join('')}</div>
       ${res.loose.length ? `<div class="panel" style="margin-top:12px"><b>Outgoing products not in any group</b> <small style="color:var(--muted)">not counted above, check these for accruals</small><table class="sheet" style="width:100%;margin-top:6px"><tbody>${res.loose.map(x => `<tr><td>${esc(x.name)}</td><td style="text-align:right">${accT(x.t)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
-  } catch (e){ if (el()) el().innerHTML = `<div class="stg-sub">Accruals need the Reports screen on your login (${esc(e && e.message ? e.message : 'no access')}).</div>`; }
+  } catch (e){ if (el()){ el().style.opacity = ''; el().innerHTML = `<div class="stg-sub">Accruals need the Reports screen on your login (${esc(e && e.message ? e.message : 'no access')}).</div>`; } }
 }
 function stTables(rows){
   const el = document.getElementById('st-tables'); if (!el) return;
@@ -231,7 +240,7 @@ function stTables(rows){
       <table class="sheet" style="width:100%"><thead><tr><th>Name</th><th></th><th style="text-align:right">Tonnes</th><th style="text-align:right">Share</th><th style="text-align:right">Tickets</th>${axRevenue() ? '<th style="text-align:right">Revenue</th>' : ''}</tr></thead><tbody>
       ${top.map(g => `<tr><td style="max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(g.name)}">${esc(g.name)}</td><td style="width:90px"><div style="height:8px;border-radius:4px;background:${col};width:${Math.max(2, g.t / mx * 100)}%"></div></td>
         <td style="text-align:right">${stT(g.t)}</td><td style="text-align:right">${tot ? (g.t / tot * 100).toFixed(1) : 0}%</td><td style="text-align:right">${g.n.toLocaleString('en-AU')}</td>${axRevenue() ? `<td style="text-align:right">${g.rev ? invMoney(g.rev) : '<span style="color:#94a3b8">–</span>'}</td>` : ''}</tr>`).join('')}</tbody></table></div>`; };
-  el.innerHTML = `<div style="display:flex;gap:6px;margin:12px 0 8px;align-items:center"><b>Breakdown</b>${[['all', 'All'], ['in', 'In'], ['out', 'Out']].concat(SITES.site === 'MRF' ? [['acc', 'Accruals']] : []).map(([v, l]) => `<button class="${v === d ? 'primary' : ''}" onclick="SITES.dir='${v}';stTables(SITES.rows)">${l}</button>`).join('')}<span style="flex:1"></span><select onchange="SITES.period=this.value;stDraw()" title="Same period as the one at the top">${SITE_PERIODS.map(([v, l]) => `<option value="${v}" ${v === SITES.period ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+  el.innerHTML = `<div style="display:flex;gap:6px;margin:12px 0 8px;align-items:center"><b>Breakdown</b>${[['all', 'All'], ['in', 'In'], ['out', 'Out']].concat(SITES.site === 'MRF' ? [['acc', 'Accruals']] : []).map(([v, l]) => `<button class="${v === d ? 'primary' : ''}" onclick="SITES.dir='${v}';stTables(SITES.rows)">${l}</button>`).join('')}<span style="flex:1"></span><select onchange="stPeriod(this.value)" title="Same period as the one at the top">${SITE_PERIODS.map(([v, l]) => `<option value="${v}" ${v === SITES.period ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     ${d === 'acc' && SITES.site === 'MRF' ? '<div id="st-acc"><div class="stg-sub">Loading\u2026</div></div>' : `<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">${tbl('By category', group('cat'), 12)}${tbl('By product', group('prod'), 15)}</div>`}`;
   SITES.rows = rows; if (d === 'acc' && SITES.site === 'MRF') stAccruals();
 }
