@@ -143,14 +143,30 @@ function stkHistHtml(){
 }
 const stkImportBtn = () => AX.role === 'admin' ? ' <label class="btn small" style="cursor:pointer">Import history\u2026<input type="file" accept=".json" hidden onchange="stkImport(this.files[0]);this.value=\'\'"></label>' : '';
 
+/* a box in the middle of the screen that says what the import is doing, so it never looks like nothing happened */
+function stkBox(html){ let b = document.getElementById('stk-box'); if (!b){ b = document.createElement('div'); b.id = 'stk-box'; b.style.cssText = 'position:fixed;inset:0;background:rgba(15,20,30,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px'; document.body.appendChild(b); }
+  b.innerHTML = '<div style="background:#fff;border-radius:14px;padding:22px 24px;width:min(440px,100%);box-shadow:0 12px 40px rgba(0,0,0,.3)">' + html + '</div>'; }
+const stkBoxClose = () => { const b = document.getElementById('stk-box'); if (b) b.remove(); };
+const stkMsg = (title, body) => stkBox('<h3 style="margin:0 0 8px">' + title + '</h3><p style="margin:0 0 14px">' + body + '</p><div style="text-align:right"><button class="primary" onclick="stkBoxClose()">OK</button></div>');
+let STK_PENDING = [];
 async function stkImport(f){
-  if (!f) return; let j; try { j = JSON.parse(await f.text()); } catch (e){ return toast('That isn\u2019t a stocktake history file'); }
-  const weeks = (j && j.weeks) || []; if (!weeks.length) return toast('No weeks found in that file');
-  const fresh = weeks.filter(w => w.date && w.counts && !STK.weeks.has('w-' + w.date));
-  if (!confirm('Bring in ' + fresh.length + ' past weeks (' + (weeks.length - fresh.length) + ' already here are left alone)?')) return;
-  let n = 0; toast('Importing\u2026');
-  for (const w of fresh){ try { await stkApi('PUT', '/d/stocktakes/' + encodeURIComponent('w-' + w.date), { data: { date: w.date, counts: w.counts, exprs: {}, note: '', by: 'imported from the old spreadsheet', at: Date.now() } }); n++; } catch (e){ toast('Stopped after ' + n + ': ' + e.message); break; } }
-  STK.ready = false; await stkLoad(); toast('Imported ' + n + ' weeks');
+  if (!f) return; stkBox('<h3 style="margin:0 0 8px">Reading the file\u2026</h3><p class="muted" style="margin:0">' + esc(f.name) + '</p>');
+  let j; try { j = JSON.parse(await f.text()); } catch (e){ return stkMsg('That file didn\u2019t work', 'It isn\u2019t a stocktake history file.'); }
+  const good = ((j && j.weeks) || []).filter(w => w.date && w.counts), fresh = good.filter(w => !STK.weeks.has('w-' + w.date));
+  if (!good.length) return stkMsg('Nothing to import', 'No weeks were found in that file.');
+  if (!fresh.length) return stkMsg('Already imported', 'All ' + good.length + ' weeks in that file are already saved, so nothing was changed.');
+  STK_PENDING = fresh; const ds = fresh.map(w => w.date).sort();
+  stkBox('<h3 style="margin:0 0 8px">Import ' + fresh.length + ' past weeks?</h3><p style="margin:0 0 6px">From ' + stkNice(ds[0]) + ' to ' + stkNice(ds[ds.length - 1]) + '.</p><p class="muted" style="margin:0 0 14px">' + (good.length - fresh.length ? (good.length - fresh.length) + ' weeks already here will be left alone. ' : '') + 'It takes a minute or so \u2014 keep this page open.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button onclick="stkBoxClose()">Cancel</button><button class="primary" onclick="stkImportRun()">Import</button></div>');
+}
+async function stkImportRun(){
+  const list = STK_PENDING.slice(), total = list.length; let done = 0, failed = 0, last = '', next = 0;
+  const paint = () => stkBox('<h3 style="margin:0 0 10px">Importing past weeks\u2026</h3><div style="height:12px;background:#e8e6f5;border-radius:8px;overflow:hidden"><div style="height:100%;width:' + Math.round((done + failed) / total * 100) + '%;background:#6d5bd0;transition:width .2s"></div></div><p style="margin:10px 0 0"><b>' + (done + failed) + '</b> of ' + total + (last ? ' <span class="muted">\u2014 week ending ' + stkNice(last) + '</span>' : '') + '</p>' + (failed ? '<p style="color:#b42318;margin:6px 0 0">' + failed + ' failed so far</p>' : '') + '<p class="muted" style="margin:8px 0 0">Keep this page open.</p>');
+  paint();
+  const one = async w => { for (let t = 0; t < 3; t++){ try { await stkApi('PUT', '/d/stocktakes/' + encodeURIComponent('w-' + w.date), { data: { date: w.date, counts: w.counts, exprs: {}, note: '', by: 'imported from the old spreadsheet', at: Date.now() } }); done++; last = w.date; return; } catch (e){ if (t === 2){ failed++; STK.lastErr = e.message || String(e); } else await new Promise(r => setTimeout(r, 1200 * (t + 1))); } } };
+  const worker = async () => { while (next < list.length){ await one(list[next++]); paint(); } };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  STK.ready = false; await stkLoad();
+  stkBox('<h3 style="margin:0 0 8px">' + (failed ? 'Import finished with problems' : 'Import finished \u2713') + '</h3><p style="margin:0 0 14px"><b>' + done + '</b> of ' + total + ' weeks imported' + (failed ? ', <b style="color:#b42318">' + failed + ' failed</b> (' + esc(STK.lastErr || '') + '). Run the import again to retry the missing ones \u2014 weeks already saved are skipped.' : '. The History view now goes back to ' + stkNice(([...STK.weeks.values()].map(d => d.date).filter(Boolean).sort())[0]) + '.') + '</p><div style="text-align:right"><button class="primary" onclick="stkBoxClose()">OK</button></div>');
 }
 function stkExport(){
   const weeks = [...STK.weeks.values()].filter(d => d.date).sort((a, b) => a.date.localeCompare(b.date)), q = s => '"' + String(s).replace(/"/g, '""') + '"';
