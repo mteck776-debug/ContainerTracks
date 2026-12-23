@@ -1,0 +1,7 @@
+[Unit]
+Description=MRF Life hourly backup
+[Timer]
+OnCalendar=hourly
+Persistent=true
+[Install]
+WantedBy=timers.target

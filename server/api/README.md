@@ -9,7 +9,7 @@ Nothing about the amount of data is limited except the Pi's disk. Set up in stag
 - Yard data stays open like before (no login), but only the known collections, only from the MRF Life site (Origin/CORS check), with request limits (300/min per device) and size limits.
 - Site people see only their own sites; only the Pi's own scripts (machine key, accepted only from the Pi itself) can write site figures.
 - Invoice logins/edits/deletes are written to an audit log: `node admin.js audit`.
-- Nightly backup to `~/mrf-data/backups` (14 days kept). `~/mrf-data` is private to your user.
+- Nightly backup to `~/mrf-data/backups` (14 days kept) and an hourly one to `~/mrf-data/backups/hourly` (gzipped, 7 days kept). `~/mrf-data` is private to your user.
 
 ## 1. Install (on the Pi)
 ```

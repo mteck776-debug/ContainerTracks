@@ -11,8 +11,10 @@ U="$(id -un)"
 sudo cp mrf-api.service "/etc/systemd/system/mrf-api@.service"
 sudo cp mrf-backup.service "/etc/systemd/system/mrf-backup@.service"
 sudo cp mrf-backup.timer "/etc/systemd/system/mrf-backup@.timer"
+sudo cp mrf-backup-hourly.service "/etc/systemd/system/mrf-backup-hourly@.service"
+sudo cp mrf-backup-hourly.timer "/etc/systemd/system/mrf-backup-hourly@.timer"
 sudo systemctl daemon-reload
-sudo systemctl enable --now "mrf-api@$U.service" "mrf-backup@$U.timer"
+sudo systemctl enable --now "mrf-api@$U.service" "mrf-backup@$U.timer" "mrf-backup-hourly@$U.timer"
 sleep 2
 curl -s http://127.0.0.1:8787/health && echo "  <- the data server is running"
 echo
