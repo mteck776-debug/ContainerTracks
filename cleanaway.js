@@ -2,8 +2,8 @@
    The home helper (server/allotrac) posts positions to Firestore  cleanaway/trucks  about once a minute;
    the office chooses which trucks to show (cleanaway/picks). Leaflet + OpenStreetMap draw the map. */
 /* two sources share this tab: 'cleanaway' (ECHO) and 'mams' (Allotrac/Coex). Per-source data sits in SRCDATA; CLEAN.x reads the active one. */
-const CL_PER = ['trucks', 'at', 'checked', 'ok', 'error', 'picks', 'sched', 'regos', 'visits', 'vDay', 'yard'];
-const CL_NEW = () => ({ trucks: [], at: 0, checked: 0, ok: true, error: '', picks: null, sched: {}, regos: {}, visits: {}, vDay: '', yard: null });
+const CL_PER = ['trucks', 'at', 'checked', 'ok', 'error', 'picks', 'sched', 'regos', 'visits', 'vDay', 'yard', 'bins'];
+const CL_NEW = () => ({ trucks: [], at: 0, checked: 0, ok: true, error: '', picks: null, sched: {}, regos: {}, visits: {}, vDay: '', yard: null, bins: {} });
 const SRCDATA = { cleanaway: CL_NEW(), mams: CL_NEW(), wb: CL_NEW() };
 /* Portsmith Weighbridge screens: index.html?weighbridge (view only) and ?weighbridge-admin (picks its own trucks). Same ECHO feed, its own truck list (cleanaway/picks-wb). */
 const WB_ADMIN = new URLSearchParams(location.search).has('weighbridge-admin');
@@ -35,6 +35,7 @@ function cleanawayListen(){
         if (d.id === tid){ D.trucks = x.trucks || D.trucks; D.at = x.at || D.at; D.checked = x.checked || 0; D.ok = x.ok !== false; D.error = x.error || ''; if (src === 'mams') D.regos = Object.fromEntries((D.trucks || []).filter(t => t.rego).map(t => [t.name, t.rego])); }
         if (d.id === pid){ D.picks = Array.isArray(x.names) ? x.names : null; D.sched = x.days && typeof x.days === 'object' ? x.days : {}; }
         if (rid && d.id === rid) D.regos = x.map || {};
+        if (src === 'cleanaway' && d.id.startsWith('bins-')) D.bins[d.id.slice(5)] = x.trucks || {};
         if (d.id.startsWith(vp) && !(src === 'cleanaway' && (d.id.startsWith('visits-mams-') || d.id.startsWith('visits-wb-')))) D.visits[d.id.slice(vp.length)] = x.visits || [];
       });
     });
@@ -204,9 +205,39 @@ function cleanawayModel(){
   const mk = a => a.length ? { cap: clMed(a.map(x => x.t)), mpt: clMed(a.filter(x => x.r).map(x => x.r)) || 0, n: a.length } : null;
   return { truck: n => (by[n] && by[n].length >= 3 ? mk(by[n]) : null), type: k => (ty[k] && ty[k].length >= 5 ? mk(ty[k]) : null), today };
 }
+/* Recycling (Sidelift) trucks: ECHO gives no job total, so use the day's "Bin Lift Count" and "Unload" events saved by the helper (cleanaway/bins-DATE). */
+function cleanawayBinModel(today){
+  const days = Object.keys(CLEAN.bins || {}).filter(d => d < today).sort().slice(-40), by = {}, all = [], tot = {}, ttl = {};
+  days.forEach(d => Object.keys(CLEAN.bins[d] || {}).forEach(n => {
+    const s = CLEAN.bins[d][n], u = s.unl || []; if ((s.bins || 0) < 100) return;
+    (tot[n] = tot[n] || []).push(s.bins); if (s.round) (ttl[s.round] = ttl[s.round] || []).push(s.bins);
+    for (let i = 0; i < u.length - 1; i++){                                 // the last tip of the day is a part load: leave it out
+      const sz = u[i].b - (i ? u[i - 1].b : 0), mpb = i ? (u[i].t - u[i - 1].t) / 60000 / sz : 0;
+      if (sz < 30) continue; const o = { t: sz, r: mpb > 0 ? mpb : 0 }; (by[n] = by[n] || []).push(o); all.push(o);
+    }
+  }));
+  const mk = a => a.length ? { cap: clMed(a.map(x => x.t)), mpt: clMed(a.filter(x => x.r).map(x => x.r)) || 0, n: a.length } : null;
+  return { run: n => (by[n] && by[n].length >= 3 ? mk(by[n]) : null) || (all.length >= 5 ? mk(all) : null),
+    day: (n, round) => { const a = (round && ttl[round] && ttl[round].length >= 2 ? ttl[round] : tot[n]) || []; return a.length >= 2 ? Math.round(clMed(a.slice(-4))) : 0; } };
+}
+function cleanawayBinForecast(t, M){
+  const s = ((CLEAN.bins || {})[M.today] || {})[t.name]; if (!s) return null;
+  if (!M.bm) M.bm = cleanawayBinModel(M.today);
+  const u = s.unl || [], lastB = u.length ? u[u.length - 1].b : 0, since = Math.max(0, s.bins - lastB), tips = u.length, now = Date.now();
+  const base = { bins: true, done: s.bins, since, tips, runNo: tips + 1, unit: 'bins' };
+  const run = M.bm.run(t.name), est = M.bm.day(t.name, s.round);
+  if (!run || !run.cap || !run.mpt) return { ...base, learning: true };
+  let drive = 0; if (CLEAN.yard && t.lat != null){ const R = 6371000, r = x => x * Math.PI / 180, dl = r(CLEAN.yard.lat - t.lat), dg = r(CLEAN.yard.lon - t.lon), h = Math.sin(dl / 2) ** 2 + Math.cos(r(t.lat)) * Math.cos(r(CLEAN.yard.lat)) * Math.sin(dg / 2) ** 2; drive = 2 * R * Math.asin(Math.sqrt(h)) * 1.4 / 1000 / 30 * 60; }
+  const toFill = Math.max(0, Math.round(run.cap - since)), cap = Math.round(run.cap);
+  if (!est) return { ...base, cap, n: run.n, noTotal: true, next: now + Math.max(toFill * run.mpt, drive) * 60000 };
+  const remaining = Math.max(0, est - s.bins);
+  if (remaining < 20) return { ...base, total: est, cap, n: run.n, runTot: tips + 1, next: now + drive * 60000, end: now + drive * 60000, est: true };
+  const next = Math.min(remaining, toFill), rest = remaining - next, runs = 1 + Math.ceil(rest / run.cap);
+  return { ...base, total: est, cap, n: run.n, est: true, runTot: tips + runs, next: now + Math.max(next * run.mpt, drive) * 60000, end: now + (remaining * run.mpt + drive) * 60000 };
+}
 function cleanawayForecast(t, M){
   if (!clFcOn()) return null;
-  if (!(t.total > 0) || t.done == null) return { none: true };
+  if (!(t.total > 0) || t.done == null) return cleanawayBinForecast(t, M) || { none: true };
   const remaining = Math.max(0, t.total - t.done);
   if (!remaining) return { fin: true };
   const m = M.truck(t.name) || M.type(t.type || ''); if (!m || !m.cap || !m.mpt) return { learning: true, remaining };
@@ -223,11 +254,15 @@ function cleanawayFcHtml(f, t){
   if (!f) return '';
   const box = inner => `<div style="margin-top:6px;padding:6px 8px;background:#f1f5f9;border-radius:6px;font-size:12px">${inner}</div>`;
   if (f.none) return box(`<span style="color:#64748b">No round job count from ECHO for this truck, so no prediction</span>`);
-  const pct = Math.max(0, Math.min(100, Math.round(100 * (t.done || 0) / (t.total || 1)))), bar = (c) => `<div style="height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;margin:4px 0"><div style="width:${pct}%;height:100%;background:${c}"></div></div>`;
-  if (f.fin) return box(`<b style="color:#16a34a">Round finished</b>${bar('#16a34a')}<span style="color:#64748b">${t.done} / ${t.total} jobs</span>`);
-  if (f.learning) return box(`<span style="color:#64748b" title="Needs a few days of MRF visits that record jobs done">Run: still learning this truck's pattern</span>${bar('#94a3b8')}<span style="color:#64748b">${pct}% · ${t.done} / ${t.total} jobs</span>`);
-  const tip = `Typical load about ${f.cap} jobs (from ${f.n} past runs); ${f.since} jobs since the last tip. Estimate only.`;
-  return box(`<div style="display:flex;justify-content:space-between;gap:8px" title="${tip}"><b style="color:#1d4ed8">Run ${f.runNo} / ${f.runTot}</b><span>${f.next ? 'MRF ~<b>' + clHM(f.next) + '</b>' : '<b>At MRF now</b>'}</span></div>${bar('#1d4ed8')}<div style="display:flex;justify-content:space-between;gap:8px;color:#475569"><span>${pct}% · ${t.done} / ${t.total} jobs</span><span>Done ~<b>${clHM(f.end)}</b></span></div>`);
+  const done = f.bins ? f.done : t.done, total = f.bins ? f.total : t.total, un = f.bins ? 'bins' : 'jobs', pre = f.bins && f.est ? '~' : '';
+  const pct = total ? Math.max(0, Math.min(100, Math.round(100 * done / total))) : 0, bar = c => `<div style="height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;margin:4px 0"><div style="width:${pct}%;height:100%;background:${c}"></div></div>`;
+  const cnt = total ? `${pct}% · ${done} / ${pre}${total} ${un}` : `${done} ${un} lifted`;
+  if (f.fin) return box(`<b style="color:#16a34a">Round finished</b>${bar('#16a34a')}<span style="color:#64748b">${done} / ${total} jobs</span>`);
+  if (f.learning) return box(`<span style="color:#64748b" title="Needs a few days of recorded runs">Run ${f.runNo || ''}: still learning this truck's pattern</span>${total ? bar('#94a3b8') : ''}<div style="color:#64748b">${cnt}</div>`);
+  const tip = `Typical load about ${f.cap} ${un} (from ${f.n} past runs); ${f.since} ${un} since the last tip.${f.est ? ' Round size is the usual for this round, so it is an estimate.' : ''}`;
+  const head = `<div style="display:flex;justify-content:space-between;gap:8px" title="${tip}"><b style="color:#1d4ed8">Run ${f.runNo}${f.runTot ? ' / ' + f.runTot : ''}</b><span>${f.next ? 'MRF ~<b>' + clHM(f.next) + '</b>' : '<b>At MRF now</b>'}</span></div>`;
+  if (f.noTotal) return box(head + `<div style="color:#64748b;margin-top:2px">${cnt} · no usual size for this round yet</div>`);
+  return box(head + bar('#1d4ed8') + `<div style="display:flex;justify-content:space-between;gap:8px;color:#475569"><span>${cnt}</span><span>Done ~<b>${clHM(f.end)}</b></span></div>`);
 }
 function cleanawayVT(k){ CL_VT = k; cleanawayDrawVisits(); }
 function cleanawayDrawVisits(){

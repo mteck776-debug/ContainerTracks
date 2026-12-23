@@ -16,6 +16,11 @@ function start(db, E, log, headless) {
   let lastDrvErr = '', ctx = null, page = null, busy = false, lastErr = '';
   const countVisits = require('./visits').makeCounter(db, 'visits-');
   const countPts = require('./visits').makeCounter(db, 'visits-wb-', 'ptsYard');      // Portsmith Weighbridge spot (set on the PTS admin screen)
+  const countBins = require('./bins').makeBins(db, (id, day) => page.evaluate(async ([base, id, day]) => {
+    const x = await fetch(base + '/map/resources/' + id + '/history?fromDate=' + day + 'T00:00:00&toDate=' + day + 'T23:59:00&positionQuality=30', { credentials: 'include', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
+    if (!x.ok) throw new Error('trail ' + x.status);
+    return (await x.json()).filter(p => p.event === 'Bin Lift Count' || p.event === 'Unload').map(p => ({ gpsTrailId: p.gpsTrailId, event: p.event, positionDate: p.positionDate, position: p.position, extensibleData: p.extensibleData, eventSeverity: p.eventSeverity }));
+  }, [BASE, id, day]), log);
   const withinHours = () => { const h = new Date().getHours(); return h >= hFrom && h < hTo; };
   async function open() {
     if (ctx) return;
@@ -118,7 +123,6 @@ function start(db, E, log, headless) {
     return out;
   }
   const seenMs = s => { if (!s) return 0; const t = /([zZ]|[+-]\d\d:?\d\d)$/.test(s) ? Date.parse(s) : Date.parse(s + '+10:00'); return isNaN(t) ? 0 : t; };   // ECHO gives Brisbane time with no zone
-  let rawLogged = false;
   async function poll() {
     if (busy) return; busy = true;
     try {
@@ -133,17 +137,9 @@ function start(db, E, log, headless) {
         seen: seenMs(x.positionDate), done: x.roundCompletedTasks == null ? null : +x.roundCompletedTasks, total: x.roundTotalTasks == null ? null : +x.roundTotalTasks,
         driver: ((asg[x.id] || {}).drivers || []).join(', '), round: ((asg[x.id] || {}).rounds || []).join(', ')
       }));
-      if (!rawLogged) { const q = (r.j.resources || []).find(x => /side/i.test(x.type || '') && x.position && Date.now() - seenMs(x.positionDate) < 15 * 60000); if (q) { rawLogged = true;
-        const d0 = new Date(), ds = d0.getFullYear() + '-' + pad2(d0.getMonth() + 1) + '-' + pad2(d0.getDate());
-        const got = await page.evaluate(async ([base, id, day]) => {
-          const get = async u => { try { const x = await fetch(base + u, { credentials: 'include', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } }); const t = await x.text(); return { st: x.status, t }; } catch (e) { return { st: 0, t: String(e) }; } };
-          const out = {}, h = await get('/map/resources/' + id + '/history?fromDate=' + day + 'T00:00:00&toDate=' + day + 'T23:59:00&positionQuality=30');
-          out.hist = h.st; try { const j = JSON.parse(h.t), ev = {}; j.forEach(p => { const k = p.event || '(none)'; ev[k] = (ev[k] || 0) + 1; }); out.points = j.length; out.events = ev; out.sample = j.filter(p => p.event).slice(0, 2); out.roundInstance = (j[j.length - 1] || {}).roundInstance; out.rid = (j[j.length - 1] || {}).roundInstanceId; } catch (e) { out.histErr = h.t.slice(0, 200); }
-          if (out.rid) for (const u of ['/map/round-instances/' + out.rid, '/map/round-instances/' + out.rid + '/tasks', '/map/round-instances/' + out.rid + '/summary', '/map/round-instances/' + out.rid + '/progress']) { const x = await get(u); out[u.split('/').slice(3).join('/')] = x.st + ' ' + x.t.slice(0, 300); }
-          return out; }, [BASE, q.id, ds]).catch(e => ({ err: String(e) }));
-        log('Cleanaway: Sidelift probe (' + q.name + '):', JSON.stringify(got).slice(0, 2500)); } }   // one-off look at what ECHO sends for recycling trucks
       await doc.set({ at: Date.now(), checked: Date.now(), ok: true, error: '', trucks });
       await countVisits(trucks).catch(e => log('Cleanaway visits:', String(e.message || e).slice(0, 150)));
+      await countBins(trucks).catch(e => log('Cleanaway bins:', String(e.message || e).slice(0, 150)));
       await countPts(trucks).catch(e => log('PTS visits:', String(e.message || e).slice(0, 150)));
       if (lastErr) { log('Cleanaway: back to normal'); lastErr = ''; }
     } catch (e) {
