@@ -119,7 +119,7 @@ function exDraw(){
   ${EXD.pts ? exPtsHTML() : ''}
   </div>
   ${exSavedPanel()}
-  <div ${EXD.focus ? 'hidden' : ''}>
+  <div>
   <div class="panel noprint">
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px">
       <div><label>Sites</label><div style="display:flex;gap:6px;flex-wrap:wrap">${allowed.map(s => `<button class="small ${c.sites.length ? (c.sites.includes(s) ? 'primary' : '') : 'primary'}" onclick="exSite('${s}')">${siteName(s)}</button>`).join('')}</div>
@@ -129,8 +129,9 @@ function exDraw(){
         <div style="display:flex;gap:6px;flex-wrap:wrap">${[['today', 'Today'], ['yday', 'Yesterday'], ['d7', 'Last 7 days'], ['m0', 'This month'], ['m1', 'Last month'], ['fy', 'This FY'], ['all', 'All time']].map(([v, l]) => `<button class="small ${c.preset === v ? 'primary' : ''}" onclick="exSet({preset:'${v}'},true)">${l}</button>`).join('')}</div>
         <div style="display:flex;gap:6px;margin-top:6px;align-items:center"><input type="date" value="${esc(exRange(c)[0])}" onchange="exDates(this.value,null)"><span class="muted">to</span><input type="date" value="${esc(exRange(c)[1])}" onchange="exDates(null,this.value)"></div>
         <small class="muted">${exRange(c).filter(Boolean).length === 2 ? '' : 'Everything in the archive. '}Pick a button, or type any dates.</small></div>
-      <div><label>Show</label><div style="display:flex;gap:6px"><button class="small ${c.mode === 'group' ? 'primary' : ''}" onclick="exSet({mode:'group'},true)">Summary (group &amp; total)</button><button class="small ${c.mode === 'list' ? 'primary' : ''}" onclick="exSet({mode:'list'},true)">Ticket list</button></div></div>
+      <div ${EXD.focus ? 'hidden' : ''}><label>Show</label><div style="display:flex;gap:6px"><button class="small ${c.mode === 'group' ? 'primary' : ''}" onclick="exSet({mode:'group'},true)">Summary (group &amp; total)</button><button class="small ${c.mode === 'list' ? 'primary' : ''}" onclick="exSet({mode:'list'},true)">Ticket list</button></div></div>
     </div>
+    <div ${EXD.focus ? 'hidden' : ''}>
     <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
     <div><b>Filters</b> <button class="small" onclick="exAddFilter()">+ Add filter</button>
       ${c.filters.map((f, i) => `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
@@ -155,6 +156,7 @@ function exDraw(){
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:4px 10px">${c.cols.map((k, i) => `<div draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${i}')" ondragover="event.preventDefault()" ondrop="event.preventDefault();exColMove(+event.dataTransfer.getData('text/plain'),${i})" style="display:flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:8px;padding:3px 6px;background:#fff;cursor:grab"><span class="muted" style="width:20px;text-align:right">${i + 1}</span><span style="flex:1">${esc(exLabel(k))}</span><button class="small" ${i ? '' : 'disabled'} onclick="exColMove(${i},${i - 1})">▲</button><button class="small" ${i < c.cols.length - 1 ? '' : 'disabled'} onclick="exColMove(${i},${i + 1})">▼</button><button class="small" onclick="exColDel(${i})" title="Remove">✕</button></div>`).join('')}</div></div>`}
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="primary" onclick="exRun()" ${EXD.busy ? 'disabled' : ''}>${EXD.busy ? 'Running…' : 'Run report'}</button>
       ${axLevel('data') === 'edit' ? `<button onclick="exSaveReport()">Save this report…</button>${EXD.active && exCanEdit(exNorm(EXD.saved.find(r => r.id === EXD.active) || {})) ? '<button onclick="exMove()">Move to folder…</button><button onclick="exDelReport()">Delete saved report</button>' : ''}` : ''}</div>
+    </div>
   </div>
   </div>
   <div id="ex-out">${exOut()}</div>`;
