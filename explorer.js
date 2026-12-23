@@ -55,7 +55,7 @@ function exPage(p){ EXD.page = p; $('#main').innerHTML = ''; renderData(); }
 /* the one banner across the top: title, the Ticket reports / MRF loads pills, and the account buttons on the right */
 window.exBanner = (focusBtn) => {
   const u = CLOUD && CLOUD.pauth ? CLOUD.pauth.currentUser : null, loads = typeof exLoadsOk === 'function' && exLoadsOk();
-  const fb = focusBtn ? `<button class="small" onclick="exFocus(${!EXD.focus})" title="${EXD.focus ? 'Bring back the filters and settings' : 'Hide everything except the saved report buttons and the result'}">${EXD.focus ? '\u2699 Show settings' : '\u{1F441} Reports only'}</button>` : '';
+  const fb = '';
   const nr = focusBtn ? `<button class="small" onclick="exReset()">New report</button>` : '';
   return `<div class="panel noprint" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px"><b style="font-size:17px">\u{1F4CA} Reports</b>
   ${loads ? `<button class="small ${EXD.page === 'loads' ? '' : 'primary'}" onclick="exPage('tickets')">Ticket reports <small>(all sites)</small></button>
@@ -121,6 +121,7 @@ function exDraw(){
   ${exSavedPanel()}
   <div>
   <div class="panel noprint">
+    <div style="margin-bottom:10px"><button class="small" onclick="exFocus(${!EXD.focus})" title="${EXD.focus ? 'Bring back the filters and settings' : 'Hide everything except Sites, In / Out, Dates and the saved report buttons'}">${EXD.focus ? '\u2699 Show settings' : '\u{1F441} Reports only'}</button></div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px">
       <div><label>Sites</label><div style="display:flex;gap:6px;flex-wrap:wrap">${allowed.map(s => `<button class="small ${c.sites.length ? (c.sites.includes(s) ? 'primary' : '') : 'primary'}" onclick="exSite('${s}')">${siteName(s)}</button>`).join('')}</div>
         <small class="muted">${c.sites.length ? '' : 'All sites you can see'}</small>
