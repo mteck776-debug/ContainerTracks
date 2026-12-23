@@ -52,16 +52,16 @@ function exAutoOpen(){       // a login that has one site opens that site's defa
   const d = EXD.saved.map(exNorm).find(r => !r.owner && r.defSites.includes(u.sites[0])); if (d && !EXD.active){ EXD.cfg = Object.assign(exDefault(), JSON.parse(JSON.stringify(d.cfg))); EXD.active = d.id; }
 }
 function exPage(p){ EXD.page = p; $('#main').innerHTML = ''; renderData(); }
-window.exSwitchHTML = () => !exLoadsOk() ? '' : `<div class="panel noprint" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px"><b>\u{1F4CA} Data</b>
+window.exSwitchHTML = () => !exLoadsOk() ? '' : `<div class="panel noprint" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px"><b>\u{1F4CA} Reports</b>
   <button class="small ${EXD.page === 'loads' ? '' : 'primary'}" onclick="exPage('tickets')">Ticket reports <small>(all sites)</small></button>
   <button class="small ${EXD.page === 'loads' ? 'primary' : ''}" onclick="exPage('loads')" title="Yard loads matched with weighbridge tickets: MRF only">MRF loads <small>(MRF)</small></button></div>`;
 function dataAuth(u){ if (!(u && !u.isAnonymous)){ EXD.meta = null; EXD.res = null; EXD.saved = []; EXD.folders = {}; EXD.active = ''; EXD.autoDone = false; } if (view === 'data') renderData(); }
 function renderData(){
   const el = $('#main');
-  if (!CLOUD || !(window.PI && PI.on && PI.routes.has('invoices'))){ el.innerHTML = '<div class="panel"><h2>📊 Data</h2><p>This needs the Pi data server (pi-config.js).</p></div>'; return; }
+  if (!CLOUD || !(window.PI && PI.on && PI.routes.has('invoices'))){ el.innerHTML = '<div class="panel"><h2>📊 Reports</h2><p>This needs the Pi data server (pi-config.js).</p></div>'; return; }
   invBind();
   const u = CLOUD.pauth.currentUser;
-  if (!u || u.isAnonymous){ invLogin('', '📊 Data', 'Build reports from every naus ticket. Sign in with your invoices account to continue.'); return; }
+  if (!u || u.isAnonymous){ invLogin('', '📊 Reports', 'Build reports from every naus ticket. Sign in with your invoices account to continue.'); return; }
   invIdle();
   if (!EXD.cfg){ try { EXD.cfg = Object.assign(exDefault(), JSON.parse(localStorage.getItem('mrf:data-cfg')) || {}); } catch (e) { EXD.cfg = exDefault(); } }
   if (!EXD.meta){ el.innerHTML = '<div class="panel">Loading…</div>'; exLoadMeta(); return; }
@@ -74,7 +74,7 @@ async function exLoadMeta(){
     EXD.meta = await exApi('GET', '/naus/meta'); EXD.err = '';
     Promise.all([exApi('GET', '/c/nausReports'), exApi('GET', '/c/nausFolders').catch(() => ({ docs: [] }))]).then(([r, f]) => { EXD.saved = (r.docs || []).map(d => ({ id: d.id, ...d.data })).sort((a, b) => (a.name || '').localeCompare(b.name || '')); EXD.folders = {}; (f.docs || []).forEach(d => { EXD.folders[d.id] = d.data.names || []; }); exAutoOpen(); if (view === 'data') exDraw(); }).catch(() => {});
     renderData(); exRun();
-  } catch (e){ EXD.err = e.message || String(e); $('#main').innerHTML = `<div class="panel" style="max-width:640px"><h2>📊 Data</h2><p><b>${esc(EXD.err)}</b></p><p class="muted">If this says the archive is not on this Pi, the hourly naus pull has not run yet.</p><button onclick="invSignOut()">Sign out</button> <button onclick="EXD.meta=null;renderData()">Try again</button></div>`; }
+  } catch (e){ EXD.err = e.message || String(e); $('#main').innerHTML = `<div class="panel" style="max-width:640px"><h2>📊 Reports</h2><p><b>${esc(EXD.err)}</b></p><p class="muted">If this says the archive is not on this Pi, the hourly naus pull has not run yet.</p><button onclick="invSignOut()">Sign out</button> <button onclick="EXD.meta=null;renderData()">Try again</button></div>`; }
 }
 function exSave(){ try { localStorage.setItem('mrf:data-cfg', JSON.stringify(EXD.cfg)); } catch (e) {} }
 function exFocus(on){ EXD.focus = on; try { localStorage.setItem('mrf:data-focus', on ? '1' : ''); } catch (e) {} exDraw(); window.scrollTo(0, 0); }
@@ -108,8 +108,7 @@ function exDraw(){
   root.innerHTML = `
   <div ${EXD.focus ? 'hidden' : ''}>
   <div class="panel noprint" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-    <h2 style="margin:0">📊 Data</h2>${window.accAvatarHTML ? accAvatarHTML(u, 30) : ''}<small class="muted">${esc(u.name || u.email)} · ${EXD.meta.sites.map(s => esc(siteName(s.site)) + ' ' + (s.tickets || 0).toLocaleString('en-AU') + ' tickets').join(' · ')}</small>
-    <span style="flex:1"></span><button class="small ${EXD.pts ? 'primary' : ''}" onclick="exPtsToggle()" title="Portsmith payments for this week, converted and saved every hour on the Pi">PTS Payment Summary</button><button class="small" onclick="exTemplate('crs')" title="One line per CRS delivery: site, ticket, order, date, time, rego, vehicle, source, product, destination, customer, weights">CRS deliveries report</button><button class="small" onclick="exReset()">New report</button><button class="small" onclick="invSignOut()">Sign out</button>
+    <h2 style="margin:0">📊 Reports</h2>
   </div>
   ${exSwitchHTML()}
   ${EXD.pts ? exPtsHTML() : ''}
@@ -278,8 +277,10 @@ function exSavedPanel(){
       ${loose.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 0 4px">${loose.map(chip).join(' ')}</div>` : ''}</div>`;
   };
   const body = section('Default reports', shared, true, me.role === 'admin') + section('My reports', mine, false, axLevel('data') === 'edit');
-  const fb = `<button class="small" style="float:right" onclick="exFocus(${!EXD.focus})" title="${EXD.focus ? 'Bring back the filters and settings' : 'Hide everything except the saved report buttons and the result'}">${EXD.focus ? '\u2699 Show settings' : '\u{1F441} Reports only'}</button>`;
-  return `<div class="panel noprint" ${body || EXD.focus ? '' : 'style="display:none"'}>${fb}<b style="font-size:15px">Saved reports</b>${body}</div>`;
+  const u = CLOUD.pauth.currentUser;
+  const acct = `<button class="small" onclick="exReset()">New report</button><button class="small" onclick="invSignOut()">Sign out</button>${window.accAvatarHTML && u ? accAvatarHTML(u, 30) : ''}`;
+  const fb = `<span style="float:right;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end"><button class="small" onclick="exFocus(${!EXD.focus})" title="${EXD.focus ? 'Bring back the filters and settings' : 'Hide everything except the saved report buttons and the result'}">${EXD.focus ? '\u2699 Show settings' : '\u{1F441} Reports only'}</button>${acct}</span>`;
+  return `<div class="panel noprint">${fb}<b style="font-size:15px">Saved reports</b>${body}</div>`;
 }
 function exAsk(title, label, value, ok){ openDlg(title, `<label>${label}</label><input id="rp-ask" style="width:100%" value="${esc(value || '')}" maxlength="40">`, `<button onclick="closeDlg()">Cancel</button><button class="primary" onclick="(async()=>{const v=document.getElementById('rp-ask').value.trim(); if(!v) return; closeDlg(); await (${ok.name})(v);})()">OK</button>`); setTimeout(() => { const n = document.getElementById('rp-ask'); n && n.focus(); }, 50); }
 function exFolderNew(shared){ window.__exShared = shared; exAsk('New folder', 'Folder name', '', exFolderMake); }

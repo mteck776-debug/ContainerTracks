@@ -3,7 +3,7 @@
    "view only" notice, and stops saves from view-only screens.  Without the Pi data server nothing is restricted. */
 const AX = { perms: null, role: 'anon', sites: [], signedIn: false, loaded: false };
 const AX_TABS = [['daysheet', 'Day Sheet'], ['runsheet', 'Run Sheet'], ['cleanaway', 'Tracker'], ['yard', 'Containers'], ['mrflots', 'MRF Lots'], ['lots', 'CRS Lots'], ['crs', 'CRS Various'],
-  ['invoices', 'Invoices'], ['sites', 'Sites'], ['data', 'Data'], ['sitesheet', 'Site Day Sheet'], ['naus', 'naus'], ['setup', 'Setup']];       // Reports now lives inside Data (MRF loads)
+  ['invoices', 'Invoices'], ['sites', 'Sites'], ['data', 'Reports'], ['sitesheet', 'Site Day Sheet'], ['naus', 'naus'], ['setup', 'Setup']];       // Reports now lives inside Data (MRF loads)
 const axLevel = t => !AX.perms || t === 'accounts' ? 'edit' : (AX.perms.tabs[t] || 'edit');
 const axRevenue = () => !AX.perms || AX.perms.revenue !== false;
 const axExport = () => !AX.perms || AX.perms.export !== false;

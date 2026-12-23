@@ -6,7 +6,7 @@ const accTabName = t => (AX_TABS.find(x => x[0] === t) || [t, t])[1];
 const ACC_YARD = ['daysheet', 'runsheet', 'cleanaway', 'yard', 'mrflots', 'lots', 'crs', 'history', 'naus', 'setup'];
 const accPreset = (name, anon) => { const tabs = {}; AX_TABS.forEach(([t]) => { tabs[t] = name === 'view' ? (t === 'invoices' ? 'hidden' : 'view') : ACC_YARD.includes(t) && name !== 'none' ? 'edit' : 'hidden'; });
   if (name === 'station'){ tabs.sites = 'view'; tabs.data = 'edit'; tabs.sitesheet = 'edit'; } return { tabs, revenue: !anon && name !== 'yard', export: !anon && name !== 'yard' }; };
-const ACC_TABS = { invoices: ['🧾', 'Invoices'], sites: ['🏭', 'Sites'], data: ['📊', 'Data (naus reports)'], sitesheet: ['🗒️', 'Site Day Sheet'] };
+const ACC_TABS = { invoices: ['🧾', 'Invoices'], sites: ['🏭', 'Sites'], data: ['📊', 'Reports (naus data)'], sitesheet: ['🗒️', 'Site Day Sheet'] };
 const accMe = () => CLOUD.pauth.currentUser;
 const accApi = (m, p, b) => PI.api(m, p, b);
 const accInit = n => { n = String(n || '?').trim(); const w = n.split(/[\s@._-]+/).filter(Boolean); return ((w[0] || '?')[0] + (w[1] ? w[1][0] : '')).toUpperCase(); };
