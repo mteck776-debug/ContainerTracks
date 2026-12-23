@@ -22,7 +22,7 @@ async function axLoad(){
   try { const j = await PI.api('GET', '/access'); AX.perms = j.perms; AX.role = j.role; AX.sites = j.sites || []; AX.hidden = j.hiddenTabs || []; AX.signedIn = !!j.signedIn; }
   catch (e){ if (!AX.perms) return; }                       // the server can't be reached: keep what we had
   AX.loaded = true; axApply();
-  if (AX.signedIn !== was || !AX.loaded){ const first = typeof STATION !== 'undefined' && STATION && AX.signedIn ? (axLevel('sitesheet') !== 'hidden' ? 'sitesheet' : 'sites') : AX.signedIn && AX.role === 'site' && AX.sites.length === 1 && axLevel('sites') !== 'hidden' ? 'sites' : null; if (first) axGo(first); }
+  if (AX.signedIn !== was || !AX.loaded){ const first = typeof STATION !== 'undefined' && STATION && AX.signedIn ? (axLevel('sitesheet') !== 'hidden' ? 'sitesheet' : 'sites') : AX.signedIn && (AX.role === 'site' || AX.role === 'manager') && AX.sites.length === 1 && axLevel('sites') !== 'hidden' ? 'sites' : null; if (first) axGo(first); }
 }
 function axApply(){
   if (!AX.perms) return;
@@ -30,7 +30,7 @@ function axApply(){
     const t = b.dataset.v;
     if (t === 'accounts') b.textContent = AX.signedIn ? 'Accounts' : 'Sign in';
     else if (t === 'history') b.style.display = 'none';
-    else { b.style.display = axLevel(t) === 'hidden' || axTucked(t) ? 'none' : ''; if (t === 'sites') b.textContent = AX.signedIn && AX.role === 'site' && AX.sites.length === 1 ? siteName(AX.sites[0]) : 'Sites'; }
+    else { b.style.display = axLevel(t) === 'hidden' || axTucked(t) ? 'none' : ''; if (t === 'sites') b.textContent = AX.signedIn && (AX.role === 'site' || AX.role === 'manager') && AX.sites.length === 1 ? siteName(AX.sites[0]) : 'Sites'; }
   });
   if (typeof view !== 'undefined' && view !== 'accounts' && (axLevel(view) === 'hidden' || axTucked(view))){ const f = axVisible()[0]; if (f) f.click(); }
   axBanner();

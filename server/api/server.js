@@ -113,7 +113,7 @@ CREATE TABLE IF NOT EXISTS menuprefs (email TEXT PRIMARY KEY, hidden TEXT NOT NU
 CREATE TABLE IF NOT EXISTS sessions (th TEXT PRIMARY KEY, email TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL, ip TEXT);
 CREATE TABLE IF NOT EXISTS audit (ts INTEGER NOT NULL, who TEXT, ip TEXT, action TEXT, col TEXT, id TEXT);
 `);
-for (const c of ['name TEXT', 'tabs TEXT', 'last_login INTEGER', 'perms TEXT']) { try { db.exec('ALTER TABLE users ADD COLUMN ' + c); } catch (e) {} }
+for (const c of ['name TEXT', 'tabs TEXT', 'last_login INTEGER', 'perms TEXT', 'can_pw INTEGER NOT NULL DEFAULT 1']) { try { db.exec('ALTER TABLE users ADD COLUMN ' + c); } catch (e) {} }
 const q = {
   get: db.prepare('SELECT data, rev FROM docs WHERE col=? AND id=?'),
   all: db.prepare('SELECT id, data FROM docs WHERE col=?'),
@@ -145,7 +145,7 @@ function userOf(row) {
   if (row.role === 'admin') perms = defPerms('admin');
   else if (row.perms) perms = cleanPerms(JSON.parse(row.perms), 'site');
   else { perms = defPerms('site'); const old = row.tabs ? JSON.parse(row.tabs) : null; if (old) ['sites', 'data'].forEach(t => { if (!old.includes(t)) perms.tabs[t] = 'hidden'; }); }      // accounts made before per-tab settings
-  return { email: row.email, name: row.name || '', role: row.role, sites, perms, tabs: ALL_TABS.filter(t => perms.tabs[t] !== 'hidden') };
+  return { email: row.email, name: row.name || '', role: row.role, sites, perms, canPassword: row.role === 'admin' || row.can_pw !== 0, tabs: ALL_TABS.filter(t => perms.tabs[t] !== 'hidden') };
 }
 const hiddenTabsOf = email => { const r = db.prepare('SELECT hidden FROM menuprefs WHERE email=?').get(email); try { return r ? JSON.parse(r.hidden) : []; } catch (e) { return []; } };   // tabs an admin tucked out of their own menu
 const avatarOf = email => { const r = db.prepare('SELECT img FROM avatars WHERE email=?').get(email); return r ? r.img : ''; };
@@ -262,9 +262,9 @@ function setAvatar(email, img) {                      // a small data: image (th
   db.prepare('INSERT INTO avatars (email,img) VALUES (?,?) ON CONFLICT(email) DO UPDATE SET img=excluded.img').run(email, img);
 }
 function cleanAccess(b) {
-  const role = b.role === 'admin' ? 'admin' : b.role === 'site' ? 'site' : null; if (!role) return { error: 'Role must be admin or site.' };
-  const sites = role === 'site' ? [...new Set((b.sites || []).map(x => String(x).toUpperCase()))] : [];
-  if (role === 'site' && (!sites.length || sites.some(x => !SITES.includes(x)))) return { error: 'Pick at least one site for a site account.' };
+  const role = ['admin', 'site', 'manager'].includes(b.role) ? b.role : null; if (!role) return { error: 'Role must be admin, manager or site.' };
+  const sites = role !== 'admin' ? [...new Set((b.sites || []).map(x => String(x).toUpperCase()))] : [];
+  if (role !== 'admin' && (!sites.length || sites.some(x => !SITES.includes(x)))) return { error: 'Pick at least one site.' };
   const perms = role === 'admin' ? defPerms('admin') : cleanPerms(b.perms, 'site');
   return { role, sites, perms, tabs: ALL_TABS.filter(t => perms.tabs[t] !== 'hidden') };
 }
@@ -285,7 +285,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/auth/login' && req.method === 'POST') {
       const { email, password } = await body(req); const e = String(email || '').trim().toLowerCase();
       const k = ip + '|' + e;
-      if (!limit('login:' + ip, 20, 15 * 60e3) || lockedOut(k)) return send(res, 429, { error: 'Too many tries. Wait 15 minutes.' });
+      if (!limit('login:' + ip, +process.env.LOGIN_LIMIT || 20, 15 * 60e3) || lockedOut(k)) return send(res, 429, { error: 'Too many tries. Wait 15 minutes.' });
       const row = e.length < 255 ? q.user.get(e) : null;
       const ok = checkPw(String(password || '').slice(0, 200), row ? row.hash : DUMMY) && row && !row.disabled;   // always runs scrypt, so timing doesn't reveal which emails exist
       if (!ok) { noteFail(k); audit(e, ip, 'login-fail'); await new Promise(r => setTimeout(r, 400)); return send(res, 401, { error: 'Wrong email or password.' }); }
@@ -318,6 +318,7 @@ const server = http.createServer(async (req, res) => {
       if (b.name !== undefined) db.prepare('UPDATE users SET name=? WHERE email=?').run(cleanName(b.name), u.email);
       if (b.avatar !== undefined) setAvatar(u.email, b.avatar);
       if (b.newPassword) {
+        if (row.can_pw === 0 && u.role !== 'admin') return send(res, 403, { error: 'Your login can\u2019t change its own password. Ask whoever looks after your logins to do it.' });
         if (!checkPw(String(b.password || '').slice(0, 200), row.hash)) { await new Promise(r => setTimeout(r, 400)); return send(res, 403, { error: 'Your current password is wrong.' }); }
         if (String(b.newPassword).length < 10) return send(res, 400, { error: 'New password needs at least 10 characters.' });
         db.prepare('UPDATE users SET hash=? WHERE email=?').run(hashPw(String(b.newPassword)), u.email); audit(u.email, ip, 'password-self');
@@ -325,11 +326,16 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { user: withAvatar(userOf(q.user.get(u.email))) });
     }
     if (p === '/users' || p.startsWith('/users/')) {
-      if (u.role !== 'admin') return send(res, 403, { error: 'Admins only.' });
+      const isMgr = u.role === 'manager';                      // a manager looks after the site logins for their own sites; never admins, managers or anyone with a site they don't have
+      if (u.role !== 'admin' && !isMgr) return send(res, 403, { error: 'Admins and managers only.' });
       if (!limit('adm:' + u.email, 120, 60e3)) return send(res, 429, { error: 'slow down' });
-      const list = () => db.prepare('SELECT * FROM users ORDER BY email').all().map(r => Object.assign(withAvatar(userOf(r)), { disabled: !!r.disabled, created: r.created, lastLogin: r.last_login || 0 }));
-      if (p === '/users' && req.method === 'GET') return send(res, 200, { users: list(), sites: SITES, tabs: ALL_TABS, anon: anonPerms() });
-      if (p === '/users/anon' && req.method === 'PUT') {      // what a visitor who is not signed in can see and edit
+      const rk = { hidden: 0, view: 1, edit: 2 }, myScope = u.sites || [];
+      const inScope = r => !isMgr || (r.role === 'site' && (() => { const x = JSON.parse(r.sites || '[]'); return x.length && x.every(c => myScope.includes(c)); })());
+      const capPerms = pm => { if (!isMgr) return pm; const o = JSON.parse(JSON.stringify(pm)); ALL_TABS.forEach(t => { const mine = u.perms.tabs[t] || 'hidden'; if ((rk[o.tabs[t]] || 0) > rk[mine]) o.tabs[t] = mine; }); if (u.perms.revenue === false) o.revenue = false; if (u.perms.export === false) o.export = false; return o; };
+      const list = () => db.prepare('SELECT * FROM users ORDER BY email').all().filter(inScope).map(r => Object.assign(withAvatar(userOf(r)), { disabled: !!r.disabled, created: r.created, lastLogin: r.last_login || 0 }));
+      if (p === '/users' && req.method === 'GET') return send(res, 200, { users: list(), sites: isMgr ? myScope : SITES, tabs: isMgr ? ALL_TABS.filter(t => u.perms.tabs[t] !== 'hidden') : ALL_TABS, anon: isMgr ? null : anonPerms() });
+      if (p === '/users/anon' && req.method === 'PUT') {
+        if (isMgr) return send(res, 403, { error: 'Only admins can change what a visitor who is not signed in sees.' });      // what a visitor who is not signed in can see and edit
         const np = cleanPerms((await body(req)).perms, 'anon'); db.prepare('INSERT INTO config (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run('anon', JSON.stringify(np)); anonCache = np; audit(u.email, ip, 'anon-access', 'config', 'anon');
         return send(res, 200, { anon: np });
       }
@@ -338,13 +344,17 @@ const server = http.createServer(async (req, res) => {
         if (!/^[^@\s]+@[^@\s]+$/.test(e) || e.length > 200) return send(res, 400, { error: 'Enter a real email address.' });
         if (String(b.password || '').length < 10) return send(res, 400, { error: 'Password needs at least 10 characters.' });
         if (q.user.get(e)) return send(res, 400, { error: 'That email already has an account.' });
-        const f = cleanAccess(b); if (f.error) return send(res, 400, { error: f.error });
-        db.prepare('INSERT INTO users (email,hash,role,sites,tabs,perms,name,created) VALUES (?,?,?,?,?,?,?,?)').run(e, hashPw(String(b.password)), f.role, JSON.stringify(f.sites), JSON.stringify(f.tabs), JSON.stringify(f.perms), cleanName(b.name), Date.now());
+        if (isMgr && (b.role && b.role !== 'site')) return send(res, 403, { error: 'Managers can only add site logins.' });
+        const f = cleanAccess(isMgr ? { ...b, role: 'site' } : b); if (f.error) return send(res, 400, { error: f.error });
+        if (isMgr && f.sites.some(c => !myScope.includes(c))) return send(res, 403, { error: 'You can only give a login sites that you have yourself.' });
+        if (isMgr) { f.perms = capPerms(f.perms); f.tabs = ALL_TABS.filter(t => f.perms.tabs[t] !== 'hidden'); }
+        db.prepare('INSERT INTO users (email,hash,role,sites,tabs,perms,name,created,can_pw) VALUES (?,?,?,?,?,?,?,?,?)').run(e, hashPw(String(b.password)), f.role, JSON.stringify(f.sites), JSON.stringify(f.tabs), JSON.stringify(f.perms), cleanName(b.name), Date.now(), f.role === 'admin' || b.canPassword !== false ? 1 : 0);
         if (b.avatar) setAvatar(e, b.avatar); audit(u.email, ip, 'user-add', 'users', e);
         return send(res, 200, { users: list() });
       }
       const um = /^\/users\/([^/]+)$/.exec(p); let em; try { em = um && decodeURIComponent(um[1]).toLowerCase(); } catch (e) { em = null; }
-      const row = em && q.user.get(em); if (!row) return send(res, 404, { error: 'No such account.' });
+      const row = em && q.user.get(em); if (!row || !inScope(row)) return send(res, 404, { error: 'No such account.' });
+      if (isMgr && em === u.email) return send(res, 403, { error: 'Use My profile to change your own details.' });
       const admins = () => db.prepare("SELECT COUNT(*) n FROM users WHERE role='admin' AND disabled=0").get().n;
       if (req.method === 'DELETE') {
         if (em === u.email) return send(res, 400, { error: 'You can\u2019t delete the account you are signed in with.' });
@@ -353,13 +363,18 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { users: list() });
       }
       if (req.method === 'PATCH') {
-        const b = await body(req), cur = userOf(row), f = cleanAccess({ role: b.role ?? cur.role, sites: b.sites ?? cur.sites, perms: b.perms ?? cur.perms });
+        const b = await body(req), cur = userOf(row);
+        if (isMgr && b.role && b.role !== 'site') return send(res, 403, { error: 'Managers can only look after site logins.' });
+        const f = cleanAccess({ role: isMgr ? 'site' : (b.role ?? cur.role), sites: b.sites ?? cur.sites, perms: b.perms ?? cur.perms });
         if (f.error) return send(res, 400, { error: f.error });
+        if (isMgr && f.sites.some(c => !myScope.includes(c))) return send(res, 403, { error: 'You can only give a login sites that you have yourself.' });
+        if (isMgr) { f.perms = capPerms(f.perms); f.tabs = ALL_TABS.filter(t => f.perms.tabs[t] !== 'hidden'); }
         const disabled = b.disabled === undefined ? !!row.disabled : !!b.disabled;
         if (em === u.email && (f.role !== 'admin' || disabled)) return send(res, 400, { error: 'You can\u2019t remove your own admin access or disable yourself.' });
         if (row.role === 'admin' && !row.disabled && (f.role !== 'admin' || disabled) && admins() <= 1) return send(res, 400, { error: 'That is the last admin.' });
         db.prepare('UPDATE users SET role=?, sites=?, tabs=?, perms=?, disabled=? WHERE email=?').run(f.role, JSON.stringify(f.sites), JSON.stringify(f.tabs), JSON.stringify(f.perms), disabled ? 1 : 0, em);
         if (b.name !== undefined) db.prepare('UPDATE users SET name=? WHERE email=?').run(cleanName(b.name), em);
+        if (b.canPassword !== undefined) db.prepare('UPDATE users SET can_pw=? WHERE email=?').run(f.role === 'admin' || b.canPassword ? 1 : 0, em);
         if (b.avatar !== undefined) setAvatar(em, b.avatar);
         if (b.password) { if (String(b.password).length < 10) return send(res, 400, { error: 'Password needs at least 10 characters.' }); db.prepare('UPDATE users SET hash=? WHERE email=?').run(hashPw(String(b.password)), em); }
         if (em !== u.email) kick(em);       // changed access signs that person out (not yourself)

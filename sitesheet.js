@@ -11,7 +11,7 @@ const ssToday = () => { const d = new Date(); return d.getFullYear() + '-' + Str
 const ssId = site => site + '--' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const ssMe = () => { const u = CLOUD && CLOUD.pauth && CLOUD.pauth.currentUser; return u && !u.isAnonymous ? u : null; };
 const ssCanEdit = () => axLevel('sitesheet') === 'edit';
-const ssSites = () => { const u = ssMe(); if (!u) return []; const mine = (typeof AX !== 'undefined' && AX.role === 'site') ? (AX.sites || []) : SS_ALL_SITES; return SS_ALL_SITES.filter(s => mine.includes(s)); };
+const ssSites = () => { const u = ssMe(); if (!u) return []; const mine = (typeof AX !== 'undefined' && (AX.role === 'site' || AX.role === 'manager')) ? (AX.sites || []) : SS_ALL_SITES; return SS_ALL_SITES.filter(s => mine.includes(s)); };
 const ssDay = iso => new Date(iso + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const ssShort = iso => iso ? new Date(iso + 'T12:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }) : '';
 const ssWhen = t => t ? new Date(t).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';

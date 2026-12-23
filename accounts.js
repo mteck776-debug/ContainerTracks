@@ -23,7 +23,7 @@ function renderAccounts(){
   if (!u || u.isAnonymous){ invLogin('', '👥 Accounts', 'Sign in to manage logins, or to change your own picture and password.'); return; }
   invIdle();
   if ($('#acc') && ACC.list) return;                                   // don't wipe the form while it is open
-  if (u.role === 'admin' && !ACC.list){ el.innerHTML = '<div class="panel">Loading…</div>'; accLoad(); return; }
+  if ((u.role === 'admin' || u.role === 'manager') && !ACC.list){ el.innerHTML = '<div class="panel">Loading…</div>'; accLoad(); return; }
   el.innerHTML = '<div id="acc"></div>'; accDraw();
 }
 function accAuth(u){ if (!(u && !u.isAnonymous)){ ACC.list = null; ACC.edit = null; } if (view === 'accounts') renderAccounts(); }
@@ -34,34 +34,34 @@ async function accLoad(){
 }
 const accPill = (t, c = '#e8eef7') => `<span style="background:${c};border-radius:999px;padding:2px 9px;font-size:12px;white-space:nowrap">${t}</span>`;
 function accDraw(){
-  const root = $('#acc'); if (!root) return; const me = accMe(), admin = me.role === 'admin';
+  const root = $('#acc'); if (!root) return; const me = accMe(), admin = me.role === 'admin', manage = admin || me.role === 'manager';
   const ago = t => t ? new Date(t).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'never';
   root.innerHTML = `
   <div class="panel noprint" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-    ${accAv(me, 52)}<div><h2 style="margin:0">${esc(me.name || me.email)}</h2><small class="muted">${esc(me.email)} · ${me.role === 'admin' ? 'Admin' : 'Site account'}</small></div>
+    ${accAv(me, 52)}<div><h2 style="margin:0">${esc(me.name || me.email)}</h2><small class="muted">${esc(me.email)} · ${me.role === 'admin' ? 'Admin' : me.role === 'manager' ? 'Manager' : 'Site account'}</small></div>
     <span style="flex:1"></span><button class="small" onclick="ACC.edit={self:1};accDraw()">My profile</button><button class="small" onclick="invSignOut()">Sign out</button>
   </div>
   ${admin ? `<div class="panel noprint"><b>My menu</b> <small class="muted">Untick a tab to tuck it out of your own menu. Saved with your login, so it follows you to any device; nobody else's menu changes.</small>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${AX_TABS.filter(([t]) => t !== 'sitesheet' || true).map(([t, l]) => `<label style="display:inline-flex;gap:5px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-weight:400;cursor:pointer"><input type="checkbox" ${axTucked(t) ? '' : 'checked'} onchange="axTuck('${t}',!this.checked)"> ${esc(l)}</label>`).join('')}</div></div>` : ''}
   ${ACC.err ? `<div class="panel" style="color:#b91c1c"><b>${esc(ACC.err)}</b></div>` : ''}
   ${ACC.edit ? accForm() : ''}${ACC.anonEdit ? accAnonForm() : ''}
-  ${admin ? `<div class="panel noprint"><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><h2 style="margin:0">👥 Logins</h2><span style="flex:1"></span><button class="primary" onclick="accNew()">+ New login</button></div>
+  ${manage ? `<div class="panel noprint"><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><h2 style="margin:0">👥 Logins</h2><span style="flex:1"></span><button class="primary" onclick="accNew()">+ New login</button></div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px">${accAnonCard()}${(ACC.list || []).map(x => `
       <div style="border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;gap:12px;${x.disabled ? 'opacity:.55' : ''}">
         ${accAv(x, 48)}<div style="min-width:0;flex:1">
           <div style="font-weight:700">${esc(x.name || x.email)} ${x.disabled ? accPill('Turned off', '#fee2e2') : ''}</div>
           <small class="muted" style="word-break:break-all">${esc(x.email)}</small>
-          <div style="display:flex;gap:5px;flex-wrap:wrap;margin:6px 0">${accPill(x.role === 'admin' ? 'Admin' : 'Site account', x.role === 'admin' ? '#ffe9d6' : '#e8eef7')}${x.role === 'site' ? x.sites.map(s => accPill(esc(siteName(s)))).join('') : accPill('All sites')}</div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;margin:6px 0">${accPill(x.role === 'admin' ? 'Admin' : x.role === 'manager' ? 'Manager' : 'Site account', x.role === 'admin' ? '#ffe9d6' : x.role === 'manager' ? '#efe4fb' : '#e8eef7')}${x.role !== 'admin' ? x.sites.map(s => accPill(esc(siteName(s)))).join('') : accPill('All sites')}${x.canPassword === false ? accPill('Can\u2019t set own password', '#fee2e2') : ''}</div>
           <div style="display:flex;gap:5px;flex-wrap:wrap">${x.role === 'admin' ? accPill('Everything', '#eef6ee') : AX_TABS.filter(([t]) => (x.perms.tabs[t] || 'hidden') !== 'hidden').map(([t, l]) => accPill(l + (x.perms.tabs[t] === 'view' ? ' \u{1F441}' : ''), '#eef6ee')).join('') || '<small class="muted">No screens</small>'}</div>
           <small class="muted">Last sign-in: ${ago(x.lastLogin)}</small>
         </div>
         <div style="display:flex;flex-direction:column;gap:4px"><button class="small" onclick="accEdit('${esc(x.email)}')">Edit</button></div>
-      </div>`).join('')}</div></div>` : `<div class="panel muted">Only admins can add logins or change who sees what. Ask an admin if you need access changed.</div>`}`;
+      </div>`).join('')}</div></div>` : `<div class="panel muted">Only admins and managers can add logins or change who sees what. Ask an admin if you need access changed.</div>`}`;
 }
 function accNew(){ ACC.edit = { isNew: 1, email: '', name: '', role: 'site', sites: [], perms: accPreset('station'), avatar: '', disabled: false }; ACC.anonEdit = null; accDraw(); $('#acc-email') && $('#acc-email').focus(); }
 function accEdit(email){ const x = ACC.list.find(r => r.email === email); if (!x) return; ACC.edit = JSON.parse(JSON.stringify(x)); ACC.anonEdit = null; if (!ACC.edit.perms) ACC.edit.perms = accPreset('station'); accDraw(); window.scrollTo(0, 0); }
 function accForm(){
-  const f = ACC.edit, me = accMe(), self = !!f.self, admin = me.role === 'admin';
+  const f = ACC.edit, me = accMe(), self = !!f.self, admin = me.role === 'admin', manage = admin || me.role === 'manager';
   if (self){ f.email = me.email; if (f.name === undefined) f.name = me.name || ''; if (f.avatar === undefined) f.avatar = me.avatar || ''; }
   const ck = (id, on, label, extra = '') => `<label style="font-weight:400;display:inline-flex;gap:6px;align-items:center;margin-right:12px"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} ${extra}> ${label}</label>`;
   return `<div class="panel noprint" id="acc-form" style="border:2px solid var(--accent,#f47230)"><h2 style="margin-top:0">${self ? 'My profile' : f.isNew ? 'New login' : 'Edit ' + esc(f.email)}</h2>
@@ -72,13 +72,13 @@ function accForm(){
       <div style="flex:1;min-width:280px;display:grid;gap:10px;align-content:start">
         <div><label>Email (the login)</label><input id="acc-email" value="${esc(f.email)}" ${f.isNew ? '' : 'disabled'} placeholder="name@example.com" style="width:100%" autocomplete="off"></div>
         <div><label>Name shown</label><input id="acc-name" value="${esc(f.name || '')}" placeholder="e.g. Leanne" style="width:100%" maxlength="60"></div>
-        ${self ? `<div><label>Change password</label><div style="display:grid;gap:6px"><input type="password" id="acc-cur" value="${esc(f.cur || '')}" placeholder="Current password" autocomplete="current-password"><input type="password" id="acc-pw" value="${esc(f.pw || '')}" placeholder="New password (10+ characters)" autocomplete="new-password"></div></div>`
+        ${self && me.canPassword === false ? `<div><label>Password</label><small class="muted" style="display:block">Your login can\u2019t change its own password. Ask whoever looks after your logins.</small></div>` : self ? `<div><label>Change password</label><div style="display:grid;gap:6px"><input type="password" id="acc-cur" value="${esc(f.cur || '')}" placeholder="Current password" autocomplete="current-password"><input type="password" id="acc-pw" value="${esc(f.pw || '')}" placeholder="New password (10+ characters)" autocomplete="new-password"></div></div>`
           : `<div><label>${f.isNew ? 'Password' : 'Reset password (leave empty to keep)'}</label><div style="display:flex;gap:6px"><input id="acc-pw" value="${esc(f.pw || '')}" placeholder="10+ characters" style="flex:1" autocomplete="off"><button class="small" onclick="accGen()">Make one</button></div><small class="muted">Passwords are never shown again. Tell the person it, ideally in person.</small></div>`}
       </div>
-      ${self || !admin ? '' : `<div style="flex:1;min-width:280px;display:grid;gap:10px;align-content:start">
-        <div><label>Role</label><select id="acc-role" onchange="accRole(this.value)"><option value="site" ${f.role === 'site' ? 'selected' : ''}>Site account: only the sites you tick</option><option value="admin" ${f.role === 'admin' ? 'selected' : ''}>Admin: all sites, can manage logins</option></select></div>
-        ${f.role === 'site' ? `<div><label>Sites they can see</label><div>${ACC.sites.map(s => ck('acc-s-' + s, f.sites.includes(s), siteName(s))).join('')}</div></div>` : ''}
-        ${f.role === 'site' ? `<div><label>What they can do on each screen</label>${accMatrix(f.perms, false)}</div>` : '<small class="muted">Admins can see and change everything, on every site.</small>'}
+      ${self || !manage ? '' : `<div style="flex:1;min-width:280px;display:grid;gap:10px;align-content:start">
+        ${admin ? `<div><label>Role</label><select id="acc-role" onchange="accRole(this.value)"><option value="site" ${f.role === 'site' ? 'selected' : ''}>Site account: only the sites you tick</option><option value="manager" ${f.role === 'manager' ? 'selected' : ''}>Manager: looks after the site logins for the sites you tick (not an admin)</option><option value="admin" ${f.role === 'admin' ? 'selected' : ''}>Admin: all sites, can manage everything</option></select></div>` : ''}
+        ${f.role !== 'admin' ? `<div><label>Sites they can see</label><div>${ACC.sites.map(s => ck('acc-s-' + s, f.sites.includes(s), siteName(s))).join('')}</div></div>` : ''}
+        ${f.role !== 'admin' ? `<div><label>What they can do on each screen</label>${accMatrix(f.perms, false)}${me.role === 'manager' ? '<small class="muted" style="display:block">You can only give a login screens that you have yourself.</small>' : ''}</div><div>${ck('acc-canpw', f.canPassword !== false, 'Can change their own password')}</div>` : '<small class="muted">Admins can see and change everything, on every site.</small>'}
         ${f.isNew ? '' : `<div>${ck('acc-off', f.disabled, 'Turn this login off (can\u2019t sign in)', f.email === me.email ? 'disabled' : '')}</div>`}
       </div>`}
     </div>
@@ -92,7 +92,7 @@ function accRead(){                                                 // copy the 
   const f = ACC.edit; if (!f) return;
   if ($('#acc-pw')) f.pw = $('#acc-pw').value; if ($('#acc-cur')) f.cur = $('#acc-cur').value;
   if ($('#acc-name')) f.name = $('#acc-name').value; if ($('#acc-email') && f.isNew) f.email = $('#acc-email').value;
-  if (!f.self && $('#acc-role')){ f.role = $('#acc-role').value; if (f.role === 'site') f.perms = accReadPerms(f.perms); if (f.role === 'site') f.sites = ACC.sites.filter(s => $('#acc-s-' + s) && $('#acc-s-' + s).checked); if ($('#acc-off')) f.disabled = $('#acc-off').checked; }
+  if (!f.self && ($('#acc-role') || $('#acc-matrix-managed') || $('input[name^="acc-p-"]'))){ if ($('#acc-role')) f.role = $('#acc-role').value; if (f.role !== 'admin'){ f.perms = accReadPerms(f.perms); f.sites = ACC.sites.filter(s => $('#acc-s-' + s) && $('#acc-s-' + s).checked); if ($('#acc-canpw')) f.canPassword = $('#acc-canpw').checked; } if ($('#acc-off')) f.disabled = $('#acc-off').checked; }
 }
 const accCk = (id, on, label, extra = '') => `<label style="font-weight:400;display:inline-flex;gap:6px;align-items:center;margin-right:12px"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} ${extra}> ${label}</label>`;
 function accMatrix(p, anon){
@@ -143,9 +143,9 @@ async function accSave(){
       const r = await accApi('PATCH', '/auth/me', body); Object.assign(accMe(), { name: r.user.name, avatar: r.user.avatar });
       if (ACC.list){ const x = ACC.list.find(r2 => r2.email === r.user.email); if (x) Object.assign(x, { name: r.user.name, avatar: r.user.avatar }); }
     } else if (f.isNew){
-      const r = await accApi('POST', '/users', { email: f.email, password: pw, name: f.name, role: f.role, sites: f.sites, perms: f.perms, avatar: f.avatar || '' }); ACC.list = r.users;
+      const r = await accApi('POST', '/users', { email: f.email, password: pw, name: f.name, role: f.role, sites: f.sites, perms: f.perms, canPassword: f.canPassword !== false, avatar: f.avatar || '' }); ACC.list = r.users;
     } else {
-      const body = { name: f.name, avatar: f.avatar || '', role: f.role, sites: f.sites, perms: f.perms, disabled: !!f.disabled }; if (pw) body.password = pw;
+      const body = { name: f.name, avatar: f.avatar || '', role: f.role, sites: f.sites, perms: f.perms, canPassword: f.canPassword !== false, disabled: !!f.disabled }; if (pw) body.password = pw;
       const r = await accApi('PATCH', '/users/' + encodeURIComponent(f.email), body); ACC.list = r.users;
       const mine = r.users.find(x => x.email === accMe().email); if (mine) Object.assign(accMe(), { name: mine.name, avatar: mine.avatar, tabs: mine.tabs, perms: mine.perms });
     }

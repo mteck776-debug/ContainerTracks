@@ -54,7 +54,7 @@ const bad = m => Object.assign(new Error(m), { code: 400 });
 
 function allowedSites(u) {
   if (u.role === 'admin' || u.role === 'machine') return SITES;
-  if (u.role === 'site') return SITES.filter(s => (u.sites || []).includes(s));
+  if (u.role === 'site' || u.role === 'manager') return SITES.filter(s => (u.sites || []).includes(s));
   return [];
 }
 function dimExpr(key) {

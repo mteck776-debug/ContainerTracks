@@ -2,6 +2,7 @@
 /* Self-test: starts the server on a temp data folder and checks sign-in, permissions, live updates and limits.  node test.js */
 const os = require('os'), fs = require('fs'), path = require('path');
 process.env.MRF_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'mrf-'));
+process.env.LOGIN_LIMIT = '200';   // the tests sign in a lot from one address
 process.env.NAUS_DB = path.join(process.env.MRF_DATA, 'naus.db');
 { const D = require('better-sqlite3')(process.env.NAUS_DB);
   D.exec(`CREATE TABLE tickets(_site TEXT NOT NULL, TransactionLogID TEXT NOT NULL, _date_in TEXT, _day TEXT, _first_seen TEXT, _fetched TEXT, _gone INTEGER DEFAULT 0, TicketNumber TEXT, Direction TEXT, ClientName TEXT, CarrierName TEXT, ClientOrderNumber TEXT, LicensePlate TEXT, ProductName TEXT, ProductCategory TEXT, DateIn TEXT, GrossWeight REAL, TareWeight REAL, NetWeight REAL, NettWeightTonnes REAL, TotalExTax REAL, SiteID INTEGER, PRIMARY KEY(_site, TransactionLogID))`);
@@ -143,6 +144,25 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
     ok((await call('GET', '/auth/people')).s === 401, 'people list needs a login');
   ok((await call('PUT', '/auth/menu', { token: A, body: { hidden: ['naus', 'sites', 'bogus', 'accounts', 'naus'] } })).j.hiddenTabs.join() === 'naus,sites' && (await call('GET', '/access', { token: A })).j.hiddenTabs.join() === 'naus,sites', 'admin menu: saved on the server, junk dropped, comes back with /access');
   ok((await call('PUT', '/auth/menu', { token: O, body: { hidden: ['sites'] } })).s === 403 && (await call('GET', '/access', { token: O })).j.hiddenTabs.length === 0, 'menu tucking is admin only');   }
+  { const lg2 = async em => (await call('POST', '/auth/login', { body: { email: em, password: 'a-good-password' } })).j.token;
+    const mkm = await call('POST', '/users', { token: A, body: { email: 'dan@x.com', password: 'a-good-password', role: 'manager', sites: ['CA'], perms: { tabs: { data: 'edit', sites: 'view', yard: 'edit', invoices: 'hidden' }, revenue: true, export: false } } });
+    ok(mkm.s === 200 && mkm.j.users.find(x => x.email === 'dan@x.com').role === 'manager', 'admin can make a manager');
+    const D = await lg2('dan@x.com'); ok(!!D, 'manager can sign in');
+    const dl = await call('GET', '/users', { token: D }); const em = dl.j.users.map(x => x.email);
+    ok(dl.s === 200 && em.includes('own@x.com') && !em.includes('boss@x.com') && !em.includes('ca@x.com') && !em.includes('dan@x.com') && dl.j.anon === null && dl.j.sites.join() === 'CA', 'manager only lists site logins inside their own sites');
+    ok((await call('POST', '/users', { token: D, body: { email: 'new1@x.com', password: 'a-good-password', role: 'site', sites: ['CA'], perms: { tabs: { invoices: 'edit', data: 'edit' }, revenue: true, export: true } } })).j.users.find(x => x.email === 'new1@x.com').perms.tabs.invoices === 'hidden', 'manager adds a site login, but can\u2019t hand out a screen they don\u2019t have');
+    ok((await call('GET', '/users', { token: D })).j.users.find(x => x.email === 'new1@x.com').perms.export === false, 'manager can\u2019t grant export they don\u2019t have');
+    ok((await call('POST', '/users', { token: D, body: { email: 'new2@x.com', password: 'a-good-password', role: 'site', sites: ['SF'] } })).s === 403, 'manager can\u2019t give a site they don\u2019t have');
+    ok((await call('POST', '/users', { token: D, body: { email: 'new3@x.com', password: 'a-good-password', role: 'admin' } })).s === 403 && (await call('POST', '/users', { token: D, body: { email: 'new4@x.com', password: 'a-good-password', role: 'manager', sites: ['CA'] } })).s === 403, 'manager can\u2019t make admins or managers');
+    ok((await call('PATCH', '/users/boss%40x.com', { token: D, body: { name: 'x' } })).s === 404 && (await call('PATCH', '/users/ca%40x.com', { token: D, body: { name: 'x' } })).s === 404 && (await call('DELETE', '/users/boss%40x.com', { token: D })).s === 404, 'manager can\u2019t touch admins or logins outside their sites');
+    ok((await call('PATCH', '/users/own%40x.com', { token: D, body: { role: 'admin' } })).s === 403 && (await call('PATCH', '/users/dan%40x.com', { token: D, body: { name: 'me' } })).s === 404, 'manager can\u2019t promote anyone, or edit managers');
+    ok((await call('PATCH', '/users/own%40x.com', { token: D, body: { sites: ['CA', 'SF'] } })).s === 403 && (await call('PUT', '/users/anon', { token: D, body: { perms: {} } })).s === 403, 'manager can\u2019t widen sites or change visitor access');
+    ok((await call('DELETE', '/users/new1%40x.com', { token: D })).s === 200, 'manager can delete a login they look after');
+    const pc = await call('PATCH', '/users/own%40x.com', { token: A, body: { canPassword: false } }); const O2 = await lg2('own@x.com');
+    ok(pc.s === 200 && (await call('PATCH', '/auth/me', { token: O2, body: { newPassword: 'another-good-password', password: 'a-good-password' } })).s === 403, 'a login switched to \u201ccan\u2019t change own password\u201d is refused');
+    ok((await call('GET', '/auth/me', { token: O2 })).j.user.canPassword === false, 'the login is told it can\u2019t change its password');
+    ok((await call('PATCH', '/users/own%40x.com', { token: D, body: { password: 'reset-by-the-manager-1' } })).s === 200, 'a manager can still reset it for them');
+  }
   for (let i = 0; i < 5; i++) await login('ca@x.com', 'bad' + i); ok((await login('ca@x.com')).s === 429, 'locked out after 5 wrong passwords');
   // logout
   await call('POST', '/auth/logout', { token: A }); ok((await call('GET', '/d/invoices/rates', { token: A })).s === 401, 'token dead after logout');
