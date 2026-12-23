@@ -824,7 +824,7 @@ function hCalc(h){
   const diff      = (h.actualOut!=null && predicted!=null) ? (nn != null && localNet != null ? h.actualOut + (nn - localNet) : h.actualOut) - predicted : null;
   return { truckTare, predicted, actualNet, localNet, perBale, diff };
 }
-const LEARN_LOADS = 30, LEARN_MIN_AUTO = 5;
+const LEARN_LOADS = 30, LEARN_MIN_AUTO = 1;
 /* the real average t per bale for a material, from its most recent weighed loads. A load that is matched to a naus ticket counts with the weighbridge's own net. */
 function learned(code){
   const e = [];
@@ -935,6 +935,7 @@ $('#nav').addEventListener('click', e => {
 });
 function stationOk(){ const u = typeof CLOUD !== 'undefined' && CLOUD && CLOUD.pauth && CLOUD.pauth.currentUser; return !!(u && !u.isAnonymous); }
 function render(){
+  try { if (typeof autoBales === 'function') autoBales(); } catch (e) {}   // keep ticked materials' Avg t / bale in step with the weighed loads
   if (STATION){        // nothing at all until someone has signed in
     if (typeof CLOUD === 'undefined' || !CLOUD || !CLOUD.loaded) return;
     invBind(); const ok = stationOk(); $('#nav').style.display = ok ? '' : 'none';
@@ -2704,7 +2705,7 @@ function matRows(g){
           <td class="n"><input type="number" step="0.005" value="${m.baleKg ? tv(m.baleKg,3) : ''}" placeholder="set" onchange="setMatField(${i},'baleKg',this.value${G})" style="width:90px"></td>
           <td class="n"><input type="number" value="${m.typical||''}" onchange="setMatField(${i},'typical',this.value${G})" style="width:80px"></td>
           <td class="n">${l ? `<b>${bt(l.avg)}</b> <span class="muted" title="The most recent ${LEARN_LOADS} weighed loads. A load matched to a naus ticket uses the weighbridge's own net weight.">(${l.loads} load${l.loads>1?'s':''}${l.naus ? ', ' + l.naus + ' from naus' : ''})</span> <button class="small" onclick="useLearned(${i}${G})">Use</button>` : '<span class="muted">no weigh-outs yet</span>'}
-            <div><label style="font-weight:400;font-size:12px;display:inline-flex;gap:4px;align-items:center" title="Keeps Avg t / bale in step with the last ${LEARN_LOADS} weighed loads (once there are at least ${LEARN_MIN_AUTO})"><input type="checkbox" ${m.autoBale ? 'checked' : ''} onchange="setAutoBale(${i},this.checked${G})"> Auto-update</label></div></td>
+            <div><label style="font-weight:400;font-size:12px;display:inline-flex;gap:4px;align-items:center" title="Keeps Avg t / bale in step with the last ${LEARN_LOADS} weighed loads (as soon as there is a weighed load)"><input type="checkbox" ${m.autoBale ? 'checked' : ''} onchange="setAutoBale(${i},this.checked${G})"> Auto-update</label></div></td>
           <td><select onchange="setMatField(${i},'deliveryTo',this.value${G})" style="max-width:220px">${S.deliveryLocations.some(d => locKey(d.name) === locKey(m.deliveryTo)) ? '' : `<option value="${esc(m.deliveryTo||'')}" selected>${esc(m.deliveryTo||'— choose —')}</option>`}${S.deliveryLocations.map(d => `<option value="${esc(d.name)}" ${locKey(d.name) === locKey(m.deliveryTo) ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></td>
           <td class="n">${(() => { const pr = priceFor(m.code); return pr ? `<a href="#" onclick="jumpTo('s-prices');return false" class="${pr.price < 0 ? 'neg' : ''}" style="text-decoration:none"><b>${priceText(pr, latestSheet())}</b></a><div class="muted">${esc(pr.purchaser)}</div>` : `<a href="#" class="muted" onclick="jumpTo('s-prices');return false">link a price</a>`; })()}</td>
           <td>${g === 'crs'
