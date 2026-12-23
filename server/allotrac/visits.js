@@ -1,5 +1,6 @@
 'use strict';
-/* Counts each truck's visits to the Recovery Way spot (set on the Tracker tab, stored in Firestore cleanaway/settings).
+/* Each visit also stores dn/tt = round jobs done / total on arrival (used by the Tracker to predict runs left).
+   Counts each truck's visits to the Recovery Way spot (set on the Tracker tab, stored in Firestore cleanaway/settings).
    in = first fix inside the circle; out = two fixes in a row outside. One Firestore doc per day:  cleanaway/<prefix>YYYY-MM-DD  */
 function makeCounter(db, prefix, field) {
   field = field || 'yard';      // settings field holding the spot: 'yard' = Recovery Way, 'ptsYard' = Portsmith Weighbridge (PTS)
@@ -17,7 +18,7 @@ function makeCounter(db, prefix, field) {
     trucks.forEach(t => {
       if (!t.seen || now - t.seen > 15 * 60000) return;                      // no recent signal: leave things as they are
       const inside = metres(t.lat, t.lon, y.lat, y.lon) <= (y.r || 200), open = vList.find(v => v.n === t.name && !v.out);
-      if (inside) { outCount[t.name] = 0; if (!open) { vList.push({ n: t.name, in: now, out: 0, ty: t.type || '', d: t.driver || '' }); changed = true; } }
+      if (inside) { outCount[t.name] = 0; if (!open) { vList.push({ n: t.name, in: now, out: 0, ty: t.type || '', d: t.driver || '', dn: t.done == null ? null : t.done, tt: t.total == null ? null : t.total }); changed = true; } }
       else if (open) { outCount[t.name] = (outCount[t.name] || 0) + 1; if (outCount[t.name] >= 2) { open.out = now; changed = true; } }
     });
     trucks.forEach(t => { const o = vList.find(v => v.n === t.name && !v.out); if (o && t.driver && o.d !== t.driver) { o.d = t.driver; changed = true; } });   // driver can be filled in after arrival
