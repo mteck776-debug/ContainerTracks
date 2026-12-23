@@ -47,6 +47,15 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
   ok((await call('GET', '/d/sitestats/MRF-2026-12')).s === 403, 'anon refused sitestats');
   const lst = (await call('GET', '/c/sitestats', { token: C })).j.docs; ok(lst.length === 1 && lst[0].id === 'CA-2026-12', 'collection list filtered per site');
   ok((await call('GET', '/d/sitestats/MRF-2026-12', { token: A })).s === 200, 'admin reads all sites');
+  // site day sheet items: shared by a site's logins, nobody else's
+  ok((await call('PUT', '/d/siteItems/CA--n1', { token: C, body: { data: { site: 'CA', kind: 'note', text: 'hello' } } })).s === 200, 'site login adds to its own site sheet');
+  ok((await call('PUT', '/d/siteItems/MRF--n2', { token: C, body: { data: { site: 'MRF', kind: 'note', text: 'x' } } })).s === 403, 'site login cannot write another site sheet');
+  ok((await call('PUT', '/d/siteItems/MRF--n3', { token: A, body: { data: { site: 'MRF', kind: 'todo', text: 'office' } } })).s === 200, 'admin writes any site sheet');
+  ok((await call('GET', '/d/siteItems/MRF--n3', { token: C })).s === 403, 'site login cannot read another site sheet');
+  { const l = (await call('GET', '/c/siteItems', { token: C })).j.docs; ok(l.length === 1 && l[0].id === 'CA--n1', 'collection list only holds this site'); }
+  ok((await call('GET', '/c/siteItems')).s === 403 && (await call('PUT', '/d/siteItems/CA--n9', { body: { data: { text: 'x' } } })).s === 403, 'not signed in: no site sheet at all');
+  ok((await call('PATCH', '/d/siteItems/CA--n1', { token: C, body: { data: { done: true } } })).s === 200 && (await call('GET', '/d/siteItems/CA--n1', { token: A })).j.data.done === true, 'a login can update its site items; admin sees them');
+  ok((await call('DELETE', '/d/siteItems/CA--n1', { token: C })).s === 200, 'and delete them');
   // bad input
   ok((await call('GET', '/d/secrets/x')).s === 400, 'unknown collection refused'); ok((await call('PUT', '/d/containers/..%2Fetc', { body: { data: {} } })).s === 400, 'bad id refused');
   ok((await call('PUT', '/d/containers/big', { body: { data: { x: 'a'.repeat(1.2 * 1024 * 1024) } } })).s === 413, 'huge body refused');

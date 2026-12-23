@@ -3,7 +3,7 @@
    "view only" notice, and stops saves from view-only screens.  Without the Pi data server nothing is restricted. */
 const AX = { perms: null, role: 'anon', sites: [], signedIn: false, loaded: false };
 const AX_TABS = [['daysheet', 'Day Sheet'], ['runsheet', 'Run Sheet'], ['cleanaway', 'Tracker'], ['yard', 'Containers'], ['mrflots', 'MRF Lots'], ['lots', 'CRS Lots'], ['crs', 'CRS Various'],
-  ['invoices', 'Invoices'], ['sites', 'Sites'], ['data', 'Data'], ['naus', 'naus'], ['setup', 'Setup']];       // Reports now lives inside Data (MRF loads)
+  ['invoices', 'Invoices'], ['sites', 'Sites'], ['data', 'Data'], ['sitesheet', 'Site Day Sheet'], ['naus', 'naus'], ['setup', 'Setup']];       // Reports now lives inside Data (MRF loads)
 const axLevel = t => !AX.perms || t === 'accounts' ? 'edit' : (AX.perms.tabs[t] || 'edit');
 const axRevenue = () => !AX.perms || AX.perms.revenue !== false;
 const axExport = () => !AX.perms || AX.perms.export !== false;
@@ -16,7 +16,7 @@ async function axLoad(){
   try { const j = await PI.api('GET', '/access'); AX.perms = j.perms; AX.role = j.role; AX.sites = j.sites || []; AX.signedIn = !!j.signedIn; }
   catch (e){ if (!AX.perms) return; }                       // the server can't be reached: keep what we had
   AX.loaded = true; axApply();
-  if (AX.signedIn !== was || !AX.loaded){ const first = AX.signedIn && AX.role === 'site' && AX.sites.length === 1 && axLevel('sites') !== 'hidden' ? 'sites' : null; if (first) axGo(first); }
+  if (AX.signedIn !== was || !AX.loaded){ const first = typeof STATION !== 'undefined' && STATION && AX.signedIn ? (axLevel('sitesheet') !== 'hidden' ? 'sitesheet' : 'sites') : AX.signedIn && AX.role === 'site' && AX.sites.length === 1 && axLevel('sites') !== 'hidden' ? 'sites' : null; if (first) axGo(first); }
 }
 function axApply(){
   if (!AX.perms) return;

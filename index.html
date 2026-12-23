@@ -526,6 +526,7 @@
       <button data-i="🧾" data-v="invoices">Invoices</button>
       <button data-i="🏭" data-v="sites">Sites</button>
       <button data-i="🔎" data-v="data">Data</button>
+      <button data-i="🗒️" data-v="sitesheet">Site Sheet</button>
       <button data-i="👥" data-v="accounts">Accounts</button>
       <button data-i="📊" data-v="history" style="display:none">Reports</button>
       <button data-i="🗂️" data-v="naus">naus</button>
@@ -569,14 +570,15 @@
 <script src="crs-manifests.js?v=23"></script>
 <script src="naus.js?v=4"></script>
 <script src="cleanaway.js?v=26"></script>
-<script src="pi-config.js?v=5"></script>
+<script src="pi-config.js?v=6"></script>
 <script src="piclient.js?v=8"></script>
 <script src="naus-match.js?v=1"></script>
-<script src="invoices.js?v=13"></script>
+<script src="invoices.js?v=14"></script>
 <script src="sites.js?v=9"></script>
 <script src="explorer.js?v=23"></script>
-<script src="accounts.js?v=3"></script>
-<script src="access.js?v=1"></script>
+<script src="sitesheet.js?v=1"></script>
+<script src="accounts.js?v=4"></script>
+<script src="access.js?v=2"></script>
 <script>/* stale-page guard: if a newer index.html is on the server (kiosk/yard screens stay open for days), reload once to pick it up.
    It compares every script version on the page, so any update reaches open screens within ~10 minutes. */
 (function(){ const sig = h => (h.match(/<script[^>]+src="[^"]+"/g) || []).map(x => x.replace(/^.*src="/, '').replace(/"$/, '')).filter(x => !/^https?:/.test(x)).join('|');
@@ -915,14 +917,14 @@ function render(){
     if (typeof CLOUD === 'undefined' || !CLOUD || !CLOUD.loaded) return;
     invBind(); const ok = stationOk(); $('#nav').style.display = ok ? '' : 'none';
     if (!ok){ $('#main').classList.remove('hidden'); invLogin('', '\u{1F3ED} Transfer station', 'Sign in with your site login to continue.'); return; }
-    if (!['sites', 'data'].includes(view)) view = 'sites';
+    if (!['sitesheet', 'sites', 'data', 'naus', 'accounts'].includes(view)) view = 'sitesheet';
   }
   const rs = view === 'runsheet';
   $('#main').classList.toggle('hidden', rs); $('#rs-wrap').classList.toggle('hidden', !rs);
   document.body.classList.toggle('rs-on', rs);
   rsPost(true);
   if (rs){ rsShow(); saveUI(); dsCheck(); return; }
-  ({ yard:renderYard, daysheet:renderDaySheet, lots:renderLots, mrflots:renderMrfLots, crs:renderCrs, history:() => { if (typeof EXD !== 'undefined') EXD.page = 'loads'; const b = document.querySelector('#nav [data-v=data]'); if (b) b.click(); }, naus:renderNaus, cleanaway:renderCleanaway, invoices:renderInvoices, sites:renderSites, data:renderData, accounts:renderAccounts, setup:renderSetup })[view]();
+  ({ yard:renderYard, daysheet:renderDaySheet, lots:renderLots, mrflots:renderMrfLots, crs:renderCrs, history:() => { if (typeof EXD !== 'undefined') EXD.page = 'loads'; const b = document.querySelector('#nav [data-v=data]'); if (b) b.click(); }, naus:renderNaus, cleanaway:renderCleanaway, invoices:renderInvoices, sites:renderSites, data:renderData, sitesheet:renderSiteSheet, accounts:renderAccounts, setup:renderSetup })[view]();
   if (YARD) yardLock();
   dsCheck();
   if (PENDING_SCROLL != null){ const y = PENDING_SCROLL; PENDING_SCROLL = null; requestAnimationFrame(() => scrollTo(0, y)); }
@@ -1010,10 +1012,12 @@ function yardSetup(){
 function stationSetup(){
   document.body.classList.add('yardmode');
   document.title = 'MRF Life \u00b7 Transfer station'; $('#yard-tag').textContent = 'Transfer station';
-  document.querySelectorAll('#nav button').forEach(b => { if (!['sites', 'data'].includes(b.dataset.v)) b.remove(); });
+  document.querySelectorAll('#nav button').forEach(b => { if (!['sitesheet', 'sites', 'data', 'naus', 'accounts'].includes(b.dataset.v)) b.remove(); });
+  const dsb = document.querySelector('#nav [data-v="sitesheet"]'); if (dsb) dsb.textContent = 'Day Sheet';
+  ['sitesheet', 'sites', 'data', 'naus', 'accounts'].forEach(v => { const b = document.querySelector('#nav [data-v="' + v + '"]'); if (b) b.parentNode.appendChild(b); });      // the order people see
   $('#btn-swap').remove(); $('#nav').style.display = 'none';
   window.dsCheck = () => {};
-  view = 'sites';
+  view = 'sitesheet';
 }
 function wbSetup(){
   document.body.classList.add('yardmode');
