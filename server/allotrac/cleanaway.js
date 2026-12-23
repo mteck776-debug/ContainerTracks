@@ -133,7 +133,10 @@ function start(db, E, log, headless) {
         seen: seenMs(x.positionDate), done: x.roundCompletedTasks == null ? null : +x.roundCompletedTasks, total: x.roundTotalTasks == null ? null : +x.roundTotalTasks,
         driver: ((asg[x.id] || {}).drivers || []).join(', '), round: ((asg[x.id] || {}).rounds || []).join(', ')
       }));
-      if (!rawLogged) { const q = (r.j.resources || []).find(x => x.roundTotalTasks == null || +x.roundTotalTasks === 0 || x.roundCompletedTasks == null); if (q) { rawLogged = true; const o = { ...q }; delete o.position; log('Cleanaway: a truck with no round job count, raw ECHO fields (name '+q.name+'):', JSON.stringify(o).slice(0, 900)); } }   // one-off look at what ECHO sends for recycling trucks
+      if (!rawLogged) { const q = (r.j.resources || []).find(x => /side/i.test(x.type || '') && x.position); if (q) { rawLogged = true; const o = { ...q }; delete o.position; log('Cleanaway: Sidelift raw ECHO fields (' + q.name + '):', JSON.stringify(o).slice(0, 900));
+        const d0 = new Date(), ds = d0.getFullYear() + '-' + pad2(d0.getMonth() + 1) + '-' + pad2(d0.getDate());
+        const got = await page.evaluate(async ([base, id, day]) => { const out = {}; for (const [k, u] of [['statuses', '/map/resources/' + id + '/statuses'], ['rounds', '/map/resources/' + id + '/rounds?fromDate=' + day + 'T00:00:00&toDate=' + day + 'T23:59:00']]) { try { const x = await fetch(base + u, { credentials: 'include', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } }); out[k] = x.status + ' ' + (await x.text()).slice(0, 700); } catch (e) { out[k] = 'error ' + e; } } return out; }, [BASE, q.id, ds]).catch(e => ({ err: String(e) }));
+        log('Cleanaway: Sidelift statuses/rounds:', JSON.stringify(got).slice(0, 1600)); } }   // one-off look at what ECHO sends for recycling trucks
       await doc.set({ at: Date.now(), checked: Date.now(), ok: true, error: '', trucks });
       await countVisits(trucks).catch(e => log('Cleanaway visits:', String(e.message || e).slice(0, 150)));
       await countPts(trucks).catch(e => log('PTS visits:', String(e.message || e).slice(0, 150)));
