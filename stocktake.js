@@ -4,7 +4,7 @@
      'w-YYYY-MM-DD'  { date:'YYYY-MM-DD' (the Sunday the week ends), counts:{ 'MRF|HDPE Clear': 24, … }, exprs:{ key:'22+2' }, note, by, at }
      'setup'         { groups:[ { name, lines:[…] } ] }   (the list of lines; editors can add and remove lines)
    Nothing is ever deleted from old weeks when a line is removed from the list. */
-const STK = { weeks: new Map(), setup: null, date: '', err: '', ready: false, hist: false, bales: false, baler: new Map(), balerReady: false, zero: false, timer: null, saved: '', bound: false };
+const STK = { weeks: new Map(), setup: null, date: '', err: '', ready: false, hist: false, bales: false, baler: new Map(), balerReady: false, zero: false, out: {}, timer: null, saved: '', bound: false };
 const ST_DEFAULT = [
   { name: 'MRF', lines: ['HDPE Clear', 'HDPE Colour', 'PET Clear', 'PET Colour', 'Aluminium', 'Steel', 'PP', 'DrumMuster', 'Car Bumpers', 'Fert Bags'] },
   { name: 'CRS', lines: ['Aluminium', 'PET Clear', 'PET Colour', 'HDPE', 'LPB', 'Steel'] },
@@ -69,6 +69,42 @@ function stkHead(){
 function stkSetDate(v){ if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return; const d = new Date(v + 'T12:00:00'); d.setDate(d.getDate() - d.getDay()); STK.date = stkIso(d); stkDraw(); }
 function stkWeek(n){ STK.date = stkAdd(STK.date, n); stkDraw(); }
 
+/* ---------- bales out: the week's weighbridge (naus) OUT tickets, matched to the stocktake lines ---------- */
+const STK_OUT_RULES = [   // naus product name -> stocktake line (first match wins)
+  [/^CRS\b.*(alumin|ally)/i, 'CRS|Aluminium'], [/^CRS\b.*PET.*clear/i, 'CRS|PET Clear'], [/^CRS\b.*PET.*colou?r/i, 'CRS|PET Colour'], [/^CRS\b.*HDPE/i, 'CRS|HDPE'], [/^CRS\b.*LPB/i, 'CRS|LPB'], [/^CRS\b.*steel/i, 'CRS|Steel'],
+  [/hdpe.*clear/i, 'MRF|HDPE Clear'], [/hdpe.*colou?r/i, 'MRF|HDPE Colour'], [/pet.*clear/i, 'MRF|PET Clear'], [/pet.*colou?r/i, 'MRF|PET Colour'], [/alumin/i, 'MRF|Aluminium'], [/steel/i, 'MRF|Steel'],
+  [/\bPP\b|polyprop/i, 'MRF|PP'], [/drum ?muster/i, 'MRF|DrumMuster'], [/bumper/i, 'MRF|Car Bumpers'], [/fert/i, 'MRF|Fert Bags']];
+const STK_IGNORE = /\b(OCC|MXP)\b|cardboard|mixed paper|paper|glass|cullet|blend|commercial/i;      // paper has its own Bales made view; glass is not baled
+const stkLineOf = p => { for (const [re, k] of STK_OUT_RULES) if (re.test(p)) return k; return null; };
+const stkBaleUnit = u => /bale|^ea$|^each$|^no\.?$|^unit/i.test(String(u || '').trim());
+async function stkLoadOut(date){
+  if (STK.out[date]) return; STK.out[date] = { loading: true };
+  try {
+    const from = stkAdd(date, -6), r = await stkApi('GET', '/naus/tickets?from=' + from + '&to=' + date), ix = Object.fromEntries(r.keys.map((k, i) => [k, i])), by = {}, other = {};
+    r.rows.forEach(a => { const g = k => ix[k] == null ? null : a[ix[k]]; if (!/out/i.test(g('Direction') || '')) return; const day = g('_day'); if (!day || day < from || day > date) return;
+      const p = String(g('ProductName') || ''), net = Number(g('NetWeight')) || 0, q = Number(g('Quantity')), unit = g('StockUnitSymbol');
+      const key = stkLineOf(p); if (!key){ if (!STK_IGNORE.test(p) && p){ other[p] = (other[p] || 0) + net; } return; }
+      const o = by[key] = by[key] || { t: 0, bales: 0, n: 0, tickets: 0 }; o.t += net; o.tickets++; if (stkBaleUnit(unit) && q > 0){ o.bales += q; o.n++; } });
+    STK.out[date] = { ok: true, by, other, from, to: date };
+  } catch (e){ STK.out[date] = { err: e.message || String(e) }; }
+  if (view === 'stocktake') stkDraw();
+}
+/* bales for one line: the ticket quantities when naus counts in bales, else the weight over this line's average kg per bale (set by clicking the figure) */
+function stkOutCell(key){
+  const o = STK.out[STK.date]; if (!o || o.loading) return { txt: '\u2026', n: null }; if (o.err) return { txt: '', n: null, err: o.err };
+  const b = o.by[key]; if (!b) return { txt: '<span class="muted">0</span>', n: 0 };
+  const kg = ((STK.setup && STK.setup.kgBale) || {})[key], tonnes = Math.round(b.t * 10) / 10;
+  if (b.n === b.tickets && b.bales > 0) return { txt: '<b>' + Math.round(b.bales) + '</b>', n: Math.round(b.bales), tip: b.tickets + ' tickets, ' + tonnes + ' t' };
+  if (kg > 0){ const n = Math.round(b.t * 1000 / kg); return { txt: '<b>~' + n + '</b>', n, est: true, tip: tonnes + ' t \u00f7 ' + kg + ' kg per bale (click to change)' }; }
+  return { txt: tonnes + ' t', n: null, tip: 'naus does not give a bale count for this line. Click to say how many kg an average bale is, and it will count bales.' };
+}
+function stkSetKg(key){
+  if (!stkCanEdit()) return; const cur = ((STK.setup && STK.setup.kgBale) || {})[key] || '';
+  const v = prompt('Average weight of one ' + key.split('|')[1] + ' bale, in kg?\n(naus has no bale count for it, so bales are worked out from the weight sent out. Leave blank to show tonnes.)', cur); if (v === null) return;
+  const n = v.trim() === '' ? 0 : Number(v); if (!(n >= 0) || Number.isNaN(n)) return toast('Numbers only, please');
+  const setup = JSON.parse(JSON.stringify(STK.setup || { groups: stkGroups() })); setup.groups = setup.groups && setup.groups.length ? setup.groups : stkGroups(); setup.kgBale = setup.kgBale || {}; if (n) setup.kgBale[key] = n; else delete setup.kgBale[key];
+  STK.setup = setup; stkApi('PUT', '/d/stocktakes/setup', { data: setup }).catch(e => toast('Could not save: ' + e.message)); stkDraw();
+}
 function stkCountHtml(){
   const doc = stkDoc(STK.date) || {}, prev = stkPrev(STK.date), edit = stkCanEdit(), cnt = doc.counts || {}, ex = doc.exprs || {};
   const grand = stkGroups().filter(g => !g.odd).reduce((a, g) => a + stkTotal(doc, g), 0), grandP = prev ? stkGroups().filter(g => !g.odd).reduce((a, g) => a + stkTotal(prev, g), 0) : null;
@@ -76,17 +112,20 @@ function stkCountHtml(){
   const sect = (g, gi) => `<div class="panel" style="padding:12px">
     <div class="row" style="align-items:center;margin-bottom:6px"><h3 style="margin:0">${esc(g.name)}${g.odd ? ' <span class="muted" style="font-weight:400;font-size:13px">\u2014 random bales lying around, noted so they aren\u2019t forgotten</span>' : ''}</h3><div class="spacer"></div>
       ${edit ? `<button class="small" onclick="stkAddLine(${gi})">+ Add line</button>` : ''}</div>
-    <table class="sheet" style="width:100%"><thead><tr><th style="text-align:left">Product</th><th class="n" style="width:90px">${prev ? 'Last (' + stkShort(prev.date) + ')' : 'Last'}</th><th style="width:210px;text-align:center">Count</th><th class="n" style="width:70px">Change</th></tr></thead><tbody>
+    <table class="sheet" style="width:100%"><thead><tr><th style="text-align:left">Product</th><th class="n" style="width:90px">${prev ? 'Last (' + stkShort(prev.date) + ')' : 'Last'}</th><th style="width:210px;text-align:center">Count</th><th class="n" style="width:70px">Change</th><th class="n" style="width:90px" title="Went out on naus tickets in the week">Bales out</th></tr></thead><tbody>
     ${g.lines.map((l, li) => { const k = stkKey(g.name, l), v = stkVal(doc, k), p = prev ? stkVal(prev, k) : null, shown = ex[k] != null ? ex[k] : v == null ? '' : v;
       return `<tr><td>${esc(l)}</td><td class="n muted">${p == null ? '\u2013' : p}</td>
         <td style="text-align:center;white-space:nowrap">${edit ? `<button class="small" onclick="stkStep('${esc(k).replace(/'/g, "\\'")}',-1)" tabindex="-1">\u2212</button> ` : ''}<input data-k="${esc(k)}" value="${esc(shown)}" ${edit ? '' : 'disabled'} inputmode="tel" autocomplete="off" placeholder="\u2013" style="width:80px;text-align:center;font-size:17px;font-weight:600" onchange="stkSet(this)" onfocus="this.select()">${edit ? ` <button class="small" onclick="stkStep('${esc(k).replace(/'/g, "\\'")}',1)" tabindex="-1">+</button>` : ''}</td>
-        <td class="n">${chg(v, p)}</td></tr>`; }).join('')}
-    </tbody><tfoot><tr class="tot"><td><b>Total</b></td><td class="n muted">${prev ? stkTotal(prev, g) : '\u2013'}</td><td style="text-align:center"><b>${stkTotal(doc, g)}</b></td><td class="n">${chg(stkTotal(doc, g), prev ? stkTotal(prev, g) : null)}</td></tr></tfoot></table>
+        <td class="n">${chg(v, p)}</td>${(() => { if (g.odd) return '<td></td>'; const oc = stkOutCell(k); return `<td class="n" ${oc.tip ? 'title="' + esc(oc.tip) + '"' : ''} ${oc.tip && stkCanEdit() ? 'style="cursor:pointer" onclick="stkSetKg(\'' + esc(k).replace(/'/g, "\\'") + '\')"' : ''}>${oc.txt}</td>`; })()}</tr>`; }).join('')}
+    </tbody><tfoot><tr class="tot"><td><b>Total</b></td><td class="n muted">${prev ? stkTotal(prev, g) : '\u2013'}</td><td style="text-align:center"><b>${stkTotal(doc, g)}</b></td><td class="n">${chg(stkTotal(doc, g), prev ? stkTotal(prev, g) : null)}</td><td class="n"><b>${g.odd ? '' : (() => { const ns = g.lines.map(l => stkOutCell(stkKey(g.name, l)).n); return ns.some(x => x != null) ? ns.reduce((a, x) => a + (x || 0), 0) : ''; })()}</b></td></tr></tfoot></table>
     ${edit && g.lines.length ? `<div class="muted" style="margin-top:6px;font-size:12px">Remove a line: ${g.lines.map((l, li) => `<a href="#" onclick="stkDelLine(${gi},${li});return false" style="margin-right:8px;color:inherit;opacity:.65">\u2715 ${esc(l)}</a>`).join('')}</div>` : ''}
   </div>`;
+  stkLoadOut(STK.date);
+  const oo = STK.out[STK.date] || {}, otherOut = oo.other ? Object.entries(oo.other).filter(([, t]) => t > 0).sort((x, y) => y[1] - x[1]) : [];
+  const outNote = oo.err ? `<div class="panel" style="padding:8px 12px"><b>Bales out unavailable:</b> ${esc(oo.err)} <button class="small" onclick="STK.out={};stkDraw()">Try again</button></div>` : oo.ok ? `<div class="muted" style="font-size:12.5px;margin:2px 4px 10px"><b>Bales out</b> = what left MRF on naus OUT tickets, ${stkNice(oo.from)} to ${stkNice(oo.to)}. A figure with ~ is worked out from the weight, and a figure in tonnes means no bale count is known yet \u2014 click it to set the kg per bale.${otherOut.length ? ' <b>Not matched to a line:</b> ' + otherOut.map(([p, t]) => esc(p) + ' (' + (Math.round(t * 10) / 10) + ' t)').join(', ') + '.' : ''}</div>` : '';
   return `${stkHead()}
     ${!edit ? '<div class="panel" style="padding:8px 12px"><span class="muted">View only \u2014 your login can see the stocktake but not change it.</span></div>' : ''}
-    <div class="ch-grid2" style="align-items:start">${stkGroups().map(sect).join('')}</div>
+    <div class="ch-grid2" style="align-items:start">${stkGroups().map(sect).join('')}</div>${outNote}
     <div class="panel" style="padding:12px"><div class="row" style="align-items:center;gap:14px;flex-wrap:wrap">
       <div><label>Notes for this week</label><input id="stk-note" value="${esc(doc.note || '')}" ${edit ? '' : 'disabled'} style="min-width:min(520px,80vw)" onchange="stkNote(this.value)" placeholder="Anything worth remembering about this count"></div>
       <div class="spacer"></div>
