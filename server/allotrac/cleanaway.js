@@ -118,6 +118,7 @@ function start(db, E, log, headless) {
     return out;
   }
   const seenMs = s => { if (!s) return 0; const t = /([zZ]|[+-]\d\d:?\d\d)$/.test(s) ? Date.parse(s) : Date.parse(s + '+10:00'); return isNaN(t) ? 0 : t; };   // ECHO gives Brisbane time with no zone
+  let rawLogged = false;
   async function poll() {
     if (busy) return; busy = true;
     try {
@@ -132,6 +133,7 @@ function start(db, E, log, headless) {
         seen: seenMs(x.positionDate), done: x.roundCompletedTasks == null ? null : +x.roundCompletedTasks, total: x.roundTotalTasks == null ? null : +x.roundTotalTasks,
         driver: ((asg[x.id] || {}).drivers || []).join(', '), round: ((asg[x.id] || {}).rounds || []).join(', ')
       }));
+      if (!rawLogged) { const q = (r.j.resources || []).find(x => x.roundTotalTasks == null || +x.roundTotalTasks === 0); if (q) { rawLogged = true; const o = { ...q }; delete o.position; log('Cleanaway: a truck with no round job count, raw ECHO fields:', JSON.stringify(o).slice(0, 900)); } }   // one-off look at what ECHO sends for recycling trucks
       await doc.set({ at: Date.now(), checked: Date.now(), ok: true, error: '', trucks });
       await countVisits(trucks).catch(e => log('Cleanaway visits:', String(e.message || e).slice(0, 150)));
       await countPts(trucks).catch(e => log('PTS visits:', String(e.message || e).slice(0, 150)));
