@@ -275,7 +275,10 @@ function invSet(el){
 }
 function invDel(b){ const id = b.closest('tr').dataset.id, f = invFind(id); if (!f || !confirm('Remove ticket ' + id + '?')) return; f.t.__gone = 1; INV.months[f.ym] = INV.months[f.ym].filter(x => x !== f.t); invSave(f.ym); invTable(); }
 function invAddTicket(){
-  const id = prompt('Ticket number?'); if (!id) return; if (invFind(id.trim())) return toast('That ticket is already here');
+  const id = prompt('Ticket number?'); if (!id) return; const hit = invFind(id.trim());
+  if (hit){ const mon = new Date(hit.ym + '-01T00:00').toLocaleString('en-AU', { month:'long', year:'numeric' });
+    if (invIsCrs(hit.t)) return toast('Ticket ' + id.trim() + ' is already saved in ' + mon + ' but it is a CRS ticket, so it is kept off this page');
+    INV.ym = hit.ym; INV.carrier = ''; INV.status = ''; INV.q = id.trim(); invMain(); return toast('That ticket is already here, in ' + mon + ' (opened that month)'); }
   const d = prompt('Ticket date (YYYY-MM-DD)?', INV.ym + '-01'); if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return;
   const ym = invMonthOf(d); (INV.months[ym] = INV.months[ym] || []).push(invTicket({ id: id.trim(), date: d })); INV.ym = ym; invSave(ym); invMain();
 }
