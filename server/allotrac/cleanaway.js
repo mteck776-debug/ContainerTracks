@@ -133,10 +133,15 @@ function start(db, E, log, headless) {
         seen: seenMs(x.positionDate), done: x.roundCompletedTasks == null ? null : +x.roundCompletedTasks, total: x.roundTotalTasks == null ? null : +x.roundTotalTasks,
         driver: ((asg[x.id] || {}).drivers || []).join(', '), round: ((asg[x.id] || {}).rounds || []).join(', ')
       }));
-      if (!rawLogged) { const q = (r.j.resources || []).find(x => /side/i.test(x.type || '') && x.position); if (q) { rawLogged = true; const o = { ...q }; delete o.position; log('Cleanaway: Sidelift raw ECHO fields (' + q.name + '):', JSON.stringify(o).slice(0, 900));
+      if (!rawLogged) { const q = (r.j.resources || []).find(x => /side/i.test(x.type || '') && x.position && Date.now() - seenMs(x.positionDate) < 15 * 60000); if (q) { rawLogged = true;
         const d0 = new Date(), ds = d0.getFullYear() + '-' + pad2(d0.getMonth() + 1) + '-' + pad2(d0.getDate());
-        const got = await page.evaluate(async ([base, id, day]) => { const out = {}; for (const [k, u] of [['statuses', '/map/resources/' + id + '/statuses'], ['rounds', '/map/resources/' + id + '/rounds?fromDate=' + day + 'T00:00:00&toDate=' + day + 'T23:59:00']]) { try { const x = await fetch(base + u, { credentials: 'include', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } }); out[k] = x.status + ' ' + (await x.text()).slice(0, 700); } catch (e) { out[k] = 'error ' + e; } } return out; }, [BASE, q.id, ds]).catch(e => ({ err: String(e) }));
-        log('Cleanaway: Sidelift statuses/rounds:', JSON.stringify(got).slice(0, 1600)); } }   // one-off look at what ECHO sends for recycling trucks
+        const got = await page.evaluate(async ([base, id, day]) => {
+          const get = async u => { try { const x = await fetch(base + u, { credentials: 'include', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } }); const t = await x.text(); return { st: x.status, t }; } catch (e) { return { st: 0, t: String(e) }; } };
+          const out = {}, h = await get('/map/resources/' + id + '/history?fromDate=' + day + 'T00:00:00&toDate=' + day + 'T23:59:00&positionQuality=30');
+          out.hist = h.st; try { const j = JSON.parse(h.t), ev = {}; j.forEach(p => { const k = p.event || '(none)'; ev[k] = (ev[k] || 0) + 1; }); out.points = j.length; out.events = ev; out.sample = j.filter(p => p.event).slice(0, 2); out.roundInstance = (j[j.length - 1] || {}).roundInstance; out.rid = (j[j.length - 1] || {}).roundInstanceId; } catch (e) { out.histErr = h.t.slice(0, 200); }
+          if (out.rid) for (const u of ['/map/round-instances/' + out.rid, '/map/round-instances/' + out.rid + '/tasks', '/map/round-instances/' + out.rid + '/summary', '/map/round-instances/' + out.rid + '/progress']) { const x = await get(u); out[u.split('/').slice(3).join('/')] = x.st + ' ' + x.t.slice(0, 300); }
+          return out; }, [BASE, q.id, ds]).catch(e => ({ err: String(e) }));
+        log('Cleanaway: Sidelift probe (' + q.name + '):', JSON.stringify(got).slice(0, 2500)); } }   // one-off look at what ECHO sends for recycling trucks
       await doc.set({ at: Date.now(), checked: Date.now(), ok: true, error: '', trucks });
       await countVisits(trucks).catch(e => log('Cleanaway visits:', String(e.message || e).slice(0, 150)));
       await countPts(trucks).catch(e => log('PTS visits:', String(e.message || e).slice(0, 150)));
