@@ -203,6 +203,12 @@ function accBuild(rows){      // rows: [product, customer, tonnes]
   out.forEach(o => { if (ACC_GROUPS.find(G => G.g === o.g).byCustomer) o.items.sort((a, b) => a.name.localeCompare(b.name)); });
   return { groups: out, loose: [...loose.entries()].map(([name, t]) => ({ name, t })).filter(x => x.t).sort((a, b) => b.t - a.t) };
 }
+function stAccExport(){
+  const r = stRange(SITES.period), c = SITES.accCache; if (!c || c.key !== SITES.site + r.a + r.b){ toast('Wait for the Accruals to finish loading'); return; }
+  const rows = [['MRF Accruals - net weight (t)', ''], [r.a === r.b ? r.a : r.a + ' to ' + r.b, '']], bold = [], title = [0];
+  c.res.groups.forEach(G => { rows.push(['', '']); bold.push(rows.length); rows.push([G.g, 'Net weight (t)']); G.items.forEach(x => rows.push([x.name, Math.round(x.t * 100) / 100])); });
+  downloadXlsx('MRF Accruals ' + r.a + (r.a === r.b ? '' : ' to ' + r.b) + '.xlsx', [{ name: 'Accruals', rows, widths: [40, 16], boldRows: bold, titleRows: title }]);
+}
 function stPeriod(v){      // picking a period: the Accruals tables update straight away, then the rest of the page catches up behind them
   SITES.period = v;
   const a = document.getElementById('st-acc');
@@ -238,7 +244,7 @@ function stTables(rows){
       <table class="sheet" style="width:100%"><thead><tr><th>Name</th><th></th><th style="text-align:right">Tonnes</th><th style="text-align:right">Share</th><th style="text-align:right">Tickets</th>${axRevenue() ? '<th style="text-align:right">Revenue</th>' : ''}</tr></thead><tbody>
       ${top.map(g => `<tr><td style="max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(g.name)}">${esc(g.name)}</td><td style="width:90px"><div style="height:8px;border-radius:4px;background:${col};width:${Math.max(2, g.t / mx * 100)}%"></div></td>
         <td style="text-align:right">${stT(g.t)}</td><td style="text-align:right">${tot ? (g.t / tot * 100).toFixed(1) : 0}%</td><td style="text-align:right">${g.n.toLocaleString('en-AU')}</td>${axRevenue() ? `<td style="text-align:right">${g.rev ? invMoney(g.rev) : '<span style="color:#94a3b8">–</span>'}</td>` : ''}</tr>`).join('')}</tbody></table></div>`; };
-  el.innerHTML = `<div style="display:flex;gap:6px;margin:12px 0 8px;align-items:center"><b>Breakdown</b>${[['all', 'All'], ['in', 'In'], ['out', 'Out']].concat(SITES.site === 'MRF' ? [['acc', 'Accruals']] : []).map(([v, l]) => `<button class="${v === d ? 'primary' : ''}" onclick="SITES.dir='${v}';stTables(SITES.rows)">${l}</button>`).join('')}<span style="flex:1"></span><select onchange="stPeriod(this.value)" title="Same period as the one at the top">${SITE_PERIODS.map(([v, l]) => `<option value="${v}" ${v === SITES.period ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+  el.innerHTML = `<div style="display:flex;gap:6px;margin:12px 0 8px;align-items:center"><b>Breakdown</b>${[['all', 'All'], ['in', 'In'], ['out', 'Out']].concat(SITES.site === 'MRF' ? [['acc', 'Accruals']] : []).map(([v, l]) => `<button class="${v === d ? 'primary' : ''}" onclick="SITES.dir='${v}';stTables(SITES.rows)">${l}</button>`).join('')}<span style="flex:1"></span>${d === 'acc' && SITES.site === 'MRF' ? '<button onclick="stAccExport()" title="Download these figures as an Excel file">Export to Excel</button>' : ''}<select onchange="stPeriod(this.value)" title="Same period as the one at the top">${SITE_PERIODS.map(([v, l]) => `<option value="${v}" ${v === SITES.period ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     ${d === 'acc' && SITES.site === 'MRF' ? '<div id="st-acc"><div class="stg-sub">Loading\u2026</div></div>' : `<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">${tbl('By category', group('cat'), 12)}${tbl('By product', group('prod'), 15)}</div>`}`;
   SITES.rows = rows; if (d === 'acc' && SITES.site === 'MRF') stAccruals();
 }
