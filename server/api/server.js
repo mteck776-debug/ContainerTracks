@@ -88,7 +88,7 @@ const folderKey = email => 'u-' + String(email || '').toLowerCase().replace(/[^a
 const repSites = d => Array.isArray(d.sites) && d.sites.length ? d.sites.map(String) : d.site ? [String(d.site)] : [];
 function reportOk(u, d) {                                       // read: your own personal reports, and the default (shared) ones offered to a site you have
   if (!d || u.role === 'machine') return true;
-  if (d.owner) return String(d.owner) === u.email;
+  if (d.owner) return String(d.owner) === u.email || (Array.isArray(d.sharedWith) && d.sharedWith.includes(u.email));      // yours, or its owner shared it with you (read only)
   const ss = repSites(d); return !ss.length || ss.some(x => siteScope(u).includes(x));
 }
 function reportWriteOk(u, id, d) {                              // write: a personal report only by its owner; a shared one only by an admin
@@ -299,6 +299,10 @@ const server = http.createServer(async (req, res) => {
 
     const u = identify(req); if (!u) return send(res, 401, { error: 'not signed in' });
     if (p === '/access' && req.method === 'GET') return send(res, 200, { perms: permsOf(u), role: u.role, sites: siteScope(u), signedIn: u.role !== 'anon', hiddenTabs: u.role === 'admin' ? hiddenTabsOf(u.email) : [] });
+    if (p === '/auth/people' && req.method === 'GET') {                                // names and emails of the other logins, so a folder can be shared with them
+      if (u.role === 'anon' || u.role === 'machine') return send(res, 401, { error: 'not signed in' });
+      return send(res, 200, { people: db.prepare('SELECT email,name FROM users WHERE disabled=0 AND email<>? ORDER BY name,email').all(u.email).map(r => ({ email: r.email, name: r.name || '' })) });
+    }
     if (p === '/auth/menu' && req.method === 'PUT') {                                   // an admin's own menu: which tabs to hide for themselves (menu only, permissions untouched)
       if (u.role !== 'admin') return send(res, 403, { error: 'Only admins can change their menu.' });
       const b = await body(req), list = [...new Set((Array.isArray(b.hidden) ? b.hidden : []).filter(t => ALL_TABS.includes(t) && t !== 'history'))];

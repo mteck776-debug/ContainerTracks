@@ -130,6 +130,19 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
     ok((await call('DELETE', '/users/new%40x.com', { token: A })).s === 200 && !(await call('GET', '/users', { token: A })).j.users.some(x => x.email === 'new@x.com'), 'admin removes an account');
   }
   // lockout
+  { const mu = (email, tabs) => call('POST', '/users', { token: A, body: { email, password: 'a-good-password', role: 'site', sites: ['CA'], perms: { tabs } } }), lg = async em => (await call('POST', '/auth/login', { body: { email: em, password: 'a-good-password' } })).j.token;
+    await mu('own@x.com', { data: 'edit' }); await mu('sf2@x.com', { data: 'view' });
+    const O = await lg('own@x.com'), S2 = await lg('sf2@x.com'), ck = folderKey('own@x.com');
+    await call('PUT', '/d/nausReports/' + ck + '--shr', { token: O, body: { data: { name: 'Shared one', owner: 'own@x.com', folder: 'F', sharedWith: ['sf2@x.com'] } } });
+    await call('PUT', '/d/nausReports/' + ck + '--prv', { token: O, body: { data: { name: 'Private one', owner: 'own@x.com', folder: '', sharedWith: [] } } });
+    const ids = async t => (await call('GET', '/c/nausReports', { token: t })).j.docs.map(d => d.id);
+    ok((await ids(S2)).includes(ck + '--shr') && !(await ids(S2)).includes(ck + '--prv'), 'folder sharing: the person it is shared with sees the shared report, not the private one');
+    ok((await call('PUT', '/d/nausReports/' + ck + '--shr', { token: S2, body: { data: { name: 'hijack', owner: 'own@x.com' } } })).s === 403, 'folder sharing: read only for the person it is shared with');
+    ok(!(await ids(A)).includes(ck + '--shr'), 'folder sharing: not offered to anyone else, admins included');
+    const pp = (await call('GET', '/auth/people', { token: O })).j.people; ok(pp.some(x => x.email === 'boss@x.com') && !pp.some(x => x.email === 'own@x.com'), 'people list: other logins only');
+    ok((await call('GET', '/auth/people')).s === 401, 'people list needs a login');
+  ok((await call('PUT', '/auth/menu', { token: A, body: { hidden: ['naus', 'sites', 'bogus', 'accounts', 'naus'] } })).j.hiddenTabs.join() === 'naus,sites' && (await call('GET', '/access', { token: A })).j.hiddenTabs.join() === 'naus,sites', 'admin menu: saved on the server, junk dropped, comes back with /access');
+  ok((await call('PUT', '/auth/menu', { token: O, body: { hidden: ['sites'] } })).s === 403 && (await call('GET', '/access', { token: O })).j.hiddenTabs.length === 0, 'menu tucking is admin only');   }
   for (let i = 0; i < 5; i++) await login('ca@x.com', 'bad' + i); ok((await login('ca@x.com')).s === 429, 'locked out after 5 wrong passwords');
   // logout
   await call('POST', '/auth/logout', { token: A }); ok((await call('GET', '/d/invoices/rates', { token: A })).s === 401, 'token dead after logout');
@@ -179,8 +192,5 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
     ok((await call('PUT', '/d/nausReports/multi', { token: A, body: { data: { name: 'Multi', sites: ['CA', 'SF'], defSites: ['CA'] } } })).s === 200 && (await call('GET', '/d/nausReports/multi', { token: C })).s === 200, 'default report offered to several sites');
     ok((await call('GET', '/c/nausReports', { token: A })).j.docs.length >= 4, 'admin sees the shared reports');
   }
-  { const A2 = (await login('boss@x.com')).j.token, C2 = (await login('ca@x.com')).j.token;
-  ok((await call('PUT', '/auth/menu', { token: A2, body: { hidden: ['naus', 'sites', 'bogus', 'accounts', 'naus'] } })).j.hiddenTabs.join() === 'naus,sites' && (await call('GET', '/access', { token: A2 })).j.hiddenTabs.join() === 'naus,sites', 'admin menu: saved on the server, junk dropped, comes back with /access');
-  ok((await call('PUT', '/auth/menu', { token: C2, body: { hidden: ['sites'] } })).s === 403 && (await call('GET', '/access', { token: C2 })).j.hiddenTabs.length === 0, 'menu tucking is admin only'); }
 console.log(`${pass} passed, ${fail} failed`); server.close(); db.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
