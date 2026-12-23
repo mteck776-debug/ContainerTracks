@@ -222,7 +222,7 @@ function crsHomeHtml(){
       <form class="row" onsubmit="crsLookup(event)" autocomplete="off">
         <div><label>Date</label><input type="date" id="crs-date" value="${ymd()}" required></div>
         <div><label>Carrier</label><input id="crs-carrier" list="crs-carriers" required placeholder="Choose or type"></div>
-        <div><label>Truck rego <span class="muted">(optional)</span></label><input id="crs-rego" placeholder="e.g. 123ABC" style="text-transform:uppercase;width:130px"></div>
+        <div><label>Truck rego</label><input id="crs-rego" required placeholder="e.g. 123ABC" style="text-transform:uppercase;width:130px"></div>
         <div><label>Bin no <span class="muted">(optional)</span></label><input id="crs-bin" style="width:110px"></div>
         <div><label>Location <span class="muted">(optional)</span></label><input id="crs-loc" list="crs-locs" placeholder="Choose or type"></div>
         <div><label>&nbsp;</label><button class="primary" type="submit">Open sheet</button></div>
@@ -328,7 +328,7 @@ function crsRecentItem(s){
   const sub = [s.bin && `Bin ${esc(s.bin)}`, esc(s.location), s.manifest && `Manifest ${esc(s.manifest)}`].filter(Boolean).join(' · ');
   return `<button class="crs-item" onclick="crsOpen('${s.id}')">
     <div class="crs-idate"><b>${crsD(s.date).slice(0, 5)}</b><span>${crsDay(s.date)}</span></div>
-    <div class="crs-imain"><div><b>${esc(s.carrier)}</b>${s.rego ? ` · <span class="crs-rego">${esc(s.rego)}</span>` : ''}</div>${sub ? `<div class="muted">${sub}</div>` : ''}</div>
+    <div class="crs-imain"><div><b>${esc(s.carrier)}</b> · <span class="crs-rego">${esc(s.rego)}</span></div>${sub ? `<div class="muted">${sub}</div>` : ''}</div>
     <div class="crs-ichips">${chips}<span class="crs-chip ${all ? 'crs-done' : 'crs-todo'}">${all ? '✓ All ticked' : `✓ ${sm.done}/${sm.total}`}</span>${sm.split ? `<span class="crs-chip crs-done">⚖ ${kgf(sm.net)}</span>` : sm.net != null ? `<span class="crs-chip crs-todo">⚖ not split</span>` : ''}</div>
   </button>`;
 }
@@ -357,7 +357,7 @@ function crsSearchHtml(){
       const g = crsGroupOf(e.material);
       return `<button class="crs-hit ${exact ? 'exact' : ''}" onclick='crsOpen("${s.id}", ${JSON.stringify({ material: e.material, number: crsNum(no) }).replace(/'/g, '&#39;')})'>
         <span><span class="crs-chip crs-${g}">${esc(e.material)}</span> <span class="muted">${g === 'glass' ? 'IBC' : 'Bag'}</span> <b class="${e.done ? 'crs-struck' : ''}">${mark(no)}</b>${e.done ? ' <span class="crs-chip crs-done">✓</span>' : ''}</span>
-        <span class="muted">${crsD(s.date)} · ${esc(s.carrier)}${s.rego ? ' · ' + esc(s.rego) : ''}${s.location ? ' · ' + esc(s.location) : ''}</span></button>`;
+        <span class="muted">${crsD(s.date)} · ${esc(s.carrier)} · ${esc(s.rego)}${s.location ? ' · ' + esc(s.location) : ''}</span></button>`;
     }).join('') + (res.length > 100 ? `<p class="muted">Showing the first 100 of ${res.length}.</p>` : '');
 }
 
@@ -366,7 +366,7 @@ function crsLookup(ev){
   ev.preventDefault();
   const meta = { date: $('#crs-date').value, carrier: $('#crs-carrier').value.trim(), rego: normRego($('#crs-rego').value),
     bin: $('#crs-bin').value.trim(), location: $('#crs-loc').value.trim(), manifest:'' };
-  if (!meta.date || !meta.carrier) return;
+  if (!meta.date || !meta.carrier || !meta.rego) return;
   const k = crsKey(meta), found = crsSheets().find(s => crsKey(s) === k);
   CRS_HL = null;
   if (found){ CRS_OPEN = found.id; toast(`Opened existing sheet (${Object.keys(found.e || {}).length} entries)`); }
@@ -657,7 +657,7 @@ function crsDelEntry(){
 }
 function crsDelLoad(){
   const s = crsOpenSheet(); if (!s) return;
-  if (!confirm(`Delete the whole load for ${(s.carrier + ' ' + (s.rego || '')).trim()} on ${crsD(s.date)} (${Object.keys(s.e || {}).length} entries)? This can't be undone.`)) return;
+  if (!confirm(`Delete the whole load for ${s.carrier} ${s.rego} on ${crsD(s.date)} (${Object.keys(s.e || {}).length} entries)? This can't be undone.`)) return;
   crsDeleteSheet(s.id); CRS_OPEN = null; render(); toast('Load deleted');
 }
 
@@ -693,9 +693,9 @@ function crsSaveDetails(){
   const m = crsMeta(), s = crsOpenSheet();
   const nm = { date: m.date, carrier: $('#crs-dc').value.trim(), rego: normRego($('#crs-dr').value), bin: $('#crs-db').value.trim(),
     location: $('#crs-dl').value.trim(), manifest: $('#crs-dm').value.trim(), ticket: [...document.querySelectorAll('.crs-dt')].map(i => i.value.trim()).filter(Boolean).join(', ') };
-  if (!nm.carrier){ $('#crs-derr').textContent = 'Carrier is required.'; return; }
+  if (!nm.carrier || !nm.rego){ $('#crs-derr').textContent = 'Carrier and truck rego are required.'; return; }
   const other = crsSheets().find(x => x !== s && crsKey(x) === crsKey(nm));
-  if (other){ $('#crs-derr').textContent = `There's already a sheet for ${(nm.carrier + ' ' + nm.rego).trim()} on ${crsD(nm.date)} with those details. Open that one instead.`; return; }
+  if (other){ $('#crs-derr').textContent = `There's already a sheet for ${nm.carrier} ${nm.rego} on ${crsD(nm.date)} with those details. Open that one instead.`; return; }
   if (s) crsPatch(s.id, { carrier: nm.carrier, rego: nm.rego, bin: nm.bin, location: nm.location, manifest: nm.manifest, ticket: nm.ticket });
   else Object.assign(CRS_OPEN.draft, nm);
   if (s && window.manShareTicket) manShareTicket(s, nm.ticket);      // already ticked against manifests: pass the ticket on
@@ -761,7 +761,7 @@ function crsExportSheet(){
     [], ['Totals', 'Count', 'Weight (kg)'], ...totals.map(([m, n]) => { const sp = crsSplit(s), x = sp.rows.find(r => r.id === m);
       return [m, n, m === 'Glass' ? (sp.glassKg || '') : x && x.kg != null ? x.kg : '']; }),
     ['Net weight (kg)', '', s.net == null ? '' : s.net]];
-  window.downloadXlsx(crsSafe(`${s.date} ${s.carrier} ${s.rego || ''}`.trim() + '.xlsx'), [{ name:'Sheet', rows, widths:[16, 16, 12, 12, 10, 14], titleRows:[0], boldRows:[6, 8 + es.length] }]);
+  window.downloadXlsx(crsSafe(`${s.date} ${s.carrier} ${s.rego}.xlsx`), [{ name:'Sheet', rows, widths:[16, 16, 12, 12, 10, 14], titleRows:[0], boldRows:[6, 8 + es.length] }]);
 }
 
 /* ---------- one-time import from the old CRS Intake app ---------- */
