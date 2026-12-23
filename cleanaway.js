@@ -176,7 +176,7 @@ function cleanawayDrawList(){
       <div style="font-size:13px;margin-top:2px">${st.label}${t.street ? ' · ' + esc(t.street) : ''}</div>
       ${t.driver ? `<div style="font-size:12px;color:#334155">${esc(t.driver)}${CL_SRC !== 'mams' || t.loggedOn === undefined ? '' : ` <span style="color:${t.loggedOn ? '#16a34a' : '#9ca3af'}">${t.loggedOn ? '● logged on' : '○ logged off'}</span>`}${t.round ? ` <span style="color:#64748b">· ${esc(t.round)}</span>` : ''}</div>` : ''}
       ${t.job ? `<div style="font-size:12px;color:#64748b">${esc(t.job)}</div>` : ''}
-      ${t.total ? `<div style="font-size:12px;color:#64748b">Round ${t.done ?? 0} / ${t.total} jobs</div>` : ''}${FM && st.k !== 'stale' ? cleanawayFcHtml(cleanawayForecast(t, FM)) : ''}</div>`;
+      ${t.total ? `<div style="font-size:12px;color:#64748b">Round ${t.done ?? 0} / ${t.total} jobs</div>` : ''}${FM && st.k !== 'stale' ? cleanawayFcHtml(cleanawayForecast(t, FM), t) : ''}</div>`;
   }).join('') : `<p style="color:#64748b">${CLEAN.at ? (cleanawayRecyOn() ? 'No trucks are on a recycling round right now.' : WB ? 'No trucks are on a Refuse round right now.' : 'No trucks to show.') : 'No positions yet.'}</p>`;
   const rb = document.getElementById('cl-recybox'); if (rb && cleanawayRecyOn()) rb.innerHTML = cleanawayRecyBtn();
 }
@@ -205,7 +205,8 @@ function cleanawayModel(){
   return { truck: n => (by[n] && by[n].length >= 3 ? mk(by[n]) : null), type: k => (ty[k] && ty[k].length >= 5 ? mk(ty[k]) : null), today };
 }
 function cleanawayForecast(t, M){
-  if (!clFcOn() || !(t.total > 0) || t.done == null) return null;
+  if (!clFcOn()) return null;
+  if (!(t.total > 0) || t.done == null) return { none: true };
   const remaining = Math.max(0, t.total - t.done);
   if (!remaining) return { fin: true };
   const m = M.truck(t.name) || M.type(t.type || ''); if (!m || !m.cap || !m.mpt) return { learning: true, remaining };
@@ -214,15 +215,19 @@ function cleanawayForecast(t, M){
   const next = Math.min(remaining, toFill), rest = remaining - next, now = Date.now();
   let drive = 0; if (CLEAN.yard && t.lat != null){ const R = 6371000, r = x => x * Math.PI / 180, dl = r(CLEAN.yard.lat - t.lat), dg = r(CLEAN.yard.lon - t.lon), h = Math.sin(dl / 2) ** 2 + Math.cos(r(t.lat)) * Math.cos(r(CLEAN.yard.lat)) * Math.sin(dg / 2) ** 2; drive = 2 * R * Math.asin(Math.sqrt(h)) * 1.4 / 1000 / 30 * 60; }   // road ≈ 1.4 × straight line at ~30 km/h
   const runs = open ? Math.ceil(remaining / m.cap) : 1 + Math.ceil(rest / m.cap);
-  return { runs, next: open ? null : now + Math.max(next * m.mpt, drive) * 60000, fin: false, end: now + (remaining * m.mpt + (open ? 0 : drive)) * 60000, since, cap: Math.round(m.cap), n: m.n, remaining, inYard: !!open };
+  const tips = ((CLEAN.visits || {})[M.today] || []).filter(v => v.n === t.name).length, runNo = open ? Math.max(1, tips) : tips + 1;
+  return { runNo, runTot: Math.max(runNo, tips + runs), runs, next: open ? null : now + Math.max(next * m.mpt, drive) * 60000, fin: false, end: now + (remaining * m.mpt + (open ? 0 : drive)) * 60000, since, cap: Math.round(m.cap), n: m.n, remaining, inYard: !!open };
 }
 const clHM = ms => new Date(ms).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', hour12: true }).replace(' ', '').toLowerCase();
-function cleanawayFcHtml(f){
+function cleanawayFcHtml(f, t){
   if (!f) return '';
-  if (f.learning) return `<div style="font-size:12px;color:#64748b" title="Needs a few days of MRF visits that record jobs done">Runs left: still learning this truck's pattern</div>`;
-  if (f.fin) return `<div style="font-size:12px;color:#16a34a">Round finished</div>`;
+  const box = inner => `<div style="margin-top:6px;padding:6px 8px;background:#f1f5f9;border-radius:6px;font-size:12px">${inner}</div>`;
+  if (f.none) return box(`<span style="color:#64748b">No round job count from ECHO for this truck, so no prediction</span>`);
+  const pct = Math.max(0, Math.min(100, Math.round(100 * (t.done || 0) / (t.total || 1)))), bar = (c) => `<div style="height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;margin:4px 0"><div style="width:${pct}%;height:100%;background:${c}"></div></div>`;
+  if (f.fin) return box(`<b style="color:#16a34a">Round finished</b>${bar('#16a34a')}<span style="color:#64748b">${t.done} / ${t.total} jobs</span>`);
+  if (f.learning) return box(`<span style="color:#64748b" title="Needs a few days of MRF visits that record jobs done">Run: still learning this truck's pattern</span>${bar('#94a3b8')}<span style="color:#64748b">${pct}% · ${t.done} / ${t.total} jobs</span>`);
   const tip = `Typical load about ${f.cap} jobs (from ${f.n} past runs); ${f.since} jobs since the last tip. Estimate only.`;
-  return `<div style="font-size:12px;color:#1d4ed8;font-weight:600" title="${tip}">≈ ${f.runs} run${f.runs === 1 ? '' : 's'} left${f.next ? ' · next MRF ~' + clHM(f.next) : ' · tipping now'} · round done ~${clHM(f.end)}</div>`;
+  return box(`<div style="display:flex;justify-content:space-between;gap:8px" title="${tip}"><b style="color:#1d4ed8">Run ${f.runNo} / ${f.runTot}</b><span>${f.next ? 'MRF ~<b>' + clHM(f.next) + '</b>' : '<b>At MRF now</b>'}</span></div>${bar('#1d4ed8')}<div style="display:flex;justify-content:space-between;gap:8px;color:#475569"><span>${pct}% · ${t.done} / ${t.total} jobs</span><span>Done ~<b>${clHM(f.end)}</b></span></div>`);
 }
 function cleanawayVT(k){ CL_VT = k; cleanawayDrawVisits(); }
 function cleanawayDrawVisits(){
