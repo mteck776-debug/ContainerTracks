@@ -171,18 +171,67 @@ function stChart(rows, r){
   });
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;margin-top:6px" role="img" aria-label="Tonnes in and out">${g}${bars}</svg>`;
 }
+/* ---- Accruals (MRF): net weight per product in fixed groups, for the period picked at the top. No charts. ---- */
+const ACC_GROUPS = [
+  { g: 'Metals', lines: [['Outgoing Aluminum Cans', /outgoing\s+alumin(i)?um\s+cans/i], ['Outgoing Steel Cans', /outgoing\s+steel\s+cans/i]] },
+  { g: 'Fibre', lines: [['Outgoing Cardboard Only OCC', /outgoing\s+cardboard\s+only\s+occ/i], ['Outgoing Mixed Paper', /outgoing\s+mixed\s+paper/i]] },
+  { g: 'HDPE', lines: [['Outgoing HDPE Clear', /outgoing\s+hdpe\s+clear/i], ['Outgoing HDPE Colour', /outgoing\s+hdpe\s+colou?r/i]] },
+  { g: 'PP, DrumMUSTER, Car Bumpers', lines: [['Outgoing PP', /outgoing\s+pp\b/i], ['Outgoing DrumMUSTER Plastic', /outgoing\s+drum\s*muster\s+plastic/i], ['Outgoing Bumper Bars', /outgoing\s+bumper/i]] },
+  { g: 'PET', lines: [['Outgoing PET Clear', /outgoing\s+pet\s+clear/i], ['Outgoing PET Colour', /outgoing\s+pet\s+colou?r/i]] },
+  { g: 'Commercial - Large', prod: /incoming\s+recycling|incoming\s+cairns\s+airport/i, cust: [['JJ Richards & Sons Pty Ltd', 'jjrichardsandsons'], ['Cleanaway Pty Ltd', 'cleanaway']] },
+  { g: 'Glass', lines: [['CRS Crushed Glass', /crs\s+crushed\s+glass/i], ['MRF Crushed Glass', /mrf\s+crushed\s+glass/i]] },
+  { g: 'Commercial - Small', prod: /incoming\s+recycling/i, cust: [['Cairns Recycling', 'cairnsrecycling'], ['North Qld Recycling Agents', 'northqldrecyclingagents']] },
+  { g: 'Councils', byCustomer: true, products: ['Cassowary Coast Domestic Recycling', 'Cassowary Coast Recycling Rejection', 'Douglas Kerbside Commercial Recycling', 'Douglas Kerbside Domestic Recycling', 'Mareeba Recycling', 'Tablelands Kerbside Domestic Recycling', 'Transfer Cow Bay Recycling', 'Transfer Killaloe Recycling', 'Transfer Kuranda Recycling'] }
+];
+const accN = s => String(s || '').toLowerCase().replace(/aluminum/g, 'aluminium').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+const accC = s => accN(s).replace(/\b(pty|ltd|limited)\b/g, '').replace(/\s+/g, '');
+const accT = n => (+n || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function accBuild(rows){      // rows: [product, customer, tonnes]
+  const out = ACC_GROUPS.map(G => ({ g: G.g, items: G.lines ? G.lines.map(l => ({ name: l[0], t: 0 })) : G.cust ? G.cust.map(c => ({ name: c[0], t: 0 })) : [] })), loose = new Map();
+  rows.forEach(([prod, cust, t]) => {
+    let hit = false;
+    ACC_GROUPS.forEach((G, gi) => {
+      if (hit) return;
+      if (G.lines){ const i = G.lines.findIndex(l => l[1].test(prod || '')); if (i >= 0){ out[gi].items[i].t += t; hit = true; } }
+      else if (G.cust){ const i = G.cust.findIndex(c => accC(cust).startsWith(c[1])); if (i >= 0 && G.prod.test(prod || '')){ out[gi].items[i].t += t; hit = true; } }
+      else if (G.byCustomer && G.products.some(x => accN(x) === accN(prod))){ const k = accC(cust), it = out[gi].items.find(x => x.k === k); if (it) it.t += t; else out[gi].items.push({ name: cust || '(no customer)', k, t }); hit = true; }
+    });
+    if (!hit && /outgoing/i.test(prod || '')) loose.set(prod, (loose.get(prod) || 0) + t);
+  });
+  out.forEach(o => { if (ACC_GROUPS.find(G => G.g === o.g).byCustomer) o.items.sort((a, b) => a.name.localeCompare(b.name)); });
+  return { groups: out, loose: [...loose.entries()].map(([name, t]) => ({ name, t })).filter(x => x.t).sort((a, b) => b.t - a.t) };
+}
+async function stAccruals(){
+  const el = () => document.getElementById('st-acc'); if (!el()) return;
+  const r = stRange(SITES.period), tok = SITES.accTok = (SITES.accTok || 0) + 1, key = SITES.site + r.a + r.b;
+  try {
+    let res = SITES.accCache && SITES.accCache.key === key && Date.now() - SITES.accCache.at < 60000 ? SITES.accCache.res : null;
+    if (!res){
+      const q = await PI.api('POST', '/naus/query', { sites: [SITES.site], from: r.a, to: r.b, groupBy: ['ProductName', 'ClientName'], measures: [{ fn: 'sum', col: 'NettWeightTonnes' }], limit: 10000 });
+      res = accBuild(q.rows.map(a => [a[0], a[1], +a[2] || 0])); SITES.accCache = { key, at: Date.now(), res };
+    }
+    if (tok !== SITES.accTok || !el()) return;
+    const card = G => `<div class="panel" style="padding:0;min-width:300px;flex:1 1 300px;max-width:520px"><div style="padding:10px 12px;font-weight:700;background:#f1f5f9;border-radius:10px 10px 0 0">${esc(G.g)}</div>
+      <table class="sheet" style="width:100%"><thead><tr><th>Product name</th><th style="text-align:right">Net weight (t)</th></tr></thead><tbody>
+      ${G.items.length ? G.items.map(x => `<tr><td>${esc(x.name)}</td><td style="text-align:right">${accT(x.t)}</td></tr>`).join('') : '<tr><td colspan="2" style="color:#94a3b8">Nothing in this period</td></tr>'}
+      <tr style="font-weight:700"><td>Total</td><td style="text-align:right">${accT(G.items.reduce((a, x) => a + x.t, 0))}</td></tr></tbody></table></div>`;
+    el().innerHTML = `<div style="color:var(--muted);font-size:13px;margin-bottom:8px">Net weight in tonnes, ${r.a === r.b ? invDateLabel(r.a) : invDateLabel(r.a) + ' to ' + invDateLabel(r.b)} ${r.b.slice(0, 4)} (change the period at the top)</div>
+      <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start">${res.groups.map(card).join('')}</div>
+      ${res.loose.length ? `<div class="panel" style="margin-top:12px"><b>Outgoing products not in any group</b> <small style="color:var(--muted)">not counted above, check these for accruals</small><table class="sheet" style="width:100%;margin-top:6px"><tbody>${res.loose.map(x => `<tr><td>${esc(x.name)}</td><td style="text-align:right">${accT(x.t)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+  } catch (e){ if (el()) el().innerHTML = `<div class="stg-sub">Accruals need the Reports screen on your login (${esc(e && e.message ? e.message : 'no access')}).</div>`; }
+}
 function stTables(rows){
   const el = document.getElementById('st-tables'); if (!el) return;
-  const d = SITES.dir, f = rows.filter(x => d === 'all' || x.dir === d.toUpperCase()), col = d === 'out' ? SITE_OUT : d === 'in' ? SITE_IN : '#667085';
+  const d = SITES.dir === 'acc' && SITES.site !== 'MRF' ? 'all' : SITES.dir, f = rows.filter(x => d === 'all' || x.dir === d.toUpperCase()), col = d === 'out' ? SITE_OUT : d === 'in' ? SITE_IN : '#667085';
   const group = k => { const m = new Map(); f.forEach(x => { const g = m.get(x[k]) || { name: x[k] || '(none)', t: 0, n: 0, rev: 0 }; g.t += x.t; g.n += x.n; g.rev += x.rev; m.set(x[k], g); }); return [...m.values()].sort((a, b) => b.t - a.t); };
   const tbl = (title, list, max) => { const top = list.slice(0, max), mx = Math.max(1e-9, ...top.map(g => g.t)), tot = list.reduce((s, g) => s + g.t, 0);
     return `<div class="panel" style="padding:0;overflow:auto;flex:1;min-width:360px"><div style="padding:10px 12px;font-weight:600">${title} <small style="font-weight:400;color:var(--muted)">${list.length > max ? 'top ' + max + ' of ' + list.length : list.length}</small></div>
       <table class="sheet" style="width:100%"><thead><tr><th>Name</th><th></th><th style="text-align:right">Tonnes</th><th style="text-align:right">Share</th><th style="text-align:right">Tickets</th>${axRevenue() ? '<th style="text-align:right">Revenue</th>' : ''}</tr></thead><tbody>
       ${top.map(g => `<tr><td style="max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(g.name)}">${esc(g.name)}</td><td style="width:90px"><div style="height:8px;border-radius:4px;background:${col};width:${Math.max(2, g.t / mx * 100)}%"></div></td>
         <td style="text-align:right">${stT(g.t)}</td><td style="text-align:right">${tot ? (g.t / tot * 100).toFixed(1) : 0}%</td><td style="text-align:right">${g.n.toLocaleString('en-AU')}</td>${axRevenue() ? `<td style="text-align:right">${g.rev ? invMoney(g.rev) : '<span style="color:#94a3b8">–</span>'}</td>` : ''}</tr>`).join('')}</tbody></table></div>`; };
-  el.innerHTML = `<div style="display:flex;gap:6px;margin:12px 0 8px;align-items:center"><b>Breakdown</b>${[['all', 'All'], ['in', 'In'], ['out', 'Out']].map(([v, l]) => `<button class="${v === d ? 'primary' : ''}" onclick="SITES.dir='${v}';stTables(SITES.rows)">${l}</button>`).join('')}</div>
-    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">${tbl('By category', group('cat'), 12)}${tbl('By product', group('prod'), 15)}</div>`;
-  SITES.rows = rows;
+  el.innerHTML = `<div style="display:flex;gap:6px;margin:12px 0 8px;align-items:center"><b>Breakdown</b>${[['all', 'All'], ['in', 'In'], ['out', 'Out']].concat(SITES.site === 'MRF' ? [['acc', 'Accruals']] : []).map(([v, l]) => `<button class="${v === d ? 'primary' : ''}" onclick="SITES.dir='${v}';stTables(SITES.rows)">${l}</button>`).join('')}</div>
+    ${d === 'acc' && SITES.site === 'MRF' ? '<div id="st-acc"><div class="stg-sub">Loading\u2026</div></div>' : `<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">${tbl('By category', group('cat'), 12)}${tbl('By product', group('prod'), 15)}</div>`}`;
+  SITES.rows = rows; if (d === 'acc' && SITES.site === 'MRF') stAccruals();
 }
 function stTip(){
   const tip = document.getElementById('st-tip'), ch = document.getElementById('st-chart'); if (!tip || !ch) return;
