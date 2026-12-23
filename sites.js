@@ -4,7 +4,9 @@
      rows = [day, direction IN/OUT, category, product, tickets, tonnes, revenue ex tax].
    - Same email + password sign-in and allow-list as the Invoices tab (revenue is on it), see firestore.rules.
    =========================================================================== */
-const SITES = { site: 'MRF', period: 'm0', dir: 'all', cache: {}, err: '', busy: 0, ok: null };
+const SITES = { site: 'MRF', period: 'm0', dir: 'all', cache: {}, err: '', busy: 0, ok: null, rwf: (() => { try { return localStorage.getItem('mrf:sites-rwf') === '1'; } catch (e) { return false; } })() };      // RWF products are left out unless this is switched on
+const stIsRwf = n => /rwf/i.test(String(n || ''));
+function stRwf(on){ SITES.rwf = !!on; try { localStorage.setItem('mrf:sites-rwf', on ? '1' : '0'); } catch (e) {} stDraw(); }
 const SITE_LIST = [['MRF', 'Materials Recovery Facility'], ['CA', 'Portsmith Transfer Station'], ['SF', 'Smithfield Transfer Station'], ['GV', 'Gordonvale Transfer Station'], ['BB', 'Babinda Transfer Station']];
 const SITE_PERIODS = [['d0', 'Today'], ['d1', 'Yesterday'], ['w0', 'This week'], ['m0', 'This month'], ['m1', 'Last month'], ['q', 'Last 3 months'], ['fy', 'This financial year'], ['y12', 'Last 12 months']];
 const SITE_IN = '#257de0', SITE_OUT = '#f47230';
@@ -67,11 +69,11 @@ async function stDraw(){
   const head = () => `<div class="panel" style="padding:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">🏭 Sites <small style="font-weight:400;color:var(--muted)">figures from naus</small></h2><span style="flex:1"></span>
       ${window.accAvatarHTML ? accAvatarHTML(stMe(), 28) : ''}<small style="color:var(--muted)">${esc(stMe().name || stMe().email)}</small><button onclick="SITES.cache={};stDraw()">Refresh</button><button onclick="invSignOut()">Sign out</button></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${SITE_LIST.filter(([c]) => SITES.ok.includes(c)).map(([c, n]) => `<button class="${c === site ? 'primary' : ''}" onclick="SITES.site='${c}';stDraw()" title="${esc(n)}">${siteName(c)}</button>`).join('')}
-      <span style="flex:1"></span><select onchange="SITES.period=this.value;stDraw()">${SITE_PERIODS.map(([v, l]) => `<option value="${v}" ${v === period ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <span style="flex:1"></span><label style="display:inline-flex;gap:6px;align-items:center;font-weight:400;cursor:pointer;margin-right:8px" title="Products with RWF in the name are left out of every figure on this page unless this is ticked"><input type="checkbox" ${SITES.rwf ? 'checked' : ''} onchange="stRwf(this.checked)"> Include RWF products</label><select onchange="SITES.period=this.value;stDraw()">${SITE_PERIODS.map(([v, l]) => `<option value="${v}" ${v === period ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     <div style="margin-top:6px;color:var(--muted);font-size:13px">${esc(SITE_LIST.find(x => x[0] === site)[1])} · ${r.a === r.b ? invDateLabel(r.a) + ' ' + r.a.slice(0, 4) : invDateLabel(r.a) + ' to ' + invDateLabel(r.b) + ' ' + r.b.slice(0, 4)}</div></div>`;
   root.innerHTML = head() + '<div class="panel">Loading…</div>';
   let rows, prev;
-  try { [rows, prev] = await Promise.all([stRows(site, r.a, r.b), stRows(site, pa, pb)]); }
+  try { [rows, prev] = (await Promise.all([stRows(site, r.a, r.b), stRows(site, pa, pb)])).map(l => SITES.rwf ? l : l.filter(x => !stIsRwf(x.prod))); }
   catch (e){
     if (tok !== SITES.busy) return;
     const perm = e && e.code === 'permission-denied';
@@ -143,8 +145,9 @@ async function stRecent(site, tok){
   const el = () => tok === SITES.busy ? document.getElementById('st-recent') : null;
   try {
     const to = stIso(new Date()), from = stIso(new Date(Date.now() - 14 * 864e5));
-    const r = await PI.api('POST', '/naus/query', { sites: [site], from, to, cols: ['DateIn', 'Direction', 'ProductName', 'NettWeightTonnes', 'TicketNumber'], limit: 6 });
+    const r = await PI.api('POST', '/naus/query', { sites: [site], from, to, cols: ['DateIn', 'Direction', 'ProductName', 'NettWeightTonnes', 'TicketNumber'], limit: 30 });
     const ix = Object.fromEntries(r.keys.map((k, i) => [k, i])); if (!el()) return;
+    r.rows = r.rows.filter(a => SITES.rwf || !stIsRwf(a[ix.ProductName])).slice(0, 6);
     el().innerHTML = r.rows.length ? r.rows.map(a => { const out = /out/i.test(a[ix.Direction] || ''), t = +a[ix.NettWeightTonnes] || 0;
       return `<div class="stg-row"><div class="stg-when">${esc(stAgo(a[ix.DateIn]))}</div><div class="stg-pip" style="background:${out ? SITE_OUT : SITE_IN}" title="${out ? 'Out' : 'In'}">${out ? '\u2191' : '\u2193'}</div><div style="min-width:0;flex:1"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(a[ix.ProductName] || '')}">${esc(a[ix.ProductName] || 'Ticket')}</div><div class="stg-sub">${stT(t)} \u00B7 ticket ${esc(a[ix.TicketNumber] || '')}</div></div></div>`; }).join('') : '<div class="stg-sub">No tickets in the last two weeks.</div>';
   } catch (e){ if (el()) el().innerHTML = '<div class="stg-sub">Recent tickets need the Reports screen on your login.</div>'; }
