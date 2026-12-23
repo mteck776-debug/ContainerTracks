@@ -52,9 +52,17 @@ function exAutoOpen(){       // a login that has one site opens that site's defa
   const d = EXD.saved.map(exNorm).find(r => !r.owner && r.defSites.includes(u.sites[0])); if (d && !EXD.active){ EXD.cfg = Object.assign(exDefault(), JSON.parse(JSON.stringify(d.cfg))); EXD.active = d.id; }
 }
 function exPage(p){ EXD.page = p; $('#main').innerHTML = ''; renderData(); }
-window.exSwitchHTML = () => !exLoadsOk() ? '' : `<div class="panel noprint" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px"><b>\u{1F4CA} Reports</b>
-  <button class="small ${EXD.page === 'loads' ? '' : 'primary'}" onclick="exPage('tickets')">Ticket reports <small>(all sites)</small></button>
-  <button class="small ${EXD.page === 'loads' ? 'primary' : ''}" onclick="exPage('loads')" title="Yard loads matched with weighbridge tickets: MRF only">MRF loads <small>(MRF)</small></button></div>`;
+/* the one banner across the top: title, the Ticket reports / MRF loads pills, and the account buttons on the right */
+window.exBanner = (focusBtn) => {
+  const u = CLOUD && CLOUD.pauth ? CLOUD.pauth.currentUser : null, loads = typeof exLoadsOk === 'function' && exLoadsOk();
+  const fb = focusBtn ? `<button class="small" onclick="exFocus(${!EXD.focus})" title="${EXD.focus ? 'Bring back the filters and settings' : 'Hide everything except the saved report buttons and the result'}">${EXD.focus ? '\u2699 Show settings' : '\u{1F441} Reports only'}</button>` : '';
+  const nr = focusBtn ? `<button class="small" onclick="exReset()">New report</button>` : '';
+  return `<div class="panel noprint" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px"><b style="font-size:17px">\u{1F4CA} Reports</b>
+  ${loads ? `<button class="small ${EXD.page === 'loads' ? '' : 'primary'}" onclick="exPage('tickets')">Ticket reports <small>(all sites)</small></button>
+  <button class="small ${EXD.page === 'loads' ? 'primary' : ''}" onclick="exPage('loads')" title="Yard loads matched with weighbridge tickets: MRF only">MRF loads <small>(MRF)</small></button>` : ''}
+  <span style="flex:1"></span>${fb}${nr}<button class="small" onclick="invSignOut()">Sign out</button>${window.accAvatarHTML && u ? accAvatarHTML(u, 30) : ''}</div>`;
+};
+window.exSwitchHTML = () => exBanner(false);
 function dataAuth(u){ if (!(u && !u.isAnonymous)){ EXD.meta = null; EXD.res = null; EXD.saved = []; EXD.folders = {}; EXD.active = ''; EXD.autoDone = false; } if (view === 'data') renderData(); }
 function renderData(){
   const el = $('#main');
@@ -106,11 +114,8 @@ function exDraw(){
   const chips = (list, sel, fn) => list.map(([v, l]) => `<button class="small ${sel.includes(v) ? 'primary' : ''}" onclick="${fn}('${v}')">${esc(l)}</button>`).join(' ');
   const dimOpts = [['', '(none)'], ...Object.entries(EX_DIMS), ...all.filter(([k]) => !(k in EX_DIMS))];
   root.innerHTML = `
+  ${exBanner(true)}
   <div ${EXD.focus ? 'hidden' : ''}>
-  <div class="panel noprint" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-    <h2 style="margin:0">📊 Reports</h2>
-  </div>
-  ${exSwitchHTML()}
   ${EXD.pts ? exPtsHTML() : ''}
   </div>
   ${exSavedPanel()}
@@ -277,10 +282,7 @@ function exSavedPanel(){
       ${loose.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 0 4px">${loose.map(chip).join(' ')}</div>` : ''}</div>`;
   };
   const body = section('Default reports', shared, true, me.role === 'admin') + section('My reports', mine, false, axLevel('data') === 'edit');
-  const u = CLOUD.pauth.currentUser;
-  const acct = `<button class="small" onclick="exReset()">New report</button><button class="small" onclick="invSignOut()">Sign out</button>${window.accAvatarHTML && u ? accAvatarHTML(u, 30) : ''}`;
-  const fb = `<span style="float:right;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end"><button class="small" onclick="exFocus(${!EXD.focus})" title="${EXD.focus ? 'Bring back the filters and settings' : 'Hide everything except the saved report buttons and the result'}">${EXD.focus ? '\u2699 Show settings' : '\u{1F441} Reports only'}</button>${acct}</span>`;
-  return `<div class="panel noprint">${fb}<b style="font-size:15px">Saved reports</b>${body}</div>`;
+  return `<div class="panel noprint"><b style="font-size:15px">Saved reports</b>${body}</div>`;
 }
 function exAsk(title, label, value, ok){ openDlg(title, `<label>${label}</label><input id="rp-ask" style="width:100%" value="${esc(value || '')}" maxlength="40">`, `<button onclick="closeDlg()">Cancel</button><button class="primary" onclick="(async()=>{const v=document.getElementById('rp-ask').value.trim(); if(!v) return; closeDlg(); await (${ok.name})(v);})()">OK</button>`); setTimeout(() => { const n = document.getElementById('rp-ask'); n && n.focus(); }, 50); }
 function exFolderNew(shared){ window.__exShared = shared; exAsk('New folder', 'Folder name', '', exFolderMake); }
