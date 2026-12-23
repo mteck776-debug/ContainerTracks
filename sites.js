@@ -6,7 +6,7 @@
    =========================================================================== */
 const SITES = { site: 'MRF', period: 'm0', dir: 'all', cache: {}, err: '', busy: 0, ok: null };
 const SITE_LIST = [['MRF', 'Materials Recovery Facility'], ['CA', 'Portsmith Transfer Station'], ['SF', 'Smithfield Transfer Station'], ['GV', 'Gordonvale Transfer Station'], ['BB', 'Babinda Transfer Station']];
-const SITE_PERIODS = [['m0', 'This month'], ['m1', 'Last month'], ['q', 'Last 3 months'], ['fy', 'This financial year'], ['y12', 'Last 12 months']];
+const SITE_PERIODS = [['d0', 'Today'], ['d1', 'Yesterday'], ['w0', 'This week'], ['m0', 'This month'], ['m1', 'Last month'], ['q', 'Last 3 months'], ['fy', 'This financial year'], ['y12', 'Last 12 months']];
 const SITE_IN = '#257de0', SITE_OUT = '#f47230';
 
 const stMe = () => (CLOUD.pauth && CLOUD.pauth.currentUser) || { email: '', name: 'Not signed in', isAnonymous: true };
@@ -16,6 +16,10 @@ const stFromIso = s => new Date(s + 'T12:00');
 function stAddMonths(iso, k){ const d = stFromIso(iso), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + k); const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); d.setDate(Math.min(day, last)); return stIso(d); }
 function stRange(p){
   const t = new Date(), today = stIso(t), y = t.getFullYear(), m = t.getMonth(), first = (yy, mm) => stIso(new Date(yy, mm, 1, 12));
+  const back = n => stIso(new Date(y, m, t.getDate() - n, 12));
+  if (p === 'd0') return { a: today, b: today, days: 1 };                                  // compared with the day before
+  if (p === 'd1') return { a: back(1), b: back(1), days: 1 };
+  if (p === 'w0'){ const k = (t.getDay() + 6) % 7; return { a: back(k), b: today, days: 7 }; }       // Monday to today, compared with the same days last week
   if (p === 'm0') return { a: first(y, m), b: today, shift: 1 };
   if (p === 'm1') return { a: first(y, m - 1), b: stIso(new Date(y, m, 0, 12)), shift: 1 };
   if (p === 'q') return { a: first(y, m - 2), b: today, shift: 3 };
@@ -58,12 +62,13 @@ async function stDraw(){
   if (!SITES.ok){ root.innerHTML = '<div class="panel">Loading…</div>'; await stProbe(); if (!document.getElementById('sites')) return; }
   if (!SITES.ok.length){ root.innerHTML = `<div class="panel"><h2 style="margin-top:0">🏭 Sites</h2><p><b>${esc(stMe().email)} isn't set up to see any site yet.</b></p><p style="color:var(--muted)">Ask the person who looks after MRF Life to add your email to that site's list (siteMRF, siteCA ...) in firestore.rules.</p>${stMe().isAnonymous ? '<button onclick="axGo(\'accounts\')">Sign in</button>' : '<button onclick="invSignOut()">Sign out</button>'}</div>`; return; }
   if (!SITES.ok.includes(SITES.site)) SITES.site = SITES.ok[0];
-  const tok = ++SITES.busy, { site, period } = SITES, r = stRange(period), pa = stAddMonths(r.a, -r.shift), pb = stAddMonths(r.b, -r.shift);
+  const tok = ++SITES.busy, { site, period } = SITES, r = stRange(period), dayShift = (iso, n) => { const d = stFromIso(iso); d.setDate(d.getDate() - n); return stIso(d); }, pa = r.days ? dayShift(r.a, r.days) : stAddMonths(r.a, -r.shift), pb = r.days ? dayShift(r.b, r.days) : stAddMonths(r.b, -r.shift);
+  if (r.days) delete SITES.cache[site + '-' + stIso(new Date()).slice(0, 7)];            // today's figures change through the day: always fetch them fresh
   const head = () => `<div class="panel" style="padding:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">🏭 Sites <small style="font-weight:400;color:var(--muted)">figures from naus</small></h2><span style="flex:1"></span>
       ${window.accAvatarHTML ? accAvatarHTML(stMe(), 28) : ''}<small style="color:var(--muted)">${esc(stMe().name || stMe().email)}</small><button onclick="SITES.cache={};stDraw()">Refresh</button><button onclick="invSignOut()">Sign out</button></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${SITE_LIST.filter(([c]) => SITES.ok.includes(c)).map(([c, n]) => `<button class="${c === site ? 'primary' : ''}" onclick="SITES.site='${c}';stDraw()" title="${esc(n)}">${siteName(c)}</button>`).join('')}
       <span style="flex:1"></span><select onchange="SITES.period=this.value;stDraw()">${SITE_PERIODS.map(([v, l]) => `<option value="${v}" ${v === period ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-    <div style="margin-top:6px;color:var(--muted);font-size:13px">${esc(SITE_LIST.find(x => x[0] === site)[1])} · ${invDateLabel(r.a)} to ${invDateLabel(r.b)} ${r.b.slice(0, 4)}</div></div>`;
+    <div style="margin-top:6px;color:var(--muted);font-size:13px">${esc(SITE_LIST.find(x => x[0] === site)[1])} · ${r.a === r.b ? invDateLabel(r.a) + ' ' + r.a.slice(0, 4) : invDateLabel(r.a) + ' to ' + invDateLabel(r.b) + ' ' + r.b.slice(0, 4)}</div></div>`;
   root.innerHTML = head() + '<div class="panel">Loading…</div>';
   let rows, prev;
   try { [rows, prev] = await Promise.all([stRows(site, r.a, r.b), stRows(site, pa, pb)]); }
@@ -72,13 +77,14 @@ async function stDraw(){
     const perm = e && e.code === 'permission-denied';
     root.innerHTML = head() + `<div class="panel">${perm ? `<p><b>Signed in as ${esc(stMe().email)}, but Firebase won't let this account read the site figures.</b></p><p>Publish the latest <code>firestore.rules</code> (it adds <code>sitestats</code>) and make sure this email is on the <code>invoiceUsers</code> list.</p>` : `<p>${esc(e.message || e)}</p>`}</div>`; return; }
   if (tok !== SITES.busy) return;
+  if (!rows.length && r.days){ root.innerHTML = head() + `<div class="panel"><p>No tickets for ${esc(siteName(site))} in this period yet.</p><p style="color:var(--muted)">Figures update every hour, so a ticket can take up to an hour to show here.</p></div>`; return; }
   if (!rows.length){ root.innerHTML = head() + `<div class="panel"><p>No figures for ${esc(siteName(site))} in this period yet.</p><p style="color:var(--muted)">They come from the Raspberry Pi: <code>.venv/bin/python naus_site_stats.py --months 14</code> fills them in, then it keeps them up to date every hour.</p></div>`; return; }
   const s = stSum(rows), p = stSum(prev), card = (l, v, d) => `<div style="flex:1;min-width:170px;background:#fff;border-radius:10px;padding:10px 14px;box-shadow:var(--shadow)"><div style="font-size:12px;color:var(--muted)">${l}</div><div style="font-size:24px;font-weight:700">${v}</div><div style="font-size:12px;margin-top:2px">${d}</div></div>`;
   root.innerHTML = head() + `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
       ${card('<span style="color:' + SITE_IN + '">●</span> Tonnes in', stT(s.tin), stDelta(s.tin, p.tin))}${card('<span style="color:' + SITE_OUT + '">●</span> Tonnes out', stT(s.tout), stDelta(s.tout, p.tout))}
       ${card('Tickets', s.n.toLocaleString('en-AU'), stDelta(s.n, p.n).replace(/ t</g, '<'))}${axRevenue() ? card('Revenue ex tax', invMoney(s.rev), stDelta(s.rev, p.rev, true)) : ''}</div>
-    <div class="panel" style="padding:12px"><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><b>Tonnes ${(stFromIso(r.b) - stFromIso(r.a)) / 864e5 > 62 ? 'per month' : 'per day'}</b><span style="flex:1"></span>
-      <span><span style="color:${SITE_IN}">●</span> In</span><span><span style="color:${SITE_OUT}">●</span> Out</span></div><div id="st-chart" style="position:relative">${stChart(rows, r)}</div></div>
+    ${r.a === r.b ? '' : `<div class="panel" style="padding:12px"><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><b>Tonnes ${(stFromIso(r.b) - stFromIso(r.a)) / 864e5 > 62 ? 'per month' : 'per day'}</b><span style="flex:1"></span>
+      <span><span style="color:${SITE_IN}">●</span> In</span><span><span style="color:${SITE_OUT}">●</span> Out</span></div><div id="st-chart" style="position:relative">${stChart(rows, r)}</div></div>`}
     ${site === 'CA' ? '<div id="st-pts"></div>' : ''}<div id="st-tables"></div><div id="st-tip" style="position:fixed;display:none;pointer-events:none;background:#101828;color:#fff;padding:6px 9px;border-radius:7px;font-size:12px;z-index:60;white-space:nowrap"></div>`;
   stTables(rows); stTip();
   if (site === 'CA' && window.exPtsLoad && window.exPtsHTML){ if (EXD.ptsDocs) exPtsRedraw(); else exPtsLoad(); }
