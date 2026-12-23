@@ -64,7 +64,7 @@
     catch (e){ er.textContent = e.code === 'auth/invalid-credential' ? 'Wrong email or password.' : e.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes and try again.' : (e.message || 'Log in failed'); b.disabled = false; const p = document.getElementById('st-pass'); if (p){ p.value = ''; p.focus(); } }
   };
   window.startButton = async () => {
-    if (signedIn()){ if (confirm('Log out?')) { await PI.A.signOut(PI.auth); } }
+    if (signedIn()){ if (confirm('Log out?')) { await PI.A.signOut(PI.auth); show('choose', 'start'); } }      // logging out always goes back to the start screen
     else show('login', 'button');
   };
   function auth(u){
