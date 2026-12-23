@@ -41,6 +41,8 @@ function accDraw(){
     ${accAv(me, 52)}<div><h2 style="margin:0">${esc(me.name || me.email)}</h2><small class="muted">${esc(me.email)} · ${me.role === 'admin' ? 'Admin' : 'Site account'}</small></div>
     <span style="flex:1"></span><button class="small" onclick="ACC.edit={self:1};accDraw()">My profile</button><button class="small" onclick="invSignOut()">Sign out</button>
   </div>
+  ${admin ? `<div class="panel noprint"><b>My menu</b> <small class="muted">Untick a tab to tuck it out of your own menu. Only affects this login on this browser; nobody else's menu changes.</small>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${AX_TABS.filter(([t]) => t !== 'sitesheet' || true).map(([t, l]) => `<label style="display:inline-flex;gap:5px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-weight:400;cursor:pointer"><input type="checkbox" ${axTucked(t) ? '' : 'checked'} onchange="axTuck('${t}',!this.checked)"> ${esc(l)}</label>`).join('')}</div></div>` : ''}
   ${ACC.err ? `<div class="panel" style="color:#b91c1c"><b>${esc(ACC.err)}</b></div>` : ''}
   ${ACC.edit ? accForm() : ''}${ACC.anonEdit ? accAnonForm() : ''}
   ${admin ? `<div class="panel noprint"><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><h2 style="margin:0">👥 Logins</h2><span style="flex:1"></span><button class="primary" onclick="accNew()">+ New login</button></div>

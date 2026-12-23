@@ -5,9 +5,15 @@ const AX = { perms: null, role: 'anon', sites: [], signedIn: false, loaded: fals
 const AX_TABS = [['daysheet', 'Day Sheet'], ['runsheet', 'Run Sheet'], ['cleanaway', 'Tracker'], ['yard', 'Containers'], ['mrflots', 'MRF Lots'], ['lots', 'CRS Lots'], ['crs', 'CRS Various'],
   ['invoices', 'Invoices'], ['sites', 'Sites'], ['data', 'Reports'], ['sitesheet', 'Site Day Sheet'], ['naus', 'naus'], ['setup', 'Setup']];       // Reports now lives inside Data (MRF loads)
 const axLevel = t => !AX.perms || t === 'accounts' ? 'edit' : (AX.perms.tabs[t] || 'edit');
+/* an admin can tuck away menu tabs they never use. Only the menu changes (permissions stay as they are); kept per account, in this browser */
+const axMeEmail = () => { try { return CLOUD.pauth.currentUser.email || ''; } catch (e) { return ''; } };
+const axMineKey = () => 'mrf:hidetabs:' + axMeEmail().toLowerCase();
+const axMine = () => { if (AX.role !== 'admin' || !AX.signedIn) return []; try { return JSON.parse(localStorage.getItem(axMineKey()) || '[]'); } catch (e) { return []; } };
+const axTucked = t => t !== 'accounts' && axMine().includes(t);
+function axTuck(t, hide){ const s = new Set(axMine()); hide ? s.add(t) : s.delete(t); try { localStorage.setItem(axMineKey(), JSON.stringify([...s])); } catch (e) {} axApply(); if (typeof accDraw === 'function') accDraw(); }
 const axRevenue = () => !AX.perms || AX.perms.revenue !== false;
 const axExport = () => !AX.perms || AX.perms.export !== false;
-const axVisible = () => [...document.querySelectorAll('#nav button[data-v]')].filter(b => b.dataset.v !== 'history' && (b.dataset.v === 'accounts' || axLevel(b.dataset.v) !== 'hidden'));
+const axVisible = () => [...document.querySelectorAll('#nav button[data-v]')].filter(b => b.dataset.v !== 'history' && (b.dataset.v === 'accounts' || (axLevel(b.dataset.v) !== 'hidden' && !axTucked(b.dataset.v))));
 function axGo(v){ const b = document.querySelector(`#nav [data-v="${v}"]`); if (b && b.style.display !== 'none') b.click(); }
 
 async function axLoad(){
@@ -24,9 +30,9 @@ function axApply(){
     const t = b.dataset.v;
     if (t === 'accounts') b.textContent = AX.signedIn ? 'Accounts' : 'Sign in';
     else if (t === 'history') b.style.display = 'none';
-    else { b.style.display = axLevel(t) === 'hidden' ? 'none' : ''; if (t === 'sites') b.textContent = AX.signedIn && AX.role === 'site' && AX.sites.length === 1 ? siteName(AX.sites[0]) : 'Sites'; }
+    else { b.style.display = axLevel(t) === 'hidden' || axTucked(t) ? 'none' : ''; if (t === 'sites') b.textContent = AX.signedIn && AX.role === 'site' && AX.sites.length === 1 ? siteName(AX.sites[0]) : 'Sites'; }
   });
-  if (typeof view !== 'undefined' && view !== 'accounts' && axLevel(view) === 'hidden'){ const f = axVisible()[0]; if (f) f.click(); }
+  if (typeof view !== 'undefined' && view !== 'accounts' && (axLevel(view) === 'hidden' || axTucked(view))){ const f = axVisible()[0]; if (f) f.click(); }
   axBanner();
 }
 function axBanner(){
