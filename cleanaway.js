@@ -79,9 +79,21 @@ const cleanawayShown = () => {
   const chosen = names ? all.filter(t => names.includes(t.name)) : all;
   return WB ? chosen.filter(cleanawayIsRefuse) : chosen;      // Portsmith screens: only trucks on a Refuse round
 };
+/* MAMS drivers' job status (first part of the job line, e.g. "onRouteToDelivery") -> the same names and colours as Allotrac's own tracker key */
+const CL_MST = [[/break/i, 'On Break', '#dc2626'], [/idle/i, 'Idle', '#111827'], [/route.*pick|toPick/i, 'On Route To Pickup', '#84cc16'], [/route.*deliv|toDeliv/i, 'On Route To Delivery', '#15803d'],
+  [/at.*pick|loading|pickup/i, 'At Pickup Site', '#fbbf24'], [/at.*deliv|unloading|delivery/i, 'At Delivery Site', '#ea580c']];
+function cleanawayMams(t){
+  if (CL_SRC !== 'mams' || !t.loggedOn || !t.job) return null;
+  const raw = String(t.job).split(' \u00b7 ')[0].trim(); if (!raw || /^from /i.test(raw)) return null;
+  const m = CL_MST.find(x => x[0].test(raw));
+  return m ? { label: m[1], c: m[2] } : { label: raw.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()), c: '#6b7280' };
+}
+const cleanawayJobRest = t => CL_SRC === 'mams' && cleanawayMams(t) ? String(t.job).split(' \u00b7 ').slice(1).join(' \u00b7 ') : t.job;
 function cleanawayState(t){
   const mins = t.seen ? Math.round((Date.now() - t.seen) / 60000) : 99999;
   if (mins > 60) return { k: 'stale', c: '#9ca3af', label: 'No signal ' + (mins < 1440 ? Math.round(mins / 60) + ' h' : Math.round(mins / 1440) + ' d'), mins };
+  const ms = cleanawayMams(t);
+  if (ms) return { k: t.speed > 2 ? 'move' : 'stop', c: ms.c, label: ms.label, mins };
   if (t.speed > 2) return { k: 'move', c: '#16a34a', label: CL_SRC === 'mams' ? 'Moving' : 'Moving ' + Math.round(t.speed) + ' km/h', mins };
   return { k: 'stop', c: '#d97706', label: 'Stopped', mins };
 }
@@ -176,7 +188,7 @@ function cleanawayDrawList(){
       <div style="display:flex;align-items:center;gap:8px"><i style="width:12px;height:12px;border-radius:50%;background:${st.c};display:inline-block"></i><b>${esc(t.name)}</b>${cleanawayRego(t.name) ? `<span style="font-weight:600;background:#f1f5f9;border-radius:5px;padding:1px 6px">${esc(cleanawayRego(t.name))}</span>` : ''}<small style="color:#64748b">${esc(t.type)}</small><span style="flex:1"></span><small>${cleanawayAgo(st.mins)}</small></div>
       <div style="font-size:13px;margin-top:2px">${st.label}${t.street ? ' · ' + esc(t.street) : ''}</div>
       ${t.driver ? `<div style="font-size:12px;color:#334155">${esc(t.driver)}${CL_SRC !== 'mams' || t.loggedOn === undefined ? '' : ` <span style="color:${t.loggedOn ? '#16a34a' : '#9ca3af'}">${t.loggedOn ? '● logged on' : '○ logged off'}</span>`}${t.round ? ` <span style="color:#64748b">· ${esc(t.round)}</span>` : ''}</div>` : ''}
-      ${t.job ? `<div style="font-size:12px;color:#64748b">${esc(t.job)}</div>` : ''}
+      ${cleanawayJobRest(t) ? `<div style="font-size:12px;color:#64748b">${esc(cleanawayJobRest(t))}</div>` : ''}
       ${t.total ? `<div style="font-size:12px;color:#64748b">Round ${t.done ?? 0} / ${t.total} jobs</div>` : ''}${FM && st.k !== 'stale' ? cleanawayFcHtml(cleanawayForecast(t, FM), t) : ''}</div>`;
   }).join('') : `<p style="color:#64748b">${CLEAN.at ? (cleanawayRecyOn() ? 'No trucks are on a recycling round right now.' : WB ? 'No trucks are on a Refuse round right now.' : 'No trucks to show.') : 'No positions yet.'}</p>`;
   const rb = document.getElementById('cl-recybox'); if (rb && cleanawayRecyOn()) rb.innerHTML = cleanawayRecyBtn();
