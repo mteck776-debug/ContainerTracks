@@ -2,6 +2,7 @@
 /*  MAMS (Coex / Allotrac) truck tracker for MRF Life - part of the home helper.
  *  Signs in to Allotrac, asks the Tracker page's own calls for every truck's position, driver, logged-on status and current job
  *  about once a minute, and writes them to Firestore  cleanaway/mams  (MRF Life's Tracker tab -> MAMS draws them).
+ *  MAMS_PROBE=1 logs the raw field names once per truck (to see what Allotrac sends).
  *  Read only. Uses ALLOTRAC_USER / ALLOTRAC_PASS from .env. Optional: MAMS_SECONDS=60, MAMS_FROM=4, MAMS_TO=19, MAMS_TRACK=off
  */
 const path = require('path');
@@ -14,7 +15,7 @@ function start(db, E, log, headless) {
   const hFrom = +(E.MAMS_FROM || E.CLEANAWAY_FROM || 4), hTo = +(E.MAMS_TO || E.CLEANAWAY_TO || 19);
   const doc = db.collection('cleanaway').doc('mams');
   const countVisits = require('./visits').makeCounter(db, 'visits-mams-');
-  let ctx = null, page = null, busy = false, lastErr = '';
+  let ctx = null, page = null, busy = false, lastErr = ''; const probed = {};
   const withinHours = () => { const h = new Date().getHours(); return h >= hFrom && h < hTo; };
 
   async function open() {
@@ -63,6 +64,7 @@ function start(db, E, log, headless) {
       if (r.bad || !Array.isArray(r.j)) { await login(); r = await readTrucks(); }
       if (r.bad || !Array.isArray(r.j)) throw new Error('Allotrac did not return trucks (' + (r.bad || 'unexpected answer') + ')');
       const raw = r.j.filter(x => x.history_gps && /^-?\d/.test(String(x.history_gps)));
+      if (E.MAMS_PROBE && !probed.loc && raw[0]) { probed.loc = 1; log('MAMS probe location keys: ' + JSON.stringify(Object.fromEntries(Object.entries(raw[0]).map(([k, v]) => [k, /token|device|phone|mobile|pass|key|secret/i.test(k) ? '[hidden]' : String(v).slice(0, 60)]))).slice(0, 1500)); }
       /* who is logged on, and what each logged-on truck is doing now */
       const on = {};
       try { const o = await ask('loadTruckOnlineStatus', 'truckIDs=' + raw.map(x => x.TruckID).join(',')); (o.j || []).forEach(x => { on[x.truck_id] = !x.logout_time; }); } catch (e) {}
@@ -78,6 +80,7 @@ function start(db, E, log, headless) {
         if (t.loggedOn) {
           try {
             const j = (await ask('loadTruckCurrentJob', `tracker_historydate=${dmy(new Date())}&truck_id=${x.TruckID}`)).j;
+            if (E.MAMS_PROBE && !probed[x.TruckID] && j) { probed[x.TruckID] = 1; const red = o => JSON.stringify(o, (k, v) => /token|device|phone|mobile|pass|key|secret/i.test(k) ? '[hidden]' : (typeof v === 'string' ? v.slice(0, 160) : v)); log('MAMS probe job ' + t.name + ': ' + red(j).slice(0, 1800)); }
             if (j && (j.status || j.origin)) t.job = [strip(j.status), strip(j.origin) && 'from ' + strip(j.origin), strip(j.destination) && 'to ' + strip(j.destination)].filter(Boolean).join(' · ').slice(0, 220);
           } catch (e) {}
         }
