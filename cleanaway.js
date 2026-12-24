@@ -81,7 +81,7 @@ const cleanawayShown = () => {
 };
 /* MAMS drivers' job status (first part of the job line, e.g. "onRouteToDelivery") -> the same names and colours as Allotrac's own tracker key */
 const CL_MST = [[/break/i, 'On Break', '#dc2626'], [/idle/i, 'Idle', '#111827'], [/route.*pick|toPick/i, 'On Route To Pickup', '#84cc16'], [/route.*deliv|toDeliv/i, 'On Route To Delivery', '#15803d'],
-  [/at.*pick|loading|pickup/i, 'At Pickup Site', '#fbbf24'], [/at.*deliv|unloading|delivery/i, 'At Delivery Site', '#ea580c']];
+  [/unloading/i, 'At Delivery Site', '#ea580c'], [/at.*pick|loading|pickup/i, 'At Pickup Site', '#fbbf24'], [/at.*deliv|delivery/i, 'At Delivery Site', '#ea580c']];
 function cleanawayMams(t){
   if (CL_SRC !== 'mams' || !t.loggedOn || !t.job) return null;
   const raw = String(t.job).split(' \u00b7 ')[0].trim(); if (!raw || /^from /i.test(raw)) return null;
@@ -188,7 +188,7 @@ function cleanawayDrawList(){
       <div style="display:flex;align-items:center;gap:8px"><i style="width:12px;height:12px;border-radius:50%;background:${st.c};display:inline-block"></i><b>${esc(t.name)}</b>${cleanawayRego(t.name) ? `<span style="font-weight:600;background:#f1f5f9;border-radius:5px;padding:1px 6px">${esc(cleanawayRego(t.name))}</span>` : ''}<small style="color:#64748b">${esc(t.type)}</small><span style="flex:1"></span><small>${cleanawayAgo(st.mins)}</small></div>
       <div style="font-size:13px;margin-top:2px">${st.label}${t.street ? ' · ' + esc(t.street) : ''}</div>
       ${t.driver ? `<div style="font-size:12px;color:#334155">${esc(t.driver)}${CL_SRC !== 'mams' || t.loggedOn === undefined ? '' : ` <span style="color:${t.loggedOn ? '#16a34a' : '#9ca3af'}">${t.loggedOn ? '● logged on' : '○ logged off'}</span>`}${t.round ? ` <span style="color:#64748b">· ${esc(t.round)}</span>` : ''}</div>` : ''}
-      ${cleanawayJobRest(t) ? `<div style="font-size:12px;color:#64748b">${esc(cleanawayJobRest(t))}</div>` : ''}
+      ${CL_SRC === 'mams' && (t.cur || t.lastDone) ? `<div style="font-size:12px;color:#334155;margin-top:2px">${t.cur ? '<b>Current job:</b> ' + esc([t.cur.item, t.cur.from].filter(Boolean).join(' \u00b7 ') || '\u2013') : '<span style="color:#94a3b8">No current job</span>'}</div>${t.lastDone ? `<div style="font-size:12px;color:#64748b"><b>Last job completed:</b> ${cleanawayHM(t.lastDone)}${t.lastDoneFrom ? ' \u00b7 ' + esc([t.lastDoneItem, t.lastDoneFrom].filter(Boolean).join(' \u00b7 ')) : ''}</div>` : ''}` : cleanawayJobRest(t) ? `<div style="font-size:12px;color:#64748b">${esc(cleanawayJobRest(t))}</div>` : ''}
       ${t.total ? `<div style="font-size:12px;color:#64748b">Round ${t.done ?? 0} / ${t.total} jobs</div>` : ''}${FM && st.k !== 'stale' ? cleanawayFcHtml(cleanawayForecast(t, FM), t) : ''}</div>`;
   }).join('') : `<p style="color:#64748b">${CLEAN.at ? (cleanawayRecyOn() ? 'No trucks are on a recycling round right now.' : WB ? 'No trucks are on a Refuse round right now.' : 'No trucks to show.') : 'No positions yet.'}</p>`;
   const rb = document.getElementById('cl-recybox'); if (rb && cleanawayRecyOn()) rb.innerHTML = cleanawayRecyBtn();

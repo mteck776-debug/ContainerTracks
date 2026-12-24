@@ -15,7 +15,7 @@ function start(db, E, log, headless) {
   const hFrom = +(E.MAMS_FROM || E.CLEANAWAY_FROM || 4), hTo = +(E.MAMS_TO || E.CLEANAWAY_TO || 19);
   const doc = db.collection('cleanaway').doc('mams');
   const countVisits = require('./visits').makeCounter(db, 'visits-mams-');
-  let ctx = null, page = null, busy = false, lastErr = ''; const probed = {};
+  let ctx = null, page = null, busy = false, lastErr = ''; const probed = {}, jobMem = {};
   const withinHours = () => { const h = new Date().getHours(); return h >= hFrom && h < hTo; };
 
   async function open() {
@@ -81,11 +81,25 @@ function start(db, E, log, headless) {
           try {
             const j = (await ask('loadTruckCurrentJob', `tracker_historydate=${dmy(new Date())}&truck_id=${x.TruckID}`)).j;
             if (E.MAMS_PROBE && !probed[x.TruckID] && j) { probed[x.TruckID] = 1; const red = o => JSON.stringify(o, (k, v) => /token|device|phone|mobile|pass|key|secret/i.test(k) ? '[hidden]' : (typeof v === 'string' ? v.slice(0, 160) : v)); log('MAMS probe job ' + t.name + ': ' + red(j).slice(0, 1800)); }
+            if (j && (j.origin || j.status)) {
+              const place = String(j.origin || '').split(/<br/i)[0].replace(/<[^>]+>/g, '').trim(), town = (place.split(/\s+-\s+/).pop() || place).trim();
+              const im = /BIN-\s*(.+?)\s+x\s*\d/i.exec(String(j.items || '')), raw = (im ? im[1] : String(j.items || '').replace(/^\s*\d+\s*m3\s*/i, '')).trim();
+              const item = raw.replace(/GLASSMIXED/i, 'Glass Mixed').replace(/\w\S*/g, w => w[0].toUpperCase() + w.slice(1).toLowerCase());
+              t.cur = { id: String(j.idJobCustomer || ''), item, from: town, st: strip(j.status) };
+            }
             if (j && (j.status || j.origin)) t.job = [strip(j.status), strip(j.origin) && 'from ' + strip(j.origin), strip(j.destination) && 'to ' + strip(j.destination)].filter(Boolean).join(' · ').slice(0, 220);
           } catch (e) {}
         }
         trucks.push(t);                                                          // phone tokens and device ids from the raw answer are never kept
       }
+      /* last job completed: when a truck's job changes (or ends), the time it was first seen at the delivery site for the old one, else now */
+      trucks.forEach(t => {
+        const m = jobMem[t.id] || (jobMem[t.id] = {}), c = t.cur;
+        if (c && c.id !== m.id){ if (m.id) m.done = { at: m.deliv || Date.now(), from: m.from, item: m.item }; m.id = c.id; m.deliv = 0; }
+        else if (!c && m.id){ m.done = { at: m.deliv || Date.now(), from: m.from, item: m.item }; m.id = ''; m.deliv = 0; }
+        if (c){ m.from = c.from; m.item = c.item; if (!m.deliv && /atDelivery|unloading/i.test(c.st)) m.deliv = Date.now(); }
+        if (m.done){ t.lastDone = m.done.at; t.lastDoneFrom = m.done.from; t.lastDoneItem = m.done.item; }
+      });
       await doc.set({ at: Date.now(), checked: Date.now(), ok: true, error: '', trucks });
       await countVisits(trucks).catch(e => log('MAMS visits:', String(e.message || e).slice(0, 150)));
       if (lastErr) { log('MAMS tracker: back to normal'); lastErr = ''; }
