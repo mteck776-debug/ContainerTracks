@@ -281,18 +281,18 @@ async function stkBalerUpload(files){
 function stkExportXlsx(){
   const o = STK.out[STK.date]; if (!STK.balerReady || !o || o.loading){ toast('Still loading the Bales out / SCADA figures, try again in a moment'); return; }
   const doc = stkDoc(STK.date) || {}, prev = stkPrev(STK.date), num = v => v == null || v === '' ? '' : v, rows = [], bold = [];
-  rows.push(['MRF Stocktake', '']); rows.push(['Week ending', { date: STK.date }]);
+  rows.push(['MRF Stocktake']); rows.push(['Week ending', { date: STK.date }]);
   if (doc.note) rows.push(['Notes', doc.note]);
-  const head = ['Product', prev ? 'Last ' + prev.date + ' (bales)' : 'Last (bales)', 'Last (t)', 'Count (bales)', 'Count (t)', 'Change (bales)', 'Change (t)', 'Bales out', 'Bales out (t)', 'SCADA (bales)', 'SCADA (t)'];
+  const head = ['Product', 'Count (bales)', 'Count (t)', 'Bales out', 'Bales out (t)', 'SCADA (bales)', 'SCADA (t)'];
   const block = (title, items, odd) => {
     rows.push([]); bold.push(rows.length); rows.push([title]); bold.push(rows.length); rows.push(head);
-    const T = { p: 0, v: 0, c: 0, o: 0, s: 0, pt: [], vt: [], ct: [], ot: [], st: [] }, has = { p: 0, c: 0, o: 0, s: 0 };
+    const T = { v: 0, o: 0, s: 0, vt: [], ot: [], st: [] }, has = { v: 0, o: 0, s: 0 };
     items.forEach(it => {
-      rows.push([it.name, num(it.p), num(it.pt), num(it.v), num(it.vt), num(it.ch), num(it.cht), num(it.o), num(it.ot), num(it.s), num(it.st)]);
-      [['p', it.p], ['v', it.v], ['c', it.ch], ['o', it.o], ['s', it.s]].forEach(([k, x]) => { if (x != null && x !== ''){ T[k] += x; if (has[k] !== undefined) has[k] = 1; } });
-      T.pt.push(it.pt); T.vt.push(it.vt); T.ct.push(it.cht); T.ot.push(it.ot); T.st.push(it.st);
+      rows.push([it.name, num(it.v), num(it.vt), num(it.o), num(it.ot), num(it.s), num(it.st)]);
+      [['v', it.v], ['o', it.o], ['s', it.s]].forEach(([k, x]) => { if (x != null && x !== ''){ T[k] += x; has[k] = 1; } });
+      T.vt.push(it.vt); T.ot.push(it.ot); T.st.push(it.st);
     });
-    if (items.length > 1){ bold.push(rows.length); rows.push(['Total', has.p ? T.p : '', num(stkSumT(T.pt)), T.v || items.some(i => i.v != null) ? T.v : '', num(stkSumT(T.vt)), has.c ? T.c : '', num(stkSumT(T.ct)), has.o ? T.o : '', num(stkSumT(T.ot)), has.s ? T.s : '', num(stkSumT(T.st))]); }
+    if (items.length > 1){ bold.push(rows.length); rows.push(['Total', has.v ? T.v : '', num(stkSumT(T.vt)), has.o ? T.o : '', num(stkSumT(T.ot)), has.s ? T.s : '', num(stkSumT(T.st))]); }
   };
   stkGroups().forEach(g => {
     block(g.name + (g.odd ? ' (random bales lying around)' : ''), g.lines.map(l => {
@@ -306,7 +306,7 @@ function stkExportXlsx(){
     return { name: l, p: null, v: null, ch: null, o: oc.n, ot: oc.n != null && oc.t != null ? oc.t : (oc.txt && /t$/.test(String(oc.txt)) ? parseFloat(oc.txt) : null), s: n, st: n == null ? null : stkTon(n, k) };
   }), false);
   rows.push([]); rows.push(['Tonnes in brackets on screen and the (t) columns are bales times the average bale weight from Setup \u2192 Materials (or the figure set by clicking a Bales out cell); lines with no saved average have no tonnes. Bales out shown with a ~ on screen are worked out from the weight sent out. Bales out (t) is the naus weight.']);
-  downloadXlsx('MRF Stocktake week ending ' + STK.date + '.xlsx', [{ name: 'Stocktake', rows, widths: [34, 16, 10, 14, 10, 14, 11, 11, 13, 13, 11], boldRows: bold, titleRows: [0] }]);
+  downloadXlsx('MRF Stocktake week ending ' + STK.date + '.xlsx', [{ name: 'Stocktake', rows, widths: [34, 14, 10, 12, 13, 14, 10], boldRows: bold, titleRows: [0] }]);
 }
 function stkExport(){
   const weeks = [...STK.weeks.values()].filter(d => d.date).sort((a, b) => a.date.localeCompare(b.date)), q = s => '"' + String(s).replace(/"/g, '""') + '"';
