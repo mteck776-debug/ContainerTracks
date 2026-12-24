@@ -91,6 +91,10 @@ function cleanawayMams(t){
 const cleanawayJobRest = t => CL_SRC === 'mams' && cleanawayMams(t) ? String(t.job).split(' \u00b7 ').slice(1).join(' \u00b7 ') : t.job;
 function cleanawayState(t){
   const mins = t.seen ? Math.round((Date.now() - t.seen) / 60000) : 99999;
+  if (mins > 60 && CL_SRC === 'mams' && t.loggedOn && t.cur){      // logged on with a job but no GPS: stay active, say how long since the last signal
+    const ms = cleanawayMams(t), ago = mins < 1440 ? Math.round(mins / 60) + ' h' : Math.round(mins / 1440) + ' d';
+    return { k: 'stop', c: ms ? ms.c : '#d97706', label: (ms ? ms.label : 'Logged on') + ' \u00b7 no signal ' + ago, mins, nosig: true };
+  }
   if (mins > 60) return { k: 'stale', c: '#9ca3af', label: 'No signal ' + (mins < 1440 ? Math.round(mins / 60) + ' h' : Math.round(mins / 1440) + ' d'), mins };
   const ms = cleanawayMams(t);
   if (ms) return { k: t.speed > 2 ? 'move' : 'stop', c: ms.c, label: ms.label, mins };
