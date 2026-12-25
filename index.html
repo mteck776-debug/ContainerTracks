@@ -949,6 +949,8 @@ function render(){
   const rs = view === 'runsheet';
   $('#main').classList.toggle('hidden', rs); $('#rs-wrap').classList.toggle('hidden', !rs);
   document.body.classList.toggle('rs-on', rs);
+  if (window.RS_WAS && !rs){ try { rsFrame().contentWindow.postMessage({ type:'runsheet-leave' }, location.origin); } catch (e) {} }   // leaving the Run Sheet tab: the frame confirms the sheet if this browser was editing it
+  window.RS_WAS = rs;
   rsPost(true);
   if (rs){ rsShow(); saveUI(); dsCheck(); return; }
   ({ yard:renderYard, daysheet:renderDaySheet, lots:renderLots, mrflots:renderMrfLots, crs:renderCrs, history:() => { if (typeof EXD !== 'undefined') EXD.page = 'loads'; const b = document.querySelector('#nav [data-v=data]'); if (b) b.click(); }, naus:renderNaus, cleanaway:renderCleanaway, invoices:renderInvoices, sites:renderSites, data:renderData, sitesheet:renderSiteSheet, stocktake:renderStocktake, accounts:renderAccounts, setup:renderSetup })[view]();
@@ -1003,7 +1005,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) dsCh
 /* ---------- Run Sheet (runsheet.html in a frame) ----------
    The run sheet keeps working on its own; every change it makes is posted up here,
    stored in S.runsheet and synced like everything else (Firestore settings/runsheet). */
-const RS_VER = '29';   // bump when runsheet.html changes
+const RS_VER = '30';   // bump when runsheet.html changes
 let RS_SYNCED = false;   // has the frame been given the shared copy yet?
 let RS_READY = false, RS_LAST = '', RS_DIRTY = false, _rsT = null;
 function rsFrame(){ return $('#rs-frame'); }

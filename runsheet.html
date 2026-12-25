@@ -654,6 +654,9 @@ function gotoDate(iso){
 $('dateIn').addEventListener('change',function(){gotoDate(this.value);});
 $('btnClean').addEventListener('click',function(){CLEAN=!CLEAN;try{localStorage.setItem('mams-runsheet-clean',CLEAN?'1':'0');}catch(e){}applyClean();fit();});
 $('btnFit').addEventListener('click',function(){FIT=!FIT;try{localStorage.setItem('mams-runsheet-fit',FIT?'1':'0');}catch(e){}fit();});
+/* leaving the tab (or closing it) while this browser is editing the sheet confirms it */
+function autoConfirm(){if(editing&&!locked()&&!VIEWONLY&&!VIEWING&&!RO()){closePv();toggleConfirm();}}
+window.addEventListener('pagehide',function(){if(editing&&!locked()&&!VIEWONLY&&!VIEWING&&!RO()){var c=confW();c.on=true;save();}});
 function toggleConfirm(){var c=confW();c.on=!c.on;editing=!c.on&&!VIEWONLY&&!VIEWING;editInit=true;save();render();}
 $('btnConfirm').addEventListener('click',toggleConfirm);$('btnConfirmY').addEventListener('click',toggleConfirm);
 $('btnPrint').addEventListener('click',function(){if(document.activeElement)document.activeElement.blur();window.print();});
@@ -936,6 +939,7 @@ $('viewBar').addEventListener('click',function(ev){
 window.addEventListener('message',function(ev){
   if(ev.origin!==location.origin||ev.source!==window.parent)return;
   var m=ev.data||{};
+  if(m.type==='runsheet-leave'){autoConfirm();return;}
   if(m.type==='runsheet-go'){SYNCED=true;setTimeout(runAutoQ,120);return;}
   if(m.type!=='runsheet-load'||!m.state)return;
   var s;try{s=JSON.parse(m.state);}catch(e){return;}
