@@ -15,7 +15,7 @@ const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build
 const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/pdf.worker.min.js';
 let CRS_MAN = false;                 // showing the manifests page
 let MAN_OPEN = {};                   // manifest id -> expanded
-let MAN_FILTER = 'open';             // 'open' (not all found) | 'all'
+let MAN_FILTER = 'all';              // 'all' (default) | 'open' (not all found)
 let MAN_Q = '';
 
 const crsManifests = () => S.crsManifests || (S.crsManifests = []);
