@@ -122,7 +122,7 @@ function stkSetKg(key){
   STK.setup = setup; stkApi('PUT', '/d/stocktakes/setup', { data: setup }).catch(e => toast('Could not save: ' + e.message)); stkDraw();
 }
 /* ---------- SCADA: the baler's own count for the week (from the daily Paper Baler Totals email), by stocktake line ---------- */
-const STK_MODE = { 1: 'MRF|Aluminium', 2: 'MRF|PET Clear', 3: 'MRF|PP', 4: 'MRF|HDPE Colour', 5: 'MRF|Steel', 6: 'MRF|HDPE Clear', 7: 'MRF|DrumMuster', 9: 'MRF|PET Colour', 10: 'CRS|Aluminium', 11: 'CRS|PET Clear', 12: 'CRS|PET Colour', 13: 'CRS|HDPE', 14: 'CRS|LPB', 15: 'CRS|Steel' };
+const STK_MODE = { 1: 'MRF|Aluminium', 2: 'MRF|PET Clear', 3: 'MRF|PP', 4: 'MRF|HDPE Colour', 5: 'MRF|Steel', 6: 'MRF|HDPE Clear', 7: 'MRF|DrumMuster', 9: 'MRF|PET Colour', 10: 'CRS|Aluminium', 11: 'CRS|PET Clear', 12: 'CRS|PET Colour', 13: 'CRS|HDPE', 14: 'CRS|LPB', 15: 'CRS|Steel', 17: 'MRF|Fert Bags' };      // Mode 17 WHITE BAGS = fertiliser bags
 const stkScadaLine = name => { const m = /Mode (\d+)/i.exec(name); return m ? STK_MODE[+m[1]] || null : null; };
 function stkScadaCell(key){
   if (!STK.balerReady) return { txt: '\u2026', n: null }; if (STK.balerErr) return { txt: '', n: null };
@@ -242,7 +242,7 @@ async function stkLoadBaler(){
   if (view === 'stocktake') stkDraw();
 }
 const stkModeNo = k => { const m = /Mode (\d+)/i.exec(k); return m ? +m[1] : 999; };
-const stkProdName = k => k.replace(/\s*-\s*Mode \d+\s*$/i, '').replace(/^Paper Baler /i, '').replace(/^TIE QUANTITY$/i, 'Ties used');
+const stkProdName = k => k.replace(/^WHITE BAGS(\s*-\s*Mode \d+)?\s*$/i, 'WHITE BAGS (Fert Bags)').replace(/\s*-\s*Mode \d+\s*$/i, '').replace(/^Paper Baler /i, '').replace(/^TIE QUANTITY$/i, 'Ties used');
 function stkBalesHtml(){
   if (!STK.balerReady) return stkHead() + '<div class="panel"><p class="muted">Loading the baler totals\u2026</p></div>';
   if (STK.balerErr) return stkHead() + '<div class="panel"><p><b>' + esc(STK.balerErr) + '</b></p><button onclick="STK.balerReady=false;stkLoadBaler();stkDraw()">Try again</button></div>';
