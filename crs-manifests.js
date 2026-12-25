@@ -51,6 +51,11 @@ const crsManifests = () => S.crsManifests || (S.crsManifests = []);
   .man-conf{background:#dbeafe;color:#1e40af}
   .man-card tr.pend td{background:#eff6ff}
   .man-card td.pend{color:#1e40af;font-weight:700}
+  .crs-potwrap{display:grid;grid-template-columns:minmax(0,820px) minmax(360px,1fr);gap:14px;align-items:start;justify-content:center}
+  @media(max-width:1250px){.crs-potwrap{grid-template-columns:1fr}}
+  .man-pc{border:1px solid var(--line,#e2e8f0);border-radius:10px;padding:10px;margin:8px 0;background:#fff}
+  .man-pc tr.here td{background:#dcfce7}.man-pc tr.oth td{background:#f1f5f9}.man-pc tr.gone td{background:#fffbeb}.man-pc tr.dn td{color:#64748b}
+  .crs-toolbar button.on{background:#dbeafe;border-color:#2563eb}
   .man-warn{background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;font-size:13px;font-weight:600}`;
   document.head.appendChild(st);
 })();
@@ -581,6 +586,47 @@ function manSplit(m){
   sp.fixedKg = fixedKg; sp.fixedN = fixedN; sp.allTyped = !!allTyped;
   if (sp.rem != null && sp.rem < 0 && !sp.reason) sp.reason = 'The glass and typed weights add up to more than the net weight.';
   return sp;
+}
+/* ---------- load sheet: "Show potential manifests" ----------
+   Puts the manifests that could belong to the open load beside it, with every line of each one: which bags are on
+   this load, which turned up on other loads and which are still missing, so a manifest can be judged by eye. */
+let CRS_POT = false;                       // this browser only
+function manPotentials(meta, sh){
+  const t0 = new Date((meta.date || ymd()) + 'T00:00:00').getTime(), day = 86400000, out = [];
+  crsManifests().forEach(m => {
+    if (!manMayMatch(m, meta)) return;
+    const res = m.lines.map(l => manFind(l, m)), here = new Set(), lineHere = m.lines.map((l, i) => { const r = res[i]; const ok = !!(r && sh && r.s.id === sh.id); if (ok) here.add(r.e.id); return ok; });
+    const nHere = lineHere.filter(Boolean).length, dt = m.date ? (new Date(m.date + 'T00:00:00').getTime() - t0) / day : 0;
+    const complete = m.lines.length && m.lines.every(l => l.done);
+    if (!nHere && (complete || dt > 3 || dt < -21)) return;      // not complete and recent enough, or already touching this load
+    out.push({ m, res, here, lineHere, nHere, dt });
+  });
+  return out.sort((a, b) => b.nHere - a.nHere || Math.abs(a.dt) - Math.abs(b.dt)).slice(0, 10);
+}
+function manPotApply(mid){
+  const m = crsManifests().find(x => x.id === mid), sh = crsOpenSheet(); if (!m || !sh) return;
+  const no = manNo(m), have = String(sh.manifest || '').split(/[,;]\s*/).map(x => x.trim()).filter(Boolean);
+  if (have.some(x => x.toUpperCase() === no.toUpperCase())) return toast('That manifest number is already on this load');
+  crsPatch(sh.id, { manifest: have.concat(no).join(', ') }); manAddTickets(m, sh); save(); render(); toast('Manifest number added to this load');
+}
+function manPotHtml(meta, sh){
+  const list = manPotentials(meta, sh), mine = sh ? crsEntries(sh) : [];
+  const head = `<div class="panel noprint man-pot"><div class="row" style="align-items:center"><h2 style="margin:0">Potential manifests</h2><div class="spacer"></div><button class="small" onclick="CRS_POT=false;render()">Hide</button></div>
+    <p class="muted" style="margin:4px 0 8px">Manifests for ${esc(meta.location || 'this location')} that could belong to this load, best match first. Green = on this load, grey = recorded on another load, amber = not recorded anywhere yet.</p>`;
+  if (!list.length) return head + `<p>No manifests to compare${crsManifests().length ? ' (none for this location in the last three weeks that still have lines missing)' : ' — upload manifests first'}.</p></div>`;
+  return head + list.map(({ m, res, here, lineHere, nHere, dt }) => {
+    const miss = mine.filter(e => !here.has(e.id)), used = String(sh && sh.manifest || '').split(/[,;]\s*/).some(x => x && x.toUpperCase() === manNo(m).toUpperCase());
+    const rows = m.lines.map((l, i) => { const r = res[i];
+      const cls = lineHere[i] ? 'here' : l.done ? 'dn' : r ? 'oth' : 'gone';
+      const st = lineHere[i] ? '● on this load' : l.done ? '✓ done' : r ? `on ${crsD(r.s.date)} · ${esc(r.s.carrier)} ${esc(r.s.rego)}` : 'not recorded';
+      return `<tr class="${cls}"><td><b>${esc(l.a)}</b></td><td>${esc(manMat(l.m) || l.m)}</td><td class="muted">${st}</td></tr>`; }).join('');
+    return `<div class="man-pc"><div class="row" style="align-items:center;gap:8px"><b>${crsD(m.date) || '—'}</b><span>${esc(m.from || m.location || m.file)}</span>${m.provider ? `<span class="muted">· ${esc(m.provider)}</span>` : ''}<div class="spacer"></div>
+        <span class="man-pill ${nHere ? 'ok' : 'none'}">${nHere} of ${mine.length || 0} bags here</span></div>
+      <div class="muted" style="font-size:12px;margin:2px 0 4px">${m.no ? 'No. ' + esc(m.no) + ' · ' : ''}${m.lines.length} lines · ${m.lines.filter(l => l.done).length} done${dt ? ` · ${Math.abs(Math.round(dt))} day${Math.abs(Math.round(dt)) === 1 ? '' : 's'} ${dt < 0 ? 'before' : 'after'} this load` : ''}</div>
+      ${miss.length && sh ? `<div class="man-warn" style="margin:4px 0;font-weight:500">${miss.length} bag${miss.length === 1 ? '' : 's'} on this load not on this manifest: ${esc(miss.slice(0, 12).map(e => (crsGroupOf(e.material) === 'glass' ? e.ibc : e.bag) || '?').join(', '))}${miss.length > 12 ? '…' : ''}</div>` : ''}
+      <div class="tbl-wrap" style="max-height:320px;overflow:auto"><table><tr><th>Asset ID</th><th>Material</th><th>Status</th></tr>${rows}</table></div>
+      ${sh ? `<div class="row" style="margin-top:6px"><button class="small" ${used ? 'disabled' : ''} onclick="manPotApply('${m.id}')">${used ? '✓ Manifest no on this load' : 'Add this manifest no to this load'}</button></div>` : ''}</div>`;
+  }).join('') + '</div>';
 }
 /* ---------- export: the completed manifest, recreated as a PDF like the printed form ---------- */
 /* per-line weight as shown on the card: typed weight, else the bag's share of the net weight (glass needs a typed weight) */

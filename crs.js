@@ -400,11 +400,13 @@ function crsSheetHtml(){
     <button onclick="crsPrint()">🖨 Print</button>
     ${s ? `<button onclick="crsExportSheet()">⬇ Excel</button>` : ''}
     <button onclick="crsDetails()">✎ Edit details</button>
+    ${typeof manPotHtml === 'function' ? `<button class="${CRS_POT ? 'on' : ''}" onclick="CRS_POT=!CRS_POT;render()" title="Show the manifests that could belong to this load beside it">🔎 ${CRS_POT ? 'Hide' : 'Show'} potential manifests</button>` : ''}
     ${s ? `<button class="danger" onclick="crsDelLoad()">Delete load</button>` : `<span class="muted">New sheet — saves when the first entry is added</span>`}
     <div class="spacer"></div>
     <button onclick="crsCalc()">🧮 MAM's Calculator</button>
     <button class="primary crs-addbtn" onclick="crsEntry()">+ Add entry</button>
   </div>
+  ${typeof CRS_POT !== 'undefined' && CRS_POT ? '<div class="crs-potwrap"><div>' : ''}
   <div class="panel crs-sheet">
     <h2 style="text-align:center">Incoming CRS Various Material</h2>
     <table class="crs-meta" onclick="crsDetails(event.target.closest('.crs-tk') ? 'tk' : event.target.closest('.crs-man') ? 'man' : '')" title="Tap to edit details">
@@ -428,6 +430,7 @@ function crsSheetHtml(){
       ${sm.total ? `<span class="crs-chip ${sm.done === sm.total ? 'crs-done' : ''}">${sm.done === sm.total ? `✓ All ${sm.done} ticked off` : `✓ ${sm.done} of ${sm.total} ticked off`}</span>` : ''}</div>
   </div>
   ${s ? crsWeightsHtml(s) : ''}
+  ${typeof CRS_POT !== 'undefined' && CRS_POT ? '</div>' + manPotHtml(m, s) + '</div>' : ''}
   <button class="crs-fab noprint" onclick="crsEntry()" aria-label="Add entry">+</button>`;
 }
 function crsWeightsHtml(s){
