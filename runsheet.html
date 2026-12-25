@@ -76,6 +76,12 @@ body.clean #layout{grid-template-columns:1fr}
 #past .pr .d small{color:#64748b}
 #past .pr.cur{background:#eff6ff}
 #past button{background:#2563eb;color:#fff;border:0;border-radius:6px;padding:5px 10px;cursor:pointer}
+#pv{position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:50;display:flex;align-items:center;justify-content:center}
+#pv .box{background:#fff;border-radius:10px;width:min(1280px,97vw);height:94vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.4)}
+#pv .bar{display:flex;gap:8px;align-items:center;padding:8px 12px;background:#1f2d3d;color:#fff}
+#pv .bar button{border:0;border-radius:6px;padding:7px 14px;font-size:14px;cursor:pointer;background:#475569;color:#fff}
+#pv .bar button.go{background:#2563eb}#pv .bar button.print{background:#16a34a}
+#pv iframe{flex:1;border:0;width:100%;background:#e9ecef}
 #viewBar{display:none;background:#dbeafe;border-bottom:2px solid #2563eb;padding:8px 12px;font-size:14px;align-items:center;gap:10px;flex-wrap:wrap}
 #viewBar.on{display:flex}
 #viewBar button{border:0;border-radius:6px;padding:6px 12px;cursor:pointer;background:#475569;color:#fff}
@@ -170,8 +176,7 @@ body.editing .tctl{display:block}
 <body>
 <div id="toolbar" class="noprint">
   <strong>Run Sheet</strong>
-  <input type="date" id="dateIn" title="Date"><label id="yardOkL" class="btn" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer" title="Tick this if you are away: the yard screen can then fetch, edit, save and circle this day's sheet"><input type="checkbox" id="yardOk"> Yard can edit this day</label><button id="btnTom" title="Move the date forward to the next weekday">+1 work day</button>
-  <button id="btnLast" title="Fill empty commodity boxes with what was used last time for that site">Fill commodities from last time</button>
+  <input type="date" id="dateIn" title="Date"><label id="yardOkL" class="btn" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer" title="Tick this if you are away: the yard screen can then fetch, edit, save and circle this day's sheet"><input type="checkbox" id="yardOk"> Yard can edit this day</label>
   <label class="btn">MAMS logo<input type="file" id="logo1In" accept="image/*" hidden></label>
   <label class="btn">Containers logo<input type="file" id="logo2In" accept="image/*" hidden></label>
   <span class="sp"></span>
@@ -653,7 +658,6 @@ function toggleConfirm(){var c=confW();c.on=!c.on;editing=!c.on&&!VIEWONLY&&!VIE
 $('btnConfirm').addEventListener('click',toggleConfirm);$('btnConfirmY').addEventListener('click',toggleConfirm);
 $('btnPrint').addEventListener('click',function(){if(document.activeElement)document.activeElement.blur();window.print();});
 $('btnPrintY').addEventListener('click',function(){if(document.activeElement)document.activeElement.blur();window.print();});
-$('btnLast').addEventListener('click',function(){st.sites.forEach(function(n){if(!(st.comm[n]||'').trim()&&st.lastComm[n])st.comm[n]=st.lastComm[n];});save();render();});
 var armNew=false;
 $('btnNew').addEventListener('click',function(){
   var b=this;
@@ -854,10 +858,6 @@ $('btnClip').addEventListener('click',function(){
   },function(){bad('Clipboard access was blocked. Click Allow when the browser asks (or paste into the box).');});
 });
 $('impText').addEventListener('paste',function(){setTimeout(runImport,60);});
-$('btnTom').addEventListener('click',function(){
-  var d=dateObj();do{d.setDate(d.getDate()+1);}while(d.getDay()===0||d.getDay()===6);
-  gotoDate(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'));
-});
 
 render();
 window.__rs={st:st,computeSite:computeSite,commLines:commLines};
@@ -881,6 +881,34 @@ function renderPast(){
     b.classList.add('on');
   }else{b.innerHTML='';b.classList.remove('on');}
 }
+/* View = a pop-up preview of a saved day (this browser only; nothing is shared or changed). Edit this day then moves the shared date up top to it. */
+function pastPreview(i){
+  var e=(st.past||[])[i];if(!e)return;
+  var backup=dayData(),was=VIEWING;VIEWING={backup:backup,i:i,date:e.date};         // VIEWING blocks saving while the saved day is drawn
+  var html,locked_;try{setDay(e.data);render();html=$('sheet').innerHTML;locked_=document.body.classList.contains('locked');}
+  finally{VIEWING=was;setDay(backup);render();}
+  var css=Array.prototype.map.call(document.querySelectorAll('style'),function(x){return x.textContent;}).join('\n');
+  var script='(function(){var $=function(i){return document.getElementById(i)};var sh=$("sheet");'+
+    'function fit(){sh.style.zoom="";var z=Math.min(1,(innerWidth-50)/sh.scrollWidth);if(z<1)sh.style.zoom=Math.max(z,.4);}'+
+    'function printFit(){var d=document.documentElement;sh.style.zoom="";d.style.setProperty("--pz","1");document.body.classList.add("pm");var h=sh.offsetHeight,w=sh.scrollWidth,ex=Math.max(0,document.body.offsetHeight-h);document.body.classList.remove("pm");var z=Math.min(1,(1062-ex-6)/h,733/w)*0.98;d.style.setProperty("--pz",String(Math.max(z,.3).toFixed(4)));}'+
+    'addEventListener("beforeprint",printFit);addEventListener("afterprint",fit);addEventListener("resize",fit);addEventListener("load",fit);fit();})();';
+  var doc='<!doctype html><html><head><meta charset="utf-8"><style>'+css+'\nbody{background:#fff;pointer-events:none}html{background:#fff}#sheet{margin:10px 14px}</style></head><body class="viewonly'+(locked_?' locked':'')+'"><div id="sheet">'+html+'</div><script>'+script+'<\/script></body></html>';
+  closePv();
+  var o=document.createElement('div');o.id='pv';
+  o.innerHTML='<div class="box"><div class="bar noprint"><b style="font-size:15px">Saved run sheet · '+fmtD(e.date)+'</b><span style="flex:1"></span>'+
+    '<button class="print" id="pvPrint">Print</button><button class="go" id="pvEdit" title="Make this the open sheet (changes the date at the top for everyone)">Edit this day</button><button id="pvClose">Close</button></div><iframe></iframe></div>';
+  document.body.appendChild(o);o.querySelector('iframe').srcdoc=doc;
+  o.addEventListener('click',function(ev){
+    var id=ev.target.id;
+    if(ev.target===o||id==='pvClose')closePv();
+    else if(id==='pvPrint'){var f=o.querySelector('iframe').contentWindow;f.focus();f.print();}
+    else if(id==='pvEdit'){
+      if(locked()){alert('The open sheet is confirmed. Press “Edit run sheet” first, then use Edit this day.');return;}
+      closePv();gotoDate(e.date);window.scrollTo(0,0);}
+  });
+}
+function closePv(){var o=document.getElementById('pv');if(o)o.remove();}
+document.addEventListener('keydown',function(ev){if(ev.key==='Escape')closePv();});
 function setDay(d){DAYF.forEach(function(k){if(d[k]!==undefined)st[k]=JSON.parse(JSON.stringify(d[k]));});}
 $('pastList').addEventListener('click',function(ev){
   var db=ev.target.closest('button[data-del]');
@@ -895,8 +923,7 @@ $('pastList').addEventListener('click',function(ev){
   }
   var b=ev.target.closest('button[data-past]');if(!b)return;
   var i=+b.dataset.past,e=(st.past||[])[i];if(!e)return;
-  if(!VIEWING)VIEWING={backup:dayData()};
-  VIEWING.i=i;VIEWING.date=e.date;setDay(e.data);render();window.scrollTo(0,0);
+  pastPreview(i);
 });
 $('viewBar').addEventListener('click',function(ev){
   if(ev.target.id==='pastBack'){var bk=VIEWING.backup;VIEWING=null;setDay(bk);render();
