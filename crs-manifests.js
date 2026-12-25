@@ -187,6 +187,14 @@ function manParse(rows, file){
   /* COLLECT FROM row: "QC37153003 Gulf Cash 4 Cans - Normanton QP12060001 Cairns Regional Council" */
   const cf = /\b(Q[A-Z]\d{6,})\s+(.+?)\s+Q[A-Z]\d{6,}\b/.exec(text);
   if (cf){ m.from = cf[2].trim(); const dash = m.from.lastIndexOf(' - '); m.location = dash > 0 ? m.from.slice(dash + 3).trim() : ''; }
+  /* the printed header (collect from / delivery to addresses, phones, user id) so the completed manifest can be recreated; text-layer PDFs only */
+  if (!rows.ocr){
+    const h = rows.findIndex(r => r.length === 2 && /^COLLECT FROM$/i.test(r[0]) && /^DELIVERY TO$/i.test(r[1]));
+    if (h >= 0){
+      const L = [], R = []; for (let k = 1; k <= 3; k++){ const r = rows[h + k] || []; if (r.length >= 2){ L.push(r[0]); R.push(r[r.length - 1]); } else if (r.length === 1 && k === 1) L.push(r[0]); }
+      const u = rows.find(r => /^USER ID:?$/i.test(r[0] || '')); m.hdr = { cf: L, to: R, user: u && u[1] ? u[1] : '' };
+    }
+  }
   /* lines: <asset id> <material …> <qty> <weight> (scanned pages use the OCR reader's rows) */
   m.lines = rows.ocr ? manScanLines(rows) : manTextLines(rows);
   if (!m.id) m.id = 'F' + [m.date, m.from, m.lines.map(l => l.a).join(',')].join('|').split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).toUpperCase();
@@ -541,6 +549,7 @@ function manCardHtml(m, st){
         ${st.loads.length ? `<button onclick="manStamp('${m.id}')">Add manifest no to ${st.loads.length === 1 ? 'that load' : `those ${st.loads.length} loads`}</button>
           <button onclick="manTick('${m.id}')">Tick off the ${st.matched} recorded</button>` : ''}
           <button onclick="manEdit('${m.id}')">Edit manifest</button>
+          <button onclick="manExportPdf('${m.id}')" title="Recreate this manifest as a PDF with the processor weights filled in">⬇ Export completed manifest</button>
           <label class="man-f" style="flex-direction:row;align-items:center;gap:6px">Manifest no <input value="${esc(m.no || '')}" placeholder="${esc(m.id.slice(0, 8))}…" style="width:150px" title="The number written on the loads. Leave blank to use the long code on the form." onchange="manSetNo('${m.id}',this.value)"></label>`}
         <div class="spacer"></div>
         <span class="muted" style="align-self:center">${esc(m.file)}</span>
@@ -572,6 +581,104 @@ function manSplit(m){
   sp.fixedKg = fixedKg; sp.fixedN = fixedN; sp.allTyped = !!allTyped;
   if (sp.rem != null && sp.rem < 0 && !sp.reason) sp.reason = 'The glass and typed weights add up to more than the net weight.';
   return sp;
+}
+/* ---------- export: the completed manifest, recreated as a PDF like the printed form ---------- */
+/* per-line weight as shown on the card: typed weight, else the bag's share of the net weight (glass needs a typed weight) */
+function manLineWeights(m){
+  const sp = manSplit(m), seen = {};
+  return m.lines.map(l => {
+    if (l.aw != null && l.aw !== '') return Number(l.aw);
+    const mat = manMat(l.m);
+    if (crsGroupOf(mat) === 'glass' || !sp.ok) return null;
+    const x = sp.rows.find(r => r.id === mat); if (!x || !x.bags) return null;
+    const k = seen[mat] = (seen[mat] || 0) + 1; const v = x.bags[k - 1]; return v == null ? null : Number(v);
+  });
+}
+async function manExportPdf(id){
+  const m = crsManifests().find(x => x.id === id); if (!m) return;
+  let lib; try { lib = await loadPdfLib(); } catch (e){ return toast(e.message || 'Could not load the PDF tool'); }
+  const { PDFDocument, StandardFonts, rgb } = lib, doc = await PDFDocument.create();
+  const F = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
+  const W = 595.28, H = 841.89, X0 = 40, X1 = W - 40, st = manStatus(m), ws = manLineWeights(m);
+  const hdr = m.hdr || {}, cf = hdr.cf || [], to = (hdr.to && hdr.to.length) ? hdr.to : ['QP12060001 Cairns Regional Council', '119-145 Spence Street Cairns QLD', '+61 428777246'];
+  const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], d8 = String(m.date || '').split('-');
+  const dateTxt = d8.length === 3 ? `${d8[2]}-${MON[+d8[1] - 1] || d8[1]}-${d8[0]}` : String(m.date || '');
+  const k = (v, n) => v == null || isNaN(v) ? '' : String(Math.round(v * 10) / 10);
+  /* processor net: on the last received line of each commodity, the total weight of that commodity */
+  const mats = {}; m.lines.forEach((l, i) => { if (!l.done) return; const g = manMat(l.m) || l.m || '?'; (mats[g] = mats[g] || []).push(i); });
+  const net = {}; Object.values(mats).forEach(ix => { if (ix.every(i => ws[i] != null)) net[ix[ix.length - 1]] = ix.reduce((t, i) => t + ws[i], 0); });
+  const recvKg = m.lines.reduce((t, l, i) => t + (l.done && ws[i] != null ? ws[i] : 0), 0), recvN = m.lines.filter(l => l.done).length;
+  const cols = [['Asset ID', 62], ['Shipper Unit Type', 55], ['Material Type', 78], ['QTY', 38], ['Gross Shipper Unit Weight (kg)', 58], ['Gross Shipper Unit Weight (kg)', 58], ['Net Shipper Unit Weight (kg)', 58], ['Notes', 108]];
+  const cx = []; { let x = X0; cols.forEach(c => { cx.push(x); x += c[1]; }); cx.push(x); }
+  const GREY1 = rgb(.85, .85, .85), GREY2 = rgb(.65, .65, .65), LINE = rgb(.2, .2, .2);
+  const fit = (t, f, size, w) => { t = String(t == null ? '' : t); while (t.length > 1 && f.widthOfTextAtSize(t, size) > w) t = t.slice(0, -1); return t; };
+  const wrap = (t, f, size, w) => { const out = []; let cur = ''; String(t || '').split(/\s+/).forEach(wd => { const tt = cur ? cur + ' ' + wd : wd; if (f.widthOfTextAtSize(tt, size) > w && cur){ out.push(cur); cur = wd; } else cur = tt; }); if (cur) out.push(cur); return out; };
+  let page, y, pageNo = 0;
+  const txt = (t, x, yy, o = {}) => page.drawText(String(t), { x, y: yy, size: o.size || 8, font: o.bold ? B : F, color: o.color || rgb(0, 0, 0) });
+  const ctr = (t, x0, x1, yy, o = {}) => { const f = o.bold ? B : F, sz = o.size || 8, w = f.widthOfTextAtSize(String(t), sz); txt(t, x0 + (x1 - x0 - w) / 2, yy, o); };
+  const rect = (x, yy, w, h, fill) => page.drawRectangle({ x, y: yy, width: w, height: h, color: fill, borderColor: LINE, borderWidth: .6 });
+  const tableHead = () => {
+    const h1 = 16, h2 = 46, top = y;
+    rect(cx[0], top - h1, cx[5] - cx[0], h1, rgb(1, 1, 1)); ctr('CRP', cx[0], cx[5], top - 11.5, { bold: true });
+    rect(cx[5], top - h1, cx[7] - cx[5], h1, GREY1); ctr('Processor', cx[5], cx[7], top - 11.5, { bold: true });
+    rect(cx[7], top - h1, cx[8] - cx[7], h1, GREY2); ctr('Driver', cx[7], cx[8], top - 11.5, { bold: true });
+    cols.forEach((c, i) => {
+      rect(cx[i], top - h1 - h2, c[1], h2, i === 7 ? GREY2 : i >= 5 ? GREY1 : rgb(1, 1, 1));
+      const lines = i === 7 ? ['Notes'] : wrap(c[0], B, 7, c[1] - 6); const ty = top - h1 - h2 / 2 + (lines.length * 8.5) / 2 - 7;
+      lines.forEach((ln, j) => ctr(ln, cx[i], cx[i + 1], ty - j * 8.5, { bold: true, size: 7 }));
+    });
+    y = top - h1 - h2;
+  };
+  const newPage = first => {
+    page = doc.addPage([W, H]); pageNo++; y = H - 40;
+    if (!first){ txt(`Freight manifest ${m.no || m.id} (continued)`, X0, y - 6, { bold: true, size: 9 }); y -= 22; return; }
+    ctr('FREIGHT MANIFEST / DELIVERY NOTE', 0, W, y - 12, { bold: true, size: 14 }); ctr(m.id, 0, W, y - 30, { bold: true, size: 9 }); y -= 48;
+    const colL = X0, colR = W / 2 + 10, L = [['COLLECT FROM', 1], ...(cf.length ? cf.map(t => [t, 0]) : [[m.from || '', 0]]), ['DATE: ' + dateTxt, 0], ['USER ID: ' + (hdr.user || ''), 0]];
+    const R = [['DELIVERY TO', 1], ...to.map(t => [t, 0]), ['REG NO: ' + (m.reg || ''), 0], ['LOGISTIC PROVIDER: ' + (m.provider || '') + (m.provider ? ' PTY. LTD.' : ''), 0]];
+    L.forEach((r, i) => txt(fit(r[0], r[1] ? B : F, 7.5, W / 2 - 60), colL, y - i * 11, { bold: !!r[1], size: 7.5 }));
+    R.forEach((r, i) => txt(fit(r[0], r[1] ? B : F, 7.5, X1 - colR), colR, y - i * 11, { bold: !!r[1], size: 7.5 }));
+    y -= Math.max(L.length, R.length) * 11 + 12;
+  };
+  newPage(true); tableHead();
+  const RH = 21;
+  m.lines.forEach((l, i) => {
+    if (y - RH < 50){ footerOf(); newPage(false); tableHead(); }
+    const done = !!l.done, top = y;
+    cols.forEach((c, j) => rect(cx[j], top - RH, c[1], RH, j === 7 ? GREY2 : j >= 5 ? GREY1 : rgb(1, 1, 1)));
+    const base = top - RH / 2 - 3;
+    txt(fit(l.a, F, 8, cols[0][1] - 6), cx[0] + 4, base); txt(fit(manMat(l.m) || l.m, F, 8, cols[2][1] - 6), cx[2] + 4, base);
+    txt(k(l.q), cx[3] + 4, base); txt(k(l.w), cx[4] + 4, base);
+    if (done){ if (ws[i] != null) txt(k(ws[i]), cx[5] + 4, base, { bold: true }); if (net[i] != null) txt(k(net[i]), cx[6] + 4, base, { bold: true }); }
+    else txt('Not received', cx[7] + 4, base, { size: 7, color: rgb(.4, 0, 0) });
+    y = top - RH;
+  });
+  function footerOf(){ txt(`Page ${pageNo}`, X1 - 110, 28, { size: 7, color: rgb(.4, .4, .4) }); }
+  /* totals + signature block (needs ~170pt; start a new page if the table ran too low) */
+  if (y < 190){ footerOf(); newPage(false); }
+  y -= 12;
+  rect(cx[0], y - 16, 270, 16, rgb(1, 1, 1)); txt(`Total Number of Shipper Units: ${m.units || m.lines.length}`, cx[0] + 4, y - 11.5, { bold: true, size: 7.5 });
+  rect(cx[4], y - 16, X1 - cx[4], 16, rgb(1, 1, 1)); txt(`Gross load Weight: ${m.gross != null ? k(m.gross) : ''}`, cx[4] + 4, y - 11.5, { bold: true, size: 7.5 });
+  y -= 24;
+  rect(cx[0], y - 16, 270, 16, rgb(1, 1, 1)); txt(`Received: ${recvN} of ${m.lines.length} units${st.found < st.total ? ` (${st.total - st.found} not received)` : ''}`, cx[0] + 4, y - 11.5, { bold: true, size: 7.5 });
+  rect(cx[4], y - 16, X1 - cx[4], 16, rgb(1, 1, 1)); txt(`Processor weight: ${k(recvKg)} kg`, cx[4] + 4, y - 11.5, { bold: true, size: 7.5 });
+  y -= 24;
+  const tk = [m.no ? `Manifest no ${m.no}` : '', (m.weighIn || []).length ? `Materials Various weigh-in ticket ${m.weighIn.join(', ')}` : '', (m.mandalay || []).length ? `Mandalay ticket ${m.mandalay.join(', ')}` : ''].filter(Boolean).join('   |   ');
+  if (tk){ txt(fit(tk, F, 8, X1 - X0), X0, y - 4, { size: 8 }); y -= 18; }
+  y -= 26; const sx = [290, 428, 472], lab = [['(Consignor Signature - Operator)', '(Date)', '(Print Name)'], ['(Driver Signature)', '(Date)', '(Print Name)'], ['(Consignee Signature - Processor)', '(Date)', '(Print Name)']];
+  const sw = [130, 36, 83];
+  lab.forEach((row, r) => {
+    if (r === 1){ page.drawRectangle({ x: X0, y: y - 12, width: X1 - X0, height: 40, color: rgb(.83, .83, .83) }); wrap('I hereby declare that the freight has been loaded and restrained in accordance with Heavy Vehicle National Law and Chain of Responsibility regulations, and the equipment is in safe and usable condition.', F, 8, 255).forEach((ln, j) => txt(ln, X0 + 6, y + 18 - j * 9.5, { size: 8 })); }
+    [0, 1, 2].forEach(c => { const x = sx[c], w = sw[c]; page.drawLine({ start: { x, y: y + 14 }, end: { x: x + w, y: y + 14 }, thickness: .8, color: rgb(.5, .5, .5) }); txt(row[c], x, y, { size: 8 }); });
+    y -= 52;
+  });
+  const now = new Date(), p2 = n => String(n).padStart(2, '0'), ap = now.getHours() >= 12 ? 'PM' : 'AM';
+  txt(`${p2(now.getDate())}/${p2(now.getMonth() + 1)}/${now.getFullYear()} ${p2(now.getHours() % 12 || 12)}:${p2(now.getMinutes())} ${ap}`, X0, 28, { size: 6 });
+  ctr('www.containersforchange.com.au', 0, W, 28, { size: 6 }); txt('PH: 13 42 42', X1 - 40, 28, { size: 6 }); footerOf();
+  const bytes = await doc.save(), a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+  a.download = crsSafe(`Completed manifest ${m.no || String(m.id).slice(0, 8)} ${m.location || m.from || ''} ${m.date || ''}.pdf`).replace(/\s+/g, ' ');
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
+  toast(st.found < st.total ? `Exported with ${st.total - st.found} line${st.total - st.found === 1 ? '' : 's'} marked Not received` : 'Completed manifest exported');
 }
 /* ---------- export: what is still missing on every manifest that isn't complete ---------- */
 function manExportMissing(){
