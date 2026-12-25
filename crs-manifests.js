@@ -54,7 +54,7 @@ const crsManifests = () => S.crsManifests || (S.crsManifests = []);
   .crs-potwrap{display:grid;grid-template-columns:minmax(0,820px) minmax(360px,1fr);gap:14px;align-items:start;justify-content:center}
   @media(max-width:1250px){.crs-potwrap{grid-template-columns:1fr}}
   .man-pc{border:1px solid var(--line,#e2e8f0);border-radius:10px;padding:10px;margin:8px 0;background:#fff}
-  .man-pc tr.here td{background:#dcfce7}.man-pc tr.oth td{background:#f1f5f9}.man-pc tr.gone td{background:#fffbeb}.man-pc tr.dn td{color:#64748b}
+  .man-pc tr.here td{background:#bbf7d0}.man-pc tr.here td:first-child{box-shadow:inset 5px 0 0 #16a34a}.man-pc tr.oth td{background:#dbeafe}.man-pc tr.oth td:first-child{box-shadow:inset 5px 0 0 #2563eb}.man-pc tr.gone td{background:#fde68a}.man-pc tr.gone td:first-child{box-shadow:inset 5px 0 0 #d97706}.man-pc tr.dn td{color:#64748b;background:#fff}.man-pc tr.dn td:first-child{box-shadow:inset 5px 0 0 #cbd5e1}
   .crs-toolbar button.on{background:#dbeafe;border-color:#2563eb}
   .man-warn{background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;font-size:13px;font-weight:600}`;
   document.head.appendChild(st);
@@ -612,14 +612,14 @@ function manPotApply(mid){
 function manPotHtml(meta, sh){
   const list = manPotentials(meta, sh), mine = sh ? crsEntries(sh) : [];
   const head = `<div class="panel noprint man-pot"><div class="row" style="align-items:center"><h2 style="margin:0">Potential manifests</h2><div class="spacer"></div><button class="small" onclick="CRS_POT=false;render()">Hide</button></div>
-    <p class="muted" style="margin:4px 0 8px">Manifests for ${esc(meta.location || 'this location')} that could belong to this load, best match first. Green = on this load, grey = recorded on another load, amber = not recorded anywhere yet.</p>`;
+    <p class="muted" style="margin:4px 0 8px">Manifests for ${esc(meta.location || 'this location')} that could belong to this load, best match first. ✅ on this load &nbsp; 📦 recorded on another load &nbsp; ☑️ already done &nbsp; ❌ not recorded anywhere yet.</p>`;
   if (!list.length) return head + `<p>No manifests to compare${crsManifests().length ? ' (none for this location in the last three weeks that still have lines missing)' : ' — upload manifests first'}.</p></div>`;
   return head + list.map(({ m, res, here, lineHere, nHere, dt }) => {
     const miss = mine.filter(e => !here.has(e.id)), used = String(sh && sh.manifest || '').split(/[,;]\s*/).some(x => x && x.toUpperCase() === manNo(m).toUpperCase());
     const rows = m.lines.map((l, i) => { const r = res[i];
       const cls = lineHere[i] ? 'here' : l.done ? 'dn' : r ? 'oth' : 'gone';
-      const st = lineHere[i] ? '● on this load' : l.done ? '✓ done' : r ? `on ${crsD(r.s.date)} · ${esc(r.s.carrier)} ${esc(r.s.rego)}` : 'not recorded';
-      return `<tr class="${cls}"><td><b>${esc(l.a)}</b></td><td>${esc(manMat(l.m) || l.m)}</td><td class="muted">${st}</td></tr>`; }).join('');
+      const st = lineHere[i] ? '✅ <b>ON THIS LOAD</b>' : l.done ? '☑️ Already done' : r ? `📦 On another load: ${crsD(r.s.date)} · ${esc(r.s.carrier)} ${esc(r.s.rego)}` : '❌ Not recorded anywhere';
+      return `<tr class="${cls}"><td><b>${esc(l.a)}</b></td><td>${esc(manMat(l.m) || l.m)}</td><td>${st}</td></tr>`; }).join('');
     return `<div class="man-pc"><div class="row" style="align-items:center;gap:8px"><b>${crsD(m.date) || '—'}</b><span>${esc(m.from || m.location || m.file)}</span>${m.provider ? `<span class="muted">· ${esc(m.provider)}</span>` : ''}<div class="spacer"></div>
         <span class="man-pill ${nHere ? 'ok' : 'none'}">${nHere} of ${mine.length || 0} bags here</span></div>
       <div class="muted" style="font-size:12px;margin:2px 0 4px">${m.no ? 'No. ' + esc(m.no) + ' · ' : ''}${m.lines.length} lines · ${m.lines.filter(l => l.done).length} done${dt ? ` · ${Math.abs(Math.round(dt))} day${Math.abs(Math.round(dt)) === 1 ? '' : 's'} ${dt < 0 ? 'before' : 'after'} this load` : ''}</div>
