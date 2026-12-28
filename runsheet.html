@@ -793,13 +793,13 @@ function importAllotrac(text){
     }
   }
   if(!seenTrucks||!jobs.length)return{ok:false,msg:'<span class="bad">I couldn’t find any jobs in that text (found '+seenTrucks+' trucks and '+jobLines+' job addresses out of '+lines.length+' lines). Make sure you copied the whole Allotrac page. The text started with: '+seen.map(function(x){return esc(x.slice(0,50));}).join(' / ')+'</span>'};
-  var imp={},unmatched={},nJobs=0,q=0,s,k;
+  var addedS=[],removedS=[],imp={},unmatched={},nJobs=0,q=0,s,k;
   jobs.forEach(function(jb){
     if(jb.un){var L0=itemLetters(jb.item,''),nm={A:'Alum',G:'Glass',P:'PET',B:'Bags',C:'Cages'};
       noDrv.push(jb.sub.toLowerCase().replace(/\b[a-z]/g,function(c){return c.toUpperCase();})+' – '+(L0.map(function(l){return nm[l]||jb.item;}).join(', ')||jb.item));return;}
     if(jb.t<0){notOnSheet[jb.rego]=(notOnSheet[jb.rego]||0)+1;return;}
     s=matchSite(jb.sub);
-    if(s<0){unmatched[jb.sub]=1;return;}
+    if(s<0){var nn=jb.sub.toLowerCase().replace(/\b[a-z]/g,function(c){return c.toUpperCase();});st.sites.push(nn);addedS.push(nn);s=st.sites.length-1;}
     nJobs++;
     k=key(s,jb.t);(imp[k]=imp[k]||[]);
     itemLetters(jb.item,st.sites[s]).forEach(function(l){imp[k].push(l);if(l==='?')q++;});
@@ -816,6 +816,8 @@ function importAllotrac(text){
     ORDER.split('').forEach(function(l){var n=set.filter(function(x){return x===l;}).length;if(n)out.push((n>1&&l!=='C'?n+'x':'')+{A:'ALUM',G:'GLASS',P:'PET',B:'BAGS',C:'CAGES'}[l]);});
     st.comm[sn]=out.join('-');st.lastComm[sn]=st.comm[sn];
   });
+  /* sites with no jobs today come off the sheet */
+  for(var si=st.sites.length-1;si>=0;si--){var sn2=st.sites[si];if(!siteSet[sn2]){removedS.unshift(sn2);st.sites.splice(si,1);delete st.comm[sn2];}}
   var off=[];for(var t=0;t<st.trucks.length;t++){if(!usedT[t])off.push(t);}
   st.off[st.date]=off;
   /* jobs Allotrac has with no driver yet: not on any truck, listed in the Notes as not confirmed */
@@ -827,6 +829,8 @@ function importAllotrac(text){
   if(rec.renamed.length)msg+='<br>Driver changes from Allotrac: '+rec.renamed.map(esc).join('; ')+'.';
   if(rec.added.length)msg+='<br>Added trucks (driver and jobs in Allotrac, not on your sheet): '+rec.added.map(esc).join('; ')+'.';
   if(rec.removed.length)msg+='<br><span class="bad">Removed trucks (no driver in Allotrac today): '+rec.removed.map(esc).join('; ')+'.</span>';
+  if(addedS.length)msg+='<br>Added sites (jobs in Allotrac): '+addedS.map(esc).join(', ')+'.';
+  if(removedS.length)msg+='<br><span class="bad">Removed sites (no jobs today): '+removedS.map(esc).join(', ')+'.</span>';
   if(off.length)msg+='<br>Greyed as off (no jobs): '+off.map(function(t){return esc(st.trucks[t].label);}).join(', ')+'.';
   if(q)msg+='<br><span class="bad">'+q+' job(s) shown as “?”: a DBC job where I don’t know if it’s cages or bags. Select that cell and press ✎ to type C or B, or set it by pressing Edit run sheet and changing the site so it remembers.</span>';
   if(noDrv.length)msg+='<br>Not confirmed (no driver yet), added to Notes: '+noDrv.map(esc).join('; ')+'.';
