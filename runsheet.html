@@ -460,7 +460,7 @@ function applyLock(){
   var b=$('btnConfirm');b.textContent=L?'Edit run sheet':'Confirm run sheet';b.classList.toggle('locked',L);
   var by=$('btnConfirmY');if(by){by.textContent=L?'Edit run sheet':'Confirm run sheet';by.style.background=L?'#b45309':'#16a34a';}
   b.title=L?'Unlock to make changes. Circled items are kept.':'Lock the sheet, then tap letters and commodities as they are done';
-  ['dateIn','btnTom','btnLast','btnEdit','btnNew','btnImp','btnClip','btnFetch','impText'].forEach(function(id){if($(id))$(id).disabled=L;});
+  ['dateIn','btnTom','btnLast','btnEdit','btnNew'].forEach(function(id){if($(id))$(id).disabled=L;});
   document.querySelectorAll('#sheet input,#sheet select').forEach(function(el){el.disabled=L||RO();});
   if(RO()&&$('notes'))$('notes').readOnly=true;
   if(L){var n=Object.keys(conf().m||{}).length;
@@ -844,7 +844,10 @@ function importAllotrac(text){
   var ns=Object.keys(notOnSheet);if(ns.length)msg+='<br><span class="bad">Jobs on trucks that aren’t on the sheet (skipped): '+ns.map(esc).join(', ')+'.</span>';
   return{ok:true,msg:msg};
 }
+/* fetching or filling from Allotrac opens a confirmed (locked) sheet for editing first, so it just works */
+function unlockForFill(){if(locked()&&!VIEWONLY&&!VIEWING&&!RO())toggleConfirm();}
 function runImport(){
+  unlockForFill();
   var txt=$('impText').value;
   if(!txt.trim()){$('impMsg').innerHTML='<span class="bad">Nothing to read yet. Paste the Allotrac page text first.</span>';return;}
   var r=importAllotrac(txt);$('impMsg').innerHTML=r.msg;
@@ -854,6 +857,7 @@ $('btnImp').addEventListener('click',runImport);
 var ALT={req:null,t:null,hb:0};
 function altMsg(h){$('impMsg').innerHTML=h;var y=$('yardMsg');if(y){y.dataset.keep=h?'1':'';y.innerHTML=h;}}
 function doFetch(){
+  unlockForFill();
   if(!EMBED)return altMsg('<span class="bad">Open the Run Sheet from MRF Life to fetch from Allotrac.</span>');
   ALT.req='r'+Date.now();
   var off=ALT.hb&&Date.now()-ALT.hb>180000?' <span class="bad">(The home server was last seen '+Math.round((Date.now()-ALT.hb)/60000)+' min ago, it may be off.)</span>':'';
