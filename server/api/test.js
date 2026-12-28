@@ -232,5 +232,19 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
     ok((await call('PUT', '/d/nausReports/multi', { token: A, body: { data: { name: 'Multi', sites: ['CA', 'SF'], defSites: ['CA'] } } })).s === 200 && (await call('GET', '/d/nausReports/multi', { token: C })).s === 200, 'default report offered to several sites');
     ok((await call('GET', '/c/nausReports', { token: A })).j.docs.length >= 4, 'admin sees the shared reports');
   }
+  // change log (admins only), one line per login, repeated saves merged
+  {
+    const A = (await login('boss@x.com')).j.token, C = (await login('ca@x.com')).j.token;
+    await call('PUT', '/d/containers/c9', { token: A, body: { data: { n: 'X1', qty: 1 } } });
+    await call('PUT', '/d/containers/c9', { token: A, body: { data: { n: 'X1', qty: 2 } } });
+    await call('PUT', '/d/containers/c9', { token: A, body: { data: { n: 'X2', qty: 2 } } });
+    await call('PUT', '/d/containers/c8', { body: { data: { n: 'Y' } } });
+    const lr = await call('GET', '/users/changes?who=boss@x.com', { token: A }); const lg = lr.j.rows;
+    const ch = lg.filter(r => r.action === 'change' && r.id === 'c9');
+    ok(ch.length === 1 && ch[0].detail.n === 3 && ch[0].detail.k.includes('n') && ch[0].detail.k.includes('qty'), 'change log: saves merged into one line with the fields');
+    ok(lg.some(r => r.action === 'login'), 'change log: includes sign-ins');
+    ok((await call('GET', '/users/changes?who=-', { token: A })).j.rows.some(r => r.id === 'c8'), 'change log: not signed in shown under "-"');
+    ok((await call('GET', '/users/changes?who=boss@x.com', { token: C })).s === 403, 'change log: site login refused');
+  }
 console.log(`${pass} passed, ${fail} failed`); server.close(); db.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

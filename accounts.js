@@ -44,6 +44,7 @@ function accDraw(){
   ${admin ? `<div class="panel noprint"><b>My menu</b> <small class="muted">Untick a tab to tuck it out of your own menu. Saved with your login, so it follows you to any device; nobody else's menu changes.</small>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${AX_TABS.filter(([t]) => t !== 'sitesheet' || true).map(([t, l]) => `<label style="display:inline-flex;gap:5px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-weight:400;cursor:pointer"><input type="checkbox" ${axTucked(t) ? '' : 'checked'} onchange="axTuck('${t}',!this.checked)"> ${esc(l)}</label>`).join('')}</div></div>` : ''}
   ${ACC.err ? `<div class="panel" style="color:#b91c1c"><b>${esc(ACC.err)}</b></div>` : ''}
+  ${admin && ACC.log ? accLogPanel() : ''}
   ${ACC.edit ? accForm() : ''}${ACC.anonEdit ? accAnonForm() : ''}${ACC.ceilEdit ? accCeilForm() : ''}
   ${manage ? `<div class="panel noprint"><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><h2 style="margin:0">👥 Logins</h2><span style="flex:1"></span><button class="primary" onclick="accNew()">+ New login</button></div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px">${accAnonCard()}${accCeilCard()}${(ACC.list || []).map(x => `
@@ -53,10 +54,42 @@ function accDraw(){
           <small class="muted" style="word-break:break-all">${esc(x.email)}</small>
           <div style="display:flex;gap:5px;flex-wrap:wrap;margin:6px 0">${accPill(x.role === 'admin' ? 'Admin' : x.role === 'manager' ? 'Manager' : 'Site account', x.role === 'admin' ? '#ffe9d6' : x.role === 'manager' ? '#efe4fb' : '#e8eef7')}${x.role !== 'admin' ? x.sites.map(s => accPill(esc(siteName(s)))).join('') : accPill('All sites')}${x.canPassword === false ? accPill('Can\u2019t set own password', '#fee2e2') : ''}</div>
           <div style="display:flex;gap:5px;flex-wrap:wrap">${x.role === 'admin' ? accPill('Everything', '#eef6ee') : AX_TABS.filter(([t]) => (x.perms.tabs[t] || 'hidden') !== 'hidden').map(([t, l]) => accPill(l + (x.perms.tabs[t] === 'view' ? ' \u{1F441}' : ''), '#eef6ee')).join('') || '<small class="muted">No screens</small>'}</div>
-          <small class="muted">Last sign-in: ${ago(x.lastLogin)}</small>
+          <small class="muted">Last sign-in: ${ago(x.lastLogin)}</small>${admin ? ` <button class="small" style="margin-left:6px" onclick="accLogOpen('${esc(x.email)}')">Changes</button>` : ''}
         </div>
         <div style="display:flex;flex-direction:column;gap:4px"><button class="small" onclick="accEdit('${esc(x.email)}')">Edit</button></div>
       </div>`).join('')}</div></div>` : `<div class="panel muted">Only admins and managers can add logins or change who sees what. Ask an admin if you need access changed.</div>`}`;
+}
+/* change log per login (admins only): what each login changed over the last week */
+const ACC_COL = { containers: 'Container', bays: 'Bays', prefixes: 'Prefixes', materials: 'Materials', trucks: 'Trucks', history: 'History', loads: 'CRS load', crsSheets: 'CRS sheet', nausButtons: 'naus buttons', nausSites: 'naus sites', nausRequests: 'naus request', allotrac: 'Allotrac', cleanaway: 'Cleanaway', invoices: 'Invoices', sitestats: 'Site stats', nausReports: 'naus report', nausFolders: 'naus folders', ptsSnapshots: 'PTS snapshot', siteItems: 'Site day sheet', stocktakes: 'Stocktake', balerTotals: 'Baler totals' };
+const ACC_SET = { runsheet: 'Run sheet', daynotes: 'Day sheet notes', arrivals: 'Arrivals', companies: 'Companies' };
+const ACC_ACT = { login: 'Signed in', 'login-fail': 'Failed sign-in', 'password-self': 'Changed own password', 'user-add': 'Added a login', 'user-edit': 'Edited a login', 'user-remove': 'Removed a login' };
+async function accLogOpen(who){
+  const x = who === '-' ? null : (ACC.list || []).find(r => r.email === who);
+  ACC.log = { who, label: who === '-' ? 'Not signed in (yard screens)' : ((x && x.name) || who), rows: null, err: '' }; accDraw();
+  try { ACC.log.rows = (await accApi('GET', '/users/changes?who=' + encodeURIComponent(who))).rows; } catch (e){ ACC.log.err = e.message || String(e); }
+  accDraw(); const el = $('#acc-log'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+}
+function accLogPanel(){
+  const L = ACC.log, fmtT = t => new Date(t).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }), fmtD = t => new Date(t).toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'short' });
+  let body;
+  if (L.err) body = `<div style="color:#b91c1c">${esc(L.err)}</div>`;
+  else if (!L.rows) body = '<small class="muted">Loading…</small>';
+  else if (!L.rows.length) body = '<small class="muted">Nothing recorded for this login in the last 7 days.</small>';
+  else {
+    let day = '';
+    body = L.rows.map(r => {
+      const d = fmtD(r.ts), head = d !== day ? `<div style="font-weight:700;margin:12px 0 4px">${esc(d)}</div>` : ''; day = d;
+      let what;
+      if (r.action === 'change' || r.action === 'set' || r.action === 'update' || r.action === 'delete'){
+        const lab = r.col === 'settings' ? (ACC_SET[r.id] || 'Setting ' + r.id) : (ACC_COL[r.col] || r.col);
+        const k = r.detail && r.detail.k ? r.detail.k : [], n = r.detail && r.detail.n > 1 ? ` · saved ${r.detail.n} times` : '';
+        const verb = k[0] === '(new)' ? 'Added' : (k[0] === '(deleted)' || r.action === 'delete') ? 'Removed' : 'Changed';
+        what = `<b>${verb} ${esc(lab)}</b>${r.col !== 'settings' && r.id && r.col !== 'bays' ? ` <small class="muted">${esc(String(r.id).slice(0, 24))}</small>` : ''}${k.length && k[0][0] !== '(' ? ` <small class="muted">(${esc(k.join(', '))})</small>` : ''}<small class="muted">${n}</small>`;
+      } else what = `<b>${esc(ACC_ACT[r.action] || r.action)}</b>${r.id && r.col === 'users' ? ` <small class="muted">${esc(r.id)}</small>` : ''}`;
+      return `${head}<div style="display:flex;gap:10px;padding:3px 0;border-bottom:1px solid var(--line)"><small class="muted" style="width:64px;flex:none">${fmtT(r.ts)}</small><div>${what}</div></div>`;
+    }).join('');
+  }
+  return `<div class="panel noprint" id="acc-log" style="border:2px solid var(--accent,#f47230)"><div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0">Changes by ${esc(L.label)}</h2><small class="muted">last 7 days, newest first. Repeated saves of the same thing within 15 minutes show as one line.</small><span style="flex:1"></span><button class="small" onclick="ACC.log=null;accDraw()">Close</button></div>${body}</div>`;
 }
 function accNew(){ ACC.edit = { isNew: 1, email: '', name: '', role: 'site', sites: [], perms: accPreset('station'), avatar: '', disabled: false }; ACC.anonEdit = null; accDraw(); $('#acc-email') && $('#acc-email').focus(); }
 function accEdit(email){ const x = ACC.list.find(r => r.email === email); if (!x) return; ACC.edit = JSON.parse(JSON.stringify(x)); ACC.anonEdit = null; if (!ACC.edit.perms) ACC.edit.perms = accPreset('station'); accDraw(); window.scrollTo(0, 0); }
@@ -113,7 +146,7 @@ function accAnonCard(){
   return `<div style="border:1px dashed var(--line);border-radius:12px;padding:12px;display:flex;gap:12px;background:#fafbfc"><span style="width:48px;height:48px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;background:#e5e7eb;font-size:22px">\u{1F310}</span><div style="min-width:0;flex:1">
     <div style="font-weight:700">Not signed in</div><small class="muted">Anyone who opens the site without a login</small>
     <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">${shown || '<small class="muted">No screens</small>'}</div></div>
-    <div><button class="small" onclick="accAnonOpen()">Edit</button></div></div>`;
+    <div style="display:flex;flex-direction:column;gap:4px"><button class="small" onclick="accAnonOpen()">Edit</button>${accMe().role === 'admin' ? `<button class="small" onclick="accLogOpen('-')">Changes</button>` : ''}</div></div>`;
 }
 function accCeilCard(){
   const a = ACC.ceil; if (!a || accMe().role !== 'admin') return '';

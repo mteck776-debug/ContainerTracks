@@ -116,6 +116,8 @@ CREATE TABLE IF NOT EXISTS menuprefs (email TEXT PRIMARY KEY, hidden TEXT NOT NU
 CREATE TABLE IF NOT EXISTS sessions (th TEXT PRIMARY KEY, email TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL, ip TEXT);
 CREATE TABLE IF NOT EXISTS audit (ts INTEGER NOT NULL, who TEXT, ip TEXT, action TEXT, col TEXT, id TEXT);
 `);
+try { db.exec('ALTER TABLE audit ADD COLUMN detail TEXT'); } catch (e) {}
+try { db.exec('CREATE INDEX IF NOT EXISTS audit_who ON audit (who, ts)'); } catch (e) {}
 for (const c of ['name TEXT', 'tabs TEXT', 'last_login INTEGER', 'perms TEXT', 'can_pw INTEGER NOT NULL DEFAULT 1']) { try { db.exec('ALTER TABLE users ADD COLUMN ' + c); } catch (e) {} }
 const q = {
   get: db.prepare('SELECT data, rev FROM docs WHERE col=? AND id=?'),
@@ -244,6 +246,30 @@ function notify(col, id, data) {
     try { s.ws.send(JSON.stringify({ t: 'upd', sid: s.sid, id, data: data === null ? null : shape(s.user, col, data) })); } catch (e) {}
   }
 }
+/* change log: who changed what, kept 8 days. Repeated saves of the same document by the same login within 15 minutes become one line (typing saves often). */
+const CHG_KEEP = 8 * 864e5, CHG_MERGE = 15 * 60e3;
+const chgFind = db.prepare("SELECT rowid AS rid, ts, detail FROM audit WHERE who=? AND col=? AND id=? AND action='change' ORDER BY ts DESC LIMIT 1");
+const chgUpd = db.prepare('UPDATE audit SET ts=?, detail=? WHERE rowid=?');
+function trackChange(u, kind, col, id, cur, next) {
+  try {
+    if (col === 'invoices' || u.role === 'machine') return;      // invoices already have their own audit lines; the home server's own writes aren't a person
+    let keys;
+    if (kind === 'delete') keys = ['(deleted)'];
+    else if (!cur) keys = ['(new)'];
+    else { keys = []; const all = new Set([...Object.keys(cur), ...Object.keys(next)]); for (const k of all) if (JSON.stringify(cur[k]) !== JSON.stringify(next[k])) keys.push(k); }
+    if (!keys.length) return;
+    const who = String(u.email || '').toLowerCase(), now = Date.now(), prev = chgFind.get(who, col, id);
+    if (prev && now - prev.ts < CHG_MERGE) {
+      let d = {}; try { d = JSON.parse(prev.detail || '{}'); } catch (e) {}
+      const set = new Set([...(d.k || []), ...keys]); d = { k: [...set].slice(0, 12), n: (d.n || 1) + 1 };
+      chgUpd.run(now, JSON.stringify(d), prev.rid);
+    } else {
+      db.prepare('INSERT INTO audit (ts,who,ip,action,col,id,detail) VALUES (?,?,?,?,?,?,?)').run(now, who, '', 'change', col, id, JSON.stringify({ k: keys.slice(0, 12), n: 1 }));
+    }
+  } catch (e) {}
+}
+const chgPurge = () => { try { db.prepare("DELETE FROM audit WHERE ts<? AND action='change'").run(Date.now() - CHG_KEEP); } catch (e) {} };
+chgPurge(); setInterval(chgPurge, 3600e3).unref();
 function opWrite(u, ip, op, out) {      // out collects change notices, sent only after the write has committed
   const { kind, col, id } = op;
   if (!COL_OK(col) || !ID_OK.test(String(id || ''))) throw Object.assign(new Error('bad path'), { code: 400 });
@@ -252,7 +278,7 @@ function opWrite(u, ip, op, out) {      // out collects change notices, sent onl
   if (col === 'nausReports' && cur && !reportWriteOk(u, id, cur)) throw Object.assign(new Error('forbidden'), { code: 403 });
   if (op.ifRev !== undefined && (row ? row.rev : 0) !== op.ifRev) throw Object.assign(new Error('changed by someone else, try again'), { code: 409 });   // optimistic concurrency for read-modify-write clients
   let next;
-  if (kind === 'delete') { q.del.run(col, id); if (col === 'invoices') audit(u.email, ip, 'delete', col, id); out.push([col, id, null]); return; }
+  if (kind === 'delete') { q.del.run(col, id); trackChange(u, 'delete', col, id, cur, null); if (col === 'invoices') audit(u.email, ip, 'delete', col, id); out.push([col, id, null]); return; }
   if (!isObj(op.data)) throw Object.assign(new Error('data must be an object'), { code: 400 });
   if (kind === 'set') next = op.merge && cur ? deepMerge(cur, resolveSentinels(op.data, cur)) : resolveSentinels(op.data, cur || {});
   else if (kind === 'update') { if (!cur) throw Object.assign(new Error('no such document'), { code: 404 }); next = applyPatchPaths(cur, op.data); }
@@ -261,6 +287,7 @@ function opWrite(u, ip, op, out) {      // out collects change notices, sent onl
   const json = JSON.stringify(next);
   if (Buffer.byteLength(json) > CFG.maxDoc) throw Object.assign(new Error('document too large'), { code: 413 });
   q.put.run(col, id, json, Date.now());
+  trackChange(u, kind, col, id, cur, next);
   if (col === 'invoices') audit(u.email, ip, kind, col, id);
   out.push([col, id, next]);
 }
@@ -359,6 +386,13 @@ const server = http.createServer(async (req, res) => {
       const ceil = mgrCeil(), capPerms = pm => { if (!isMgr) return pm; const o = JSON.parse(JSON.stringify(pm)); ALL_TABS.forEach(t => { const top = ceil.tabs[t] || 'hidden'; if ((rk[o.tabs[t]] || 0) > rk[top]) o.tabs[t] = top; }); if (ceil.revenue === false) o.revenue = false; if (ceil.export === false) o.export = false; return o; };
       const list = () => db.prepare('SELECT * FROM users ORDER BY email').all().filter(inScope).map(r => Object.assign(withAvatar(userOf(r)), { disabled: !!r.disabled, created: r.created, lastLogin: r.last_login || 0 }));
       if (p === '/users' && req.method === 'GET') return send(res, 200, { users: list(), sites: isMgr ? myScope : SITES, tabs: ALL_TABS, anon: isMgr ? null : anonPerms(), ceil });
+      if (p === '/users/changes' && req.method === 'GET') {       // admins only: one login's activity over the last week ("-" = people who were not signed in)
+        if (u.role !== 'admin') return send(res, 403, { error: 'Admins only.' });
+        const w = String(url.searchParams.get('who') || ''), who = w === '-' ? '' : w.toLowerCase();
+        const rows = db.prepare("SELECT ts, action, col, id, detail FROM audit WHERE who=? AND ts>? AND action IN ('change','login','login-fail','set','update','delete','password-self','user-add','user-edit','user-remove') ORDER BY ts DESC LIMIT 600").all(who, Date.now() - 7 * 864e5)
+          .map(r => ({ ts: r.ts, action: r.action, col: r.col, id: r.id, detail: (() => { try { return JSON.parse(r.detail || 'null'); } catch (e) { return null; } })() }));
+        return send(res, 200, { rows });
+      }
       if (p === '/users/ceiling' && req.method === 'PUT') {      // what managers may hand out to the site logins they look after (admins only)
         if (isMgr) return send(res, 403, { error: 'Only admins can change what managers may hand out.' });
         const np = cleanPerms((await body(req)).perms, 'site'); db.prepare('INSERT INTO config (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run('mgrCeil', JSON.stringify(np)); audit(u.email, ip, 'manager-ceiling', 'config', 'mgrCeil');
