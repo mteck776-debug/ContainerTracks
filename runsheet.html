@@ -56,6 +56,7 @@ body.locked .cell{cursor:default}
 body.viewonly .eb,body.viewonly #toolbar,body.viewonly #hint,body.viewonly #side,body.viewonly #viewBar,body.viewonly .sctl,body.viewonly .tctl,body.viewonly .addrow,body.viewonly button.off,body.viewonly .ctext,body.viewonly .legend{display:none!important}
 body.viewonly #layout{grid-template-columns:1fr}
 #yardBar{display:none}
+body.yardp #yardOkL{display:none!important}
 body.viewonly #yardBar{display:flex!important;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 10px}
 #yardBar button{background:#7c3aed;color:#fff;border:0;border-radius:6px;padding:7px 14px;font-weight:600;cursor:pointer}
 #yardBar .m{font-size:13px}
@@ -220,16 +221,18 @@ function defaults(){return{
 };}
 function load(){var d=defaults();try{var s=JSON.parse(localStorage.getItem(LS)||'null');if(s){for(var k in s){d[k]=s[k];}}}catch(e){}return d;}
 var st=load();
-var EMBED=window.parent!==window,APPLYING=false,SYNCED=!EMBED,VIEWONLY=/[?&]view=1/.test(location.search);
+var EMBED=window.parent!==window,APPLYING=false,SYNCED=!EMBED,YARDP=/[?&]view=1/.test(location.search),VIEWONLY=YARDP;   // YARDP: opened by the yard screen; VIEWONLY: the yard screen without edit rights today
 /* the yard screen is view-only Monday to Friday; on Saturdays (no office) it can fetch, save and circle done letters */
-function yardEdit(){return VIEWONLY&&(new Date().getDay()===6||!!(st.yardOk&&st.yardOk[todayISO()]));}   // Saturdays, or any day the office ticks "Yard can edit"
+function yardEdit(){return YARDP&&(new Date().getDay()===6||!!(st.yardOk&&st.yardOk[todayISO()]));}   // Saturdays, or any day the office ticks "Yard can edit"
 function RO(){return VIEWONLY&&!yardEdit();}
 var YE_LAST=null;
 function yardEditSync(){
   var on=yardEdit();document.body.classList.toggle('ysat',on);
-  if(YE_LAST!==on){YE_LAST=on;if(EMBED&&VIEWONLY){try{parent.postMessage({type:'yard-edit',on:on},location.origin);}catch(e){}}}
+  VIEWONLY=YARDP&&!on;document.body.classList.toggle('viewonly',VIEWONLY);   // with edit rights the yard gets the same full view as the office
+  if(YE_LAST!==on){YE_LAST=on;if(EMBED&&YARDP){try{parent.postMessage({type:'yard-edit',on:on},location.origin);}catch(e){}}}
 }
 if(VIEWONLY)document.body.classList.add('viewonly');
+if(YARDP)document.body.classList.add('yardp');
 /* ----- past run sheets: one saved copy per date, the 7 most recent dates ----- */
 var PAST_MAX=7,VIEWING=null;
 var DAYF=['date','sites','trucks','cells','comm','over','off','notes','bins','extra'];
@@ -262,7 +265,7 @@ function $(id){return document.getElementById(id);}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function key(s,t){return st.sites[s]+'|'+t;}
 /* ----- confirm: per date, locked flag + circled items {key: time} ----- */
-function defOn(){return VIEWONLY&&yardEdit();}   // the yard opens an editable day already locked for circling; Edit run sheet unlocks it
+function defOn(){return YARDP&&yardEdit();}   // the yard opens an editable day already locked for circling; Edit run sheet unlocks it
 function conf(){return (st.confirm||{})[st.date]||{on:defOn(),m:{}};}
 function confW(){st.confirm=st.confirm||{};var c=st.confirm[st.date]=st.confirm[st.date]||{on:defOn(),m:{}};c.m=c.m||{};return c;}
 function locked(){return !!conf().on;}
@@ -385,18 +388,19 @@ function layout(letters,pre){
 
 /* ----- render ----- */
 var editing=false,editInit=false,editDate='';   // editing sites/trucks follows Edit run sheet / Confirm run sheet, for this browser only (not synced)
-var YARD_NONE=false;
+var YARD_NONE=false,YSNAP=false;
 /* the yard screen only ever shows today's sheet: the open one if it is today's, else today's saved copy, else a blank one */
 function yardToday(){
-  if(!VIEWONLY)return;var t=todayISO();
-  if(st.date===t){YARD_NONE=!hasContent();return;}
+  if(!YARDP||(YSNAP&&!VIEWONLY))return;var t=todayISO();   // once the yard has edit rights it can move between days like the office
+  if(st.date===t){YARD_NONE=!hasContent();YSNAP=true;return;}
+  YSNAP=true;
   if(yardEdit()&&!VIEWING)recordPast();                 // the office's sheet for another day stays safe in Past run sheets
   var e=(st.past||[]).filter(function(x){return x.date===t;})[0];
   if(e){setDay(e.data);st.date=t;YARD_NONE=false;return;}
   st.date=t;st.cells={};st.over={};st.comm={};st.notes='';st.extra={a:'',b:'',c:''};YARD_NONE=true;
 }
 function render(){
-  yardToday();yardEditSync();
+  yardEditSync();yardToday();
   if(editDate!==st.date){editDate=st.date;editInit=false;}
   if(VIEWING||VIEWONLY||RO()){editing=false;editInit=false;}else if(!editInit){editInit=true;editing=!locked();}
   var h='',nT=st.trucks.length;
