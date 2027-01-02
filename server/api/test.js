@@ -253,5 +253,16 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
     ok((await call('GET', '/c/officeCapex', { token: A })).s === 403 && (await call('POST', '/batch', { token: A, body: { ops: [{ kind: 'set', col: 'officeFiles', id: 'x', data: { a: 1 } }] } })).s === 403, 'office: refused while switched off, even for an admin');
     ok((await call('GET', '/c/officeMonthly', { token: C })).s === 403 && (await call('GET', '/c/officeCapex')).s === 403, 'office: site login and not-signed-in refused');
   }
+  {
+    const A = (await login('boss@x.com')).j.token;
+    ok((await call('POST', '/users', { token: A, body: { email: 'off@x.com', password: 'office-pass-123', role: 'site', sites: ['CA'], perms: { tabs: { office: 'hidden' } } } })).s === 200, 'office: test login created');
+    ok((await call('GET', '/access', { token: (await login('off@x.com', 'office-pass-123')).j.token })).j.perms.tabs.office === 'hidden', 'office: hidden for a new site login');
+    ok((await call('PATCH', '/users/off%40x.com', { token: A, body: { perms: { tabs: { office: 'view' } } } })).s === 200, 'office: admin switches it on for a site login');
+    const C2 = (await login('off@x.com', 'office-pass-123')).j.token;
+    ok((await call('GET', '/access', { token: C2 })).j.perms.tabs.office === 'view' && (await call('GET', '/c/officeCapex', { token: C2 })).s === 200 && (await call('POST', '/batch', { token: C2, body: { ops: [{ kind: 'set', col: 'officeCapex', id: 'z', data: { a: 1 } }] } })).s === 403, 'office: site login then sees it (view): can read, cannot change');
+    ok((await call('PATCH', '/users/boss%40x.com', { token: A, body: { perms: { tabs: { office: 'edit' } } } })).s === 200, 'office: admin switches it on for themselves');
+    const A2 = (await login('boss@x.com')).j.token;
+    ok((await call('GET', '/access', { token: A2 })).j.perms.tabs.office === 'edit', 'office: admin then sees it (edit)');
+  }
 console.log(`${pass} passed, ${fail} failed`); server.close(); db.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

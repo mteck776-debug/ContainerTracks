@@ -203,6 +203,7 @@ async function accSave(){
       const mine = r.users.find(x => x.email === accMe().email); if (mine) Object.assign(accMe(), { name: mine.name, avatar: mine.avatar, tabs: mine.tabs, perms: mine.perms });
     }
     ACC.edit = null; toast && toast('Saved');
+    if (typeof axLoad === 'function') axLoad();                    // a change to your own login shows in your menu straight away
   } catch (e){ ACC.err = e.message || String(e); }
   ACC.busy = false; accDraw(); if (ACC.err) window.scrollTo(0, 0);
 }
