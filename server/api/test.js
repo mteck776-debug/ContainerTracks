@@ -246,5 +246,12 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log
     ok((await call('GET', '/users/changes?who=-', { token: A })).j.rows.some(r => r.id === 'c8'), 'change log: not signed in shown under "-"');
     ok((await call('GET', '/users/changes?who=boss@x.com', { token: C })).s === 403, 'change log: site login refused');
   }
+  // Office tab: hidden for everyone (admins too) until switched on per login
+  {
+    const A = (await login('boss@x.com')).j.token, C = (await login('ca@x.com')).j.token;
+    ok((await call('GET', '/access', { token: A })).j.perms.tabs.office === 'hidden', 'office: hidden by default for an admin');
+    ok((await call('GET', '/c/officeCapex', { token: A })).s === 403 && (await call('POST', '/batch', { token: A, body: { ops: [{ kind: 'set', col: 'officeFiles', id: 'x', data: { a: 1 } }] } })).s === 403, 'office: refused while switched off, even for an admin');
+    ok((await call('GET', '/c/officeMonthly', { token: C })).s === 403 && (await call('GET', '/c/officeCapex')).s === 403, 'office: site login and not-signed-in refused');
+  }
 console.log(`${pass} passed, ${fail} failed`); server.close(); db.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

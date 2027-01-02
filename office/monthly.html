@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en-AU"><head><meta charset="utf-8"><title>Monthly report page maker</title>
+<meta name="claude:search" content="A page maker for the Resource Recovery monthly report. Pick a report page, type the month's updates, paste in the chart pictures from Excel and drop in photos, and a finished landscape page is laid out live. Copy it as a picture, or save it as an editable Word page, and paste it into the report. Form on the left, white page preview on the right; also a report builder or newsletter page generator.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#111,#f1f3f5);--mut:light-dark(#555b63,#a9b0ba);--line:light-dark(#d5d9de,#343b45);--field:light-dark(#f3f5f7,#1a2029);--blue:light-dark(#0a5cff,#6ea0ff);--on:light-dark(#fff,#0e1116);--warn:light-dark(#a33c00,#ffb37a);--pc:#a9b533}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,Arial,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button,select,.file{min-height:44px;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:600}
+button:hover,.file:hover{background:var(--field)}button:disabled{opacity:.45;cursor:default}
+.go{background:var(--blue);border-color:var(--blue);color:var(--on)}.go:hover{background:var(--blue);filter:brightness(1.1)}
+input,textarea{width:100%;min-height:44px;border:1px solid transparent;background:var(--field);border-radius:8px;padding:9px 11px}
+textarea{resize:vertical;display:block;line-height:1.4}
+:focus-visible{outline:3px solid var(--blue);outline-offset:1px}
+input.bad{border-color:#e6261f}h1,h2,h3,p{margin:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:16px 24px}
+header h1{font-size:26px;font-weight:800;line-height:1.1;margin-right:auto}
+#save{color:var(--mut);font-size:14px}
+nav{display:flex;align-items:flex-start;overflow-x:auto;padding:4px 24px 14px;border-bottom:1px solid var(--line)}
+nav button{flex:none;border:0;border-radius:0;background:none;padding:30px 16px 4px 0;font-size:14px;position:relative;font-weight:600;color:var(--mut);text-align:left}
+nav button::before{content:"";position:absolute;left:0;right:0;top:8px;height:6px;background:var(--c)}
+nav button::after{content:"";position:absolute;left:0;top:2px;width:18px;height:18px;border-radius:50%;background:var(--bg);border:5px solid var(--c)}
+nav button[aria-current=true]{color:var(--ink);font-weight:800}nav button[aria-current=true]::after{background:var(--c);box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
+nav button:last-child::before{display:none}nav button:last-child::after{border-color:var(--line)}
+main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px;padding:20px 24px 60px;max-width:1700px;margin:auto}
+#out{position:sticky;top:16px;align-self:start}
+#sheet{display:block;width:100%;background:#fff;border:1px solid var(--line);box-shadow:0 6px 24px #0002}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#acts{margin:0 0 12px}#chk{list-style:none;margin:12px 0 0;padding:0;font-size:14px;color:var(--warn)}
+.tick{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointer}.tick input{width:20px;min-height:20px;height:20px;accent-color:var(--blue)}
+@media(max-width:980px){main{grid-template-columns:minmax(0,1fr);padding-inline:16px}#out{position:static;order:-1}header,nav{padding-inline:16px}}
+</style>
+<header><h1>Monthly report page maker</h1><span id="save" role="status">Loading saved months…</span>
+<button id="undo" disabled>Undo</button><select id="month" aria-label="Report month"></select><button id="next"></button></header>
+<nav id="nav" aria-label="Report pages"></nav>
+<main><section id="form" aria-label="Page contents"></section>
+<section id="out" aria-label="Finished page">
+<div class="row" id="acts"><button class="go" id="cpic">Copy page as picture</button><button id="doc" hidden>Save as Word page</button><button id="ced">Copy editable</button><button id="png" hidden>Save picture</button>
+<label class="tick"><input type="checkbox" id="head" checked>Include page heading</label></div>
+<canvas id="sheet" role="img" aria-label="Preview of the finished report page"></canvas><ul id="chk"></ul></section></main>
+<style>
+#form>.pg{display:grid;grid-template-columns:minmax(0,1fr) 56px;gap:8px;margin-bottom:6px}#form input[type=color]{padding:4px;cursor:pointer}
+.blk{border-top:3px solid var(--ink);padding:10px 0 22px;margin-top:14px}
+.bh{display:flex;gap:4px;align-items:center;margin-bottom:8px}.bh input{font-weight:800;font-size:18px;background:none;padding-left:0}.bh input:hover,.bh input:focus{background:var(--field);padding-left:11px}
+.ic{min-height:40px;width:40px;padding:0;flex:none;border-color:transparent;font-size:17px;color:var(--mut)}
+.it{display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:4px 4px;margin-bottom:12px}.it textarea{grid-column:1}.it .h{font-weight:600}
+.lk{border:0;color:var(--blue);padding-inline:0;background:none}
+.drop{display:block;border:2px dashed var(--line);border-radius:10px;padding:18px;text-align:center;color:var(--mut);cursor:pointer}.drop.on,.drop:hover{border-color:var(--blue);color:var(--ink)}.drop img{display:block;max-width:100%;max-height:170px;margin:0 auto 8px;background:#fff}.drop[aria-pressed=true]{border:2px solid var(--blue);color:var(--ink);background:var(--field)}.drop .say::after{content:"Click here, then paste"}.drop[aria-pressed=true] .say::after{content:"Press Ctrl+V to paste here";font-weight:600}.pick{display:inline-block;margin-left:8px;color:var(--blue);font-size:14px;cursor:pointer}.cn .lk{flex:none;padding-inline:6px}.cn input{font-size:16px!important;font-weight:600!important}.bd{grid-template-columns:110px minmax(0,1fr);margin:8px 0 0}.drop input{position:absolute;opacity:0;width:1px;min-height:1px;height:1px}
+.th{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.th figure{margin:0;position:relative}.th img{height:92px;display:block;border-radius:6px}.th button{position:absolute;top:4px;right:4px;min-height:32px;width:32px;padding:0;background:#111c;color:#fff;border:0}
+.ch{padding:10px 0 12px;border-top:1px solid var(--line)}.ch h3{font-size:16px;font-weight:600;flex:1}
+.now{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:6px;align-items:end}.now label,.set label{font-size:14px;color:var(--mut)}.now i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px}
+summary{cursor:pointer;min-height:40px;padding-top:10px;font-size:14px;color:var(--blue);font-weight:600}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{padding:2px;text-align:left;font-size:14px}td input,th input{min-width:84px;min-height:40px;font-size:15px}
+.set{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin:10px 0}.set select{width:100%}.hint{font-size:14px;color:var(--mut);margin:4px 0}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:10px;font-weight:600;max-width:92vw;z-index:9}
+dialog{border:0;border-radius:12px;padding:20px;max-width:min(900px,94vw);background:var(--bg);color:var(--ink)}dialog::backdrop{background:#000a}dialog img{width:100%;border:1px solid var(--line);margin:12px 0}
+</style>
+<div id="toast" role="status" hidden></div>
+<dialog id="dlg"><p>Your browser blocked the automatic copy. Right-click the picture, choose <b>Copy image</b>, then paste it into Word.</p><img id="dimg" alt="Finished report page"><button id="dx">Close</button></dialog>
+<script src="bridge.js"></script>
+<script src="monthly-shim.js"></script>
+<script src="seed.js" onerror="void 0"></script>
+<script>if(typeof SEED==="undefined"){var d=new Date(),mo=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");window.SEED={month:mo,pages:[{id:"mrf",short:"MRF",title:"Resource Recovery Precinct - Materials Recovery Facility",color:"#a6ac2b",split:0.5,a:[],b:[]}]};}</script>
+<script>{
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),clone=o=>JSON.parse(JSON.stringify(o)),uid=()=>Math.random().toString(36).slice(2,10);
+const MN=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const full=m=>MN[+m.slice(5)-1]+' '+m.slice(0,4),addM=(m,n)=>{const t=+m.slice(0,4)*12+ +m.slice(5)-1+n;return Math.floor(t/12)+'-'+String(t%12+1).padStart(2,'0')};
+const lab=m=>MN[+m.slice(5)-1].slice(0,3)+'-'+m.slice(2,4),unlab=l=>{const x=/^([A-Za-z]{3})[a-z]*[- ](\d\d)$/.exec(l||'');const i=x?MN.findIndex(n=>n.slice(0,3).toLowerCase()==x[1].toLowerCase()):-1;return i<0?null:'20'+x[2]+'-'+String(i+1).padStart(2,'0')};
+const diff=(a,b)=>(b.slice(0,4)-a.slice(0,4))*12+(b.slice(5)-a.slice(5));
+const num=s=>{s=String(s).replace(/[$,\s]/g,'');return s===''?null:isFinite(s)?+s:NaN};
+let M={[SEED.month]:clone(SEED)},S=M[SEED.month],pid='mrf',hist=[],photos={},dirty=false,ready=false,saving=false,col=null,timer,dl=null;
+const pg=()=>S.pages.find(p=>p.id==pid)||S.pages[0],tok=s=>String(s||'').replace(/\{month\}/g,MN[+S.month.slice(5)-1]).replace(/\{MONTH\}/g,MN[+S.month.slice(5)-1].toUpperCase()).replace(/\{mon\}/g,lab(S.month));
+const vis=b=>b.charts.filter(c=>photos[c.pic]?.im);
+// months saved by the earlier version held typed chart figures; charts are now pasted pictures
+const mig=o=>{const sc=SEED.pages.flatMap(p=>[...p.a,...p.b]).flatMap(b=>b.charts||[]);for(const p of o.pages)for(const b of[...p.a,...p.b])if(b.charts)b.charts=b.charts.map(c=>{if(!c.r)return c;const q=sc.find(z=>z.id==c.id),n={id:c.id,t:String(c.t).replace('\n',', ').replace('{mon}','').replace(/, $/,''),pic:o.month==SEED.month&&q?q.pic:''};if(c.badge){n.badge=c.badge;n.bt=o.month==SEED.month?q?.bt||'':''}return n});return o};
+
+/* ---------- drawing, all in points on a Word landscape text area ---------- */
+const W=698,HH=470,GAP=14,F='Arial, "Liberation Sans", sans-serif',CF='Aptos, Calibri, Carlito, Arial, sans-serif';
+const font=(x,s,b,f=F)=>x.font=(b?'bold ':'')+s+'px '+f;
+function flow(x,runs,w,fs,at){ // runs [{t,b,c}] ; returns height; draws when at given
+  const lh=fs*1.28;let cx=0,n=0;
+  for(const r of runs){font(x,fs,r.b);for(const part of r.t.split(/(\n|\s+)/)){if(part==='')continue;if(part.includes('\n')){cx=0;n++;continue}
+    const pw=x.measureText(part).width;if(!part.trim()){if(cx)cx+=pw;continue}if(cx+pw>w&&cx){cx=0;n++}
+    if(at){x.fillStyle=r.c||'#000';x.fillText(part,at[0]+cx,at[1]+n*lh+fs)}cx+=pw}}
+  return(n+1)*lh}
+const ST={up:['#f3faf6','#27ae60'],photos:['#f8f8f8','#9b59b6'],data:['#d9e8f6','#2c3e50'],table:['#fff','#e31b23'],stats:['#f3f7fa','#2c3e50'],text:['#fff','#2c3e50']};
+const has={up:b=>b.items.some(i=>i.h||i.t),photos:b=>b.ph.some(i=>photos[i]?.im),data:b=>vis(b).length,table:b=>b.rows.some(r=>r.c.some(Boolean)),stats:b=>b.items.some(i=>i.v),text:b=>b.t.trim()};
+const runs=i=>[...(i.h?[{t:i.h+(i.t?': ':''),b:1,c:'#27ae60'}]:[]),{t:i.t||''}];
+const hd=b=>b.title?26:7;
+const cw=(b,w)=>{const s=b.w||b.cols.map(()=>1),t=s.reduce((a,c)=>a+c,0);return s.map(v=>v/t*(w-2))};
+const trow=(x,c,ws,fs)=>Math.max(...c.map((t,i)=>flow(x,[{t:String(t||'')}],ws[i]-8,fs)))+5;
+function nat(x,b,w,fs){
+  if(b.k=='up')return hd(b)+b.items.filter(i=>i.h||i.t).reduce((a,i)=>a+flow(x,runs(i),w-16,fs)+6,0)+6;
+  if(b.k=='text')return hd(b)+flow(x,[{t:tok(b.t)}],w-16,fs)+8;
+  if(b.k=='stats')return hd(b)+64;
+  if(b.k=='table'){const ws=cw(b,w);return hd(b)+trow(x,b.cols,ws,fs)+b.rows.filter(r=>r.c.some(Boolean)).reduce((a,r)=>a+trow(x,r.c,ws,fs),0)+(b.sum!=null?fs*1.28+5:0)+6}
+  return 0}
+const fmin=b=>b.k=='photos'?hd(b)+80:hd(b)+(b.note?15:0)+vis(b).length*80,flex=b=>b.k=='photos'||b.k=='data';
+function layout(x,p,head){
+  const y0=head?40:0,H=HH-y0,A=p.a.filter(b=>has[b.k](b)),B=p.b.filter(b=>has[b.k](b)),two=A.length&&B.length,wa=two?(W-GAP)*(p.split||.47):W,out=[];let over=false;
+  for(const[L,x0,w]of[[A,0,wa],[B,two?wa+GAP:0,two?W-GAP-wa:W]]){if(!L.length)continue;
+    let fs=11.5,n,room;const gaps=(L.length-1)*10,need=L.filter(flex).reduce((a,b)=>a+fmin(b),0);
+    for(;;fs-=.5){n=L.map(b=>flex(b)?0:nat(x,b,w,fs));room=H-gaps-n.reduce((a,b)=>a+b,0);if(room>=need||fs<=8)break}
+    if(room<need)over=true;
+    const wt=b=>(b.size||1)*(b.k=='data'?vis(b).length:1.1),tw=L.filter(flex).reduce((a,b)=>a+wt(b),0);let y=y0,extra=Math.max(0,room-need);
+    L.forEach((b,i)=>{const h=flex(b)?fmin(b)*Math.min(1,Math.max(room,40)/need)+extra*wt(b)/tw:n[i];out.push({b,x:x0,y,w,h,fs});y+=h+10})}
+  return{out,over}}
+function icon(x,k,a,b){x.save();x.translate(a,b);
+  if(k=='data'){x.fillStyle='#3498db';x.beginPath();x.roundRect(0,0,14,14,3);x.fill();x.fillStyle='#fff';x.fillRect(3,6,2,5.5);x.fillRect(6,3,2,8.5);x.fillRect(9,7.5,2,4)}
+  else if(k=='photos'){x.fillStyle='#9b59b6';x.beginPath();x.roundRect(0,3,15,10.5,2);x.fill();x.fillRect(4.5,1,6,4);x.fillStyle='#fff';x.beginPath();x.arc(7.5,8.2,3.2,0,7);x.fill();x.fillStyle='#9b59b6';x.beginPath();x.arc(7.5,8.2,1.8,0,7);x.fill()}
+  else{x.strokeStyle='#27ae60';x.lineCap='round';x.lineWidth=2.6;x.beginPath();x.moveTo(2.5,12);x.lineTo(9,5.5);x.stroke();x.lineWidth=2.2;x.beginPath();x.arc(11,3.6,2.9,.9,5);x.stroke()}
+  x.restore()}
+function photoBoxes(ids,w,h){const P=ids.filter(i=>photos[i]?.im).map(i=>({i,r:photos[i].w/photos[i].h}));let best=null;
+  for(let n=1;n<=P.length;n++){const R=[];for(let k=0,s=0;k<n;k++){const e=Math.round((k+1)*P.length/n);R.push(P.slice(s,e));s=e}
+    const hs=R.map(r=>(w-6*(r.length-1))/r.reduce((a,q)=>a+q.r,0)),av=h-6*(n-1),t=hs.reduce((a,b)=>a+b,0);
+    let lo=0,hi=av;for(let z=0;z<24;z++){const m=(lo+hi)/2;hs.reduce((a,q)=>a+Math.min(q,m),0)>av?hi=m:lo=m}
+    const fh=hs.map(q=>Math.min(q,lo)),area=R.reduce((a,r,j)=>a+r.reduce((c,q)=>c+q.r*fh[j]**2,0),0);if(!best||area>best.area)best={area,R,fh}}
+  const o=[];if(best){let y=(h-best.fh.reduce((a,b)=>a+b,0)-6*(best.R.length-1))/2;best.R.forEach((r,j)=>{const f=best.fh[j],tw=r.reduce((a,q)=>a+q.r*f,0)+6*(r.length-1);let x=(w-tw)/2;r.forEach(q=>{o.push({i:q.i,x,y,w:q.r*f,h:f,row:j});x+=q.r*f+6});y+=f+6})}return o}
+const starW=(c,w)=>c.badge&&c.bt?Math.min(84,w*.24):0;
+function chartBoxes(b,w,h){const V=vis(b),t=hd(b)+(b.note?15:0),iw=w-14,av=h-t-6*V.length,want=V.map(c=>(iw-starW(c,iw))*photos[c.pic].h/photos[c.pic].w),sum=want.reduce((a,v)=>a+v,0),k=Math.min(1,av/sum),gap=Math.max(6,(h-t-sum*k)/(V.length+.5));let y=t+(sum*k<av-20?gap*.5:0);return V.map((c,i)=>{const o={c,x:7,y,w:iw,h:want[i]*k};y+=o.h+gap;return o})}
+function block(x,{b,w,h,fs},ac){
+  const[bg,hc]=ST[b.k];x.fillStyle=bg;x.fillRect(0,0,w,h);let y=hd(b);
+  if(b.title){const ic=['up','photos','data'].includes(b.k);if(ic)icon(x,b.k,8,6);font(x,13.5,1);x.fillStyle=hc;x.fillText(tok(b.title),ic?29:8,18)}
+  if(b.k=='up')for(const i of b.items.filter(i=>i.h||i.t))y+=flow(x,runs(i),w-16,fs,[8,y])+6;
+  if(b.k=='text')flow(x,[{t:tok(b.t)}],w-16,fs,[8,y]);
+  if(b.k=='stats'){const I=b.items.filter(i=>i.v),q=w/I.length;x.textAlign='center';I.forEach((i,k)=>{font(x,24,1);x.fillStyle=ac;x.fillText(i.v,q*(k+.5),y+26);font(x,10.5);x.fillStyle='#333';x.fillText(i.l,q*(k+.5),y+44,q-8)});x.textAlign='left'}
+  if(b.k=='table'){const ws=cw(b,w),line=(c,o={})=>{const rh=trow(x,c,ws,fs);let X=1;c.forEach((t,i)=>{x.fillStyle=o.bg||'#fff';x.fillRect(X,y,ws[i],rh);x.strokeStyle=ac;x.lineWidth=.7;x.strokeRect(X,y,ws[i],rh);flow(x,[{t:String(t||''),b:o.b,c:o.c}],ws[i]-8,fs,[X+4,y+1.5]);X+=ws[i]});y+=rh};
+    line(b.cols,{bg:ac,b:1,c:'#fff'});b.rows.filter(r=>r.c.some(Boolean)).forEach(r=>line(r.c));if(b.sum!=null)line(sumRow(b),{b:1,bg:'#fff7b0'})}
+  if(b.k=='data'){if(b.note){font(x,10.5);x.fillStyle='#2c3e50';x.fillText(tok(b.note),8,y+9)}for(const q of chartBoxes(b,w,h)){x.save();x.translate(q.x,q.y);chart(x,q.c,q.w,q.h);x.restore()}}
+  if(b.k=='photos')for(const q of photoBoxes(b.ph,w-16,h-y-8))x.drawImage(photos[q.i].im,q.x+8,q.y+y,q.w,q.h)}
+const sumRow=b=>b.cols.map((_,i)=>i==b.sum?b.rows.reduce((a,r)=>a+(num(r.c[i])||0),0).toLocaleString('en-AU'):i==0?tok('{MONTH} TOTAL'):'');
+function chart(x,c,w,h){const P=photos[c.pic],sw=starW(c,w),k=Math.min((w-sw)/P.w,h/P.h),pw=P.w*k,ph=P.h*k,X=(w-sw-pw)/2,Y=(h-ph)/2;x.drawImage(P.im,X,Y,pw,ph);
+  if(sw){const cx=Math.min(w-sw/2,X+pw+sw/2),cy=h/2,ro=sw*.49;x.fillStyle=c.bc||'#a9b533';x.beginPath();for(let i=0;i<16;i++){const a=i*Math.PI/8-Math.PI/2,r=i%2?ro*.76:ro;x.lineTo(cx+Math.cos(a)*r,cy+Math.sin(a)*r)}x.fill();x.textAlign='center';x.fillStyle='#1c2000';font(x,sw*.23,1);x.fillText(c.bt,cx,cy+1,sw*.68);font(x,sw*.125);x.fillText(c.badge,cx,cy+sw*.15,sw*.66);x.textAlign='left'}}
+function paint(cv,k,p,head){cv.width=Math.round(W*k);cv.height=Math.round((head?HH:HH-40)*k);const x=cv.getContext('2d');x.imageSmoothingQuality='high';x.setTransform(k,0,0,k,0,0);x.fillStyle='#fff';x.fillRect(0,0,W,HH);
+  const L=layout(x,p,true);if(!head)x.translate(0,-40);
+  if(head){x.fillStyle=p.color;font(x,21,1);x.fillText(tok(p.title),0,21,W);x.fillRect(0,31,W*.83,.8)}
+  for(const o of L.out){x.save();x.translate(o.x,o.y);x.beginPath();x.rect(0,0,o.w,o.h);x.clip();block(x,o,p.color);x.restore()}return L}
+let raf;const draw=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{const cv=$('sheet'),L=paint(cv,Math.max(2,cv.clientWidth/W*devicePixelRatio),pg(),$('head').checked),m=[];
+  if(L.over)m.push('There is more here than fits on one page. Shorten the updates or move a section to another page.');
+  const e=[...pg().a,...pg().b].flatMap(b=>b.charts||[]).filter(c=>!photos[c.pic]).map(c=>tok(c.t));if(e.length)m.push('Charts not pasted yet: '+e.join('; '));
+  $('chk').innerHTML=m.map(t=>`<li>${esc(t)}</li>`).join('')})};
+
+/* ---------- form ---------- */
+const KIND={up:'Updates',photos:'Photos',data:'Charts',table:'Table',stats:'Key numbers',text:'Paragraph'};
+const inp=(p,v,a='')=>`<input data-p="${p}" id="f-${p.replace(/\W/g,'-')}" value="${esc(v)}" ${a}>`;
+let aim='';
+const slots=()=>['a','b'].flatMap(s=>pg()[s].flatMap((b,i)=>b.k=='data'?b.charts.map((c,j)=>`${s}.${i}.charts.${j}`):b.k=='photos'?[`${s}.${i}`]:[]));
+const nextAim=()=>{const L=slots(),C=L.filter(q=>q.includes('charts')&&!photos[get(q).pic]);aim=C[0]||L.find(q=>!q.includes('charts'))||L[0]||''};
+const zone=(q,inner,multi)=>`<div class="drop" tabindex="0" role="button" data-drop="${q}" aria-pressed="${aim==q}" aria-label="Select for pasting">${inner}<label class="pick">or choose a file<input type="file" accept="image/*" ${multi?'multiple':''} data-up="${q}" id="u-${q.replace(/\W/g,'-')}"></label></div>`;
+function fchart(c,p){const P=photos[c.pic];return`<div class="ch"><div class="bh cn">${inp(p+'.t',c.t,'aria-label="Chart name (not printed)" placeholder="Chart name (not printed)"')}${P?`<button class="lk" data-a="clr" data-q="${p}">Clear</button>`:''}<button class="ic" data-a="delchart" data-q="${p}" aria-label="Remove this chart" title="Remove this chart">✕</button></div>
+  ${zone(p,P?`<img src="${esc(P.src)}" alt="${esc(tok(c.t))}"><span class="say"></span>`:'<span class="say"></span>')}${c.badge!=null?`<div class="it bd">${inp(p+'.bt',c.bt||'','placeholder="e.g. 86%" aria-label="Star badge figure"')}${inp(p+'.badge',c.badge,'aria-label="Star badge wording"')}</div>`:''}</div>`}
+function fblock(b,p,i,n,s){let h=`<div class="blk"><div class="bh">${inp(p+'.title',b.title,`aria-label="Section heading" placeholder="${KIND[b.k]} (no heading)"`)}
+  <button class="ic" data-a="mv" data-s="${s}" data-i="${i}" data-n="-1" ${i?'':'disabled'} aria-label="Move up" title="Move up">↑</button><button class="ic" data-a="mv" data-s="${s}" data-i="${i}" data-n="1" ${i<n-1?'':'disabled'} aria-label="Move down" title="Move down">↓</button>
+  <button class="ic" data-a="side" data-s="${s}" data-i="${i}" aria-label="Move to ${s=='a'?'right':'left'} column" title="Move to ${s=='a'?'right':'left'} column">${s=='a'?'→':'←'}</button><button class="ic" data-a="del" data-q="${p.replace(/\.\d+$/,'')}" data-i="${i}" aria-label="Remove section" title="Remove section">✕</button></div>`;
+  if(b.k=='up')h+=b.items.map((t,j)=>`<div class="it">${inp(`${p}.items.${j}.h`,t.h,'class="h" placeholder="Topic, e.g. Glass Export" aria-label="Topic"')}<button class="ic" data-a="del" data-q="${p}.items" data-i="${j}" aria-label="Remove update">✕</button><textarea rows="2" data-p="${p}.items.${j}.t" placeholder="What happened this month" aria-label="Update" spellcheck="true">${esc(t.t)}</textarea></div>`).join('')+`<button class="lk" data-a="additem" data-q="${p}">Add update</button>`;
+  if(b.k=='text')h+=`<textarea rows="5" data-p="${p}.t" aria-label="Paragraph">${esc(b.t)}</textarea>`;
+  if(b.k=='photos')h+=`<div class="th">${b.ph.map((q,j)=>photos[q]?.src?`<figure><img src="${esc(photos[q].src)}" alt="Photo ${j+1}"><button data-a="del" data-q="${p}.ph" data-i="${j}" aria-label="Remove photo">✕</button></figure>`:'').join('')}</div>`+zone(p,'<span class="say"></span>',1);
+  if(b.k=='data')h+=inp(p+'.note',b.note||'','placeholder="Line above the charts (optional)" aria-label="Line above the charts"')+b.charts.map((c,j)=>fchart(c,`${p}.charts.${j}`)).join('')+`<button class="lk" data-a="addchart" data-q="${p}">Add chart</button>`;
+  if(b.k=='stats')h+=b.items.map((t,j)=>`<div class="it" style="grid-template-columns:110px minmax(0,1fr) 40px">${inp(`${p}.items.${j}.v`,t.v,'placeholder="Number" aria-label="Number"')}${inp(`${p}.items.${j}.l`,t.l,'placeholder="What it counts" aria-label="What it counts"')}<button class="ic" data-a="del" data-q="${p}.items" data-i="${j}" aria-label="Remove number">✕</button></div>`).join('')+`<button class="lk" data-a="addstat" data-q="${p}">Add number</button>`;
+  if(b.k=='table')h+=`<div class="scroll"><table><tr>${b.cols.map((c,j)=>`<th>${inp(`${p}.cols.${j}`,c,'aria-label="Column heading"')}</th>`).join('')}<th></th></tr>${b.rows.map((r,j)=>`<tr>${b.cols.map((_,k)=>`<td>${inp(`${p}.rows.${j}.c.${k}`,r.c[k]||'',`data-t="${p}|${j}|${k}" aria-label="${esc(b.cols[k])}"`)}</td>`).join('')}<td><button class="ic" data-a="del" data-q="${p}.rows" data-i="${j}" aria-label="Remove row">✕</button></td></tr>`).join('')}</table></div><button class="lk" data-a="addtr" data-q="${p}">Add row</button>`;
+  if(flex(b))h+=`<div class="row"><label class="tick">Size on page<select data-p="${p}.size" data-int aria-label="Size on page">${[[.5,'Small'],[1,'Normal'],[2,'Large']].map(([v,t])=>`<option value="${v}" ${(b.size||1)==v?'selected':''}>${t}</option>`).join('')}</select></label></div>`;
+  return h+'</div>'}
+function form(){const p=pg();if(!slots().includes(aim))nextAim();$('form').innerHTML=`<div class="pg">${inp('title',p.title,'aria-label="Page heading" style="font-weight:800;font-size:18px"')}<input type="color" data-p="color" value="${esc(p.color)}" aria-label="Page colour"></div>`+
+  ['a','b'].map(s=>p[s].map((b,i)=>fblock(b,`${s}.${i}`,i,p[s].length,s)).join('')).join('')+
+  `<div class="blk row"><select id="addk" aria-label="Section type">${Object.entries(KIND).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button data-a="addblk">Add section</button><button data-a="delpage" style="margin-left:auto" ${S.pages.length<2?'disabled':''}>Remove page</button></div>`}
+function nav(){$('nav').innerHTML=S.pages.map(p=>`<button data-id="${esc(p.id)}" aria-current="${p.id==pg().id}" style="--c:${esc(p.color)}">${esc(p.short||p.title.split(/ [-–] /).pop())}</button>`).join('')+'<button data-id="+" style="--c:var(--line)">Add page</button>';
+  const ms=Object.keys(M).sort().reverse();$('month').innerHTML=ms.map(m=>`<option value="${m}" ${m==S.month?'selected':''}>${full(m)}</option>`).join('');const nx=addM(ms[0],1);$('next').textContent='Start '+full(nx);$('next').dataset.m=nx;$('undo').disabled=!hist.length}
+const all=()=>{nav();form();draw()};
+const get=(q)=>q.split('.').reduce((o,k)=>o?.[k],pg()),put=(q,v)=>{const a=q.split('.'),k=a.pop();(a.length?get(a.join('.')):pg())[k]=v};
+let held='';const snap=s=>{hist.push(s);if(hist.length>60)hist.shift();$('undo').disabled=false},touch=()=>{dirty=true;say('Saving…');clearTimeout(timer);timer=setTimeout(save,900);draw()},act=f=>{snap(JSON.stringify(S));f();touch();all()};
+let tt;const toast=t=>{$('toast').textContent=t;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,4500)},say=t=>$('save').textContent=t;
+const newChart=()=>({id:uid(),t:'',pic:''});
+const mk={up:()=>({k:'up',title:'Site Improvements',items:[{h:'',t:''}]}),photos:()=>({k:'photos',title:'Site Photos',ph:[]}),data:()=>({k:'data',title:'Data & Insights:',charts:[newChart()]}),table:()=>({k:'table',title:'Table',cols:['Item','Amount'],rows:[{c:['','']}]}),stats:()=>({k:'stats',title:'',items:[{v:'',l:''}]}),text:()=>({k:'text',title:'',t:''})};
+const A={del:d=>get(d.q).splice(+d.i,1),additem:d=>get(d.q).items.push({h:'',t:''}),addstat:d=>get(d.q).items.push({v:'',l:''}),addtr:d=>get(d.q).rows.push({c:get(d.q).cols.map(()=>'')}),
+  clr:d=>{get(d.q).pic='';aim=d.q},
+  addchart:d=>get(d.q).charts.push(newChart()),delchart:d=>{const a=d.q.split('.'),i=a.pop();get(a.join('.')).splice(+i,1)},
+  mv:d=>{const L=pg()[d.s],i=+d.i,[b]=L.splice(i,1);L.splice(i+ +d.n,0,b)},side:d=>{const[b]=pg()[d.s].splice(+d.i,1);pg()[d.s=='a'?'b':'a'].push(b)},
+  addblk:()=>{const p=pg();p[p.a.length<=p.b.length?'a':'b'].push(mk[$('addk').value]())},delpage:()=>{S.pages=S.pages.filter(p=>p!=pg());pid=S.pages[0].id}};
+$('form').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const d=b.dataset;act(()=>A[d.a](d));if(/^del/.test(d.a))toast('Removed. Use Undo to bring it back.')});
+$('form').addEventListener('focusin',()=>held=JSON.stringify(S));
+$('form').addEventListener('input',e=>{const t=e.target,q=t.dataset.p;if(!q)return;let v=t.type=='checkbox'?t.checked:t.value;if('int'in t.dataset)v=+v;
+  if(held){snap(held);held=''}put(q,v);document.querySelectorAll(`[data-p="${q}"]`).forEach(o=>{if(o!=t&&o.type!='checkbox')o.value=v??''});if(q=='title'||q=='color')nav();touch();});
+async function shrink(f){const bm=await createImageBitmap(f);let m=Math.min(1,1600/Math.max(bm.width,bm.height)),src;const cv=document.createElement('canvas'),put=()=>{cv.width=Math.round(bm.width*m);cv.height=Math.round(bm.height*m);const x=cv.getContext('2d');x.imageSmoothingQuality='high';x.fillStyle='#fff';x.fillRect(0,0,cv.width,cv.height);x.drawImage(bm,0,0,cv.width,cv.height)};
+  put();src=cv.toDataURL('image/png');for(let u=.9;src.length>=240000;){src=cv.toDataURL('image/jpeg',u);if(src.length<240000)break;u>.74?u-=.08:(m*=.85,put())}return src}
+const addFiles=async(q,files)=>{const L=[...files].filter(f=>f.type.startsWith('image/'));if(!L.length)return toast('That is not a picture file.');const o=get(q),isC=q.includes('charts');
+  for(const f of isC?L.slice(0,1):L){let src;const id=uid();try{src=await shrink(f);await hold(id,src)}catch{toast((f.name||'That picture')+' could not be opened. Save it as a JPG or PNG first.');continue}
+    if(!isC&&o.ph.length>7){toast('Eight photos is the most one section takes.');break}snap(JSON.stringify(S));isC?o.pic=id:o.ph.push(id);if(db)db.doc('photos/'+id).set({src}).catch(()=>toast('A picture could not be saved, so it will be gone after you close this page.'))}
+  isC?nextAim():aim=q;touch();all();document.querySelector('.drop[aria-pressed=true]')?.scrollIntoView({block:'nearest'})};
+const hold=async(id,src)=>{const im=new Image;im.src=src;await im.decode();photos[id]={src,im,w:im.naturalWidth,h:im.naturalHeight}};
+const pickAim=e=>{const z=e.target.closest('.drop');if(!z||e.target.closest('.pick'))return;aim=z.dataset.drop;document.querySelectorAll('.drop').forEach(d=>d.setAttribute('aria-pressed',d==z))};$('form').addEventListener('click',pickAim);$('form').addEventListener('focusin',pickAim);
+$('form').addEventListener('change',e=>{const q=e.target.dataset.up;if(q)addFiles(q,e.target.files)});
+for(const t of['dragover','dragleave','drop'])document.addEventListener(t,e=>{if(!e.dataTransfer?.types.includes('Files'))return;e.preventDefault();const z=e.target.closest?.('[data-drop]');document.querySelectorAll('.drop').forEach(d=>d.classList.toggle('on',t=='dragover'&&d==z));if(t=='drop'){const q=z?.dataset.drop||spot();q&&addFiles(q,e.dataTransfer.files)}});
+const spot=()=>{if(!slots().includes(aim))nextAim();if(!aim)toast('Add a Charts or Photos section to this page first.');return aim};
+document.addEventListener('paste',e=>{const t=e.target.dataset||{},fs=[...e.clipboardData.files],tx=e.clipboardData.getData('text/plain');
+  if(fs.some(f=>f.type.startsWith('image/'))&&(!tx||!/INPUT|TEXTAREA/.test(e.target.tagName))){e.preventDefault();const q=spot();return q&&addFiles(q,fs)}
+  const g=t.t;if(!g||!/[\t\n]/.test(tx.trim()))return;e.preventDefault();let R=tx.replace(/\r/g,'').replace(/\n$/,'').split('\n').map(r=>r.split('\t'));const[q,i,k]=g.split('|');
+  act(()=>{const o=get(q);R.forEach((r,j)=>{const w=o.rows[+i+j]??=({c:o.cols.map(()=>'')});r.forEach((v,m)=>{if(+k+m<o.cols.length)w.c[+k+m]=v.trim()})})})});
+$('nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.id=='+')act(()=>{const p={id:uid(),title:'New page',color:'#0a5cff',split:.5,a:[mk.up()],b:[mk.photos()]};S.pages.push(p);pid=p.id});else{pid=b.dataset.id;aim='';all()}});
+$('undo').onclick=()=>{const s=hist.pop();if(!s)return;const o=JSON.parse(s);M[o.month]=o;S=o;touch();all()};
+$('head').onchange=draw;
+async function sw(m){if(dirty)await save();S=M[m];hist=[];await loadPhotos();all()}
+$('month').onchange=e=>sw(e.target.value);
+$('next').onclick=async()=>{if(!ready&&db)return toast('Still loading your saved months. Try again in a moment.');const m=$('next').dataset.m,last=M[Object.keys(M).sort().at(-1)],n=clone(last);n.month=m;
+  for(const p of n.pages)for(const b of[...p.a,...p.b]){if(b.k=='up')b.items=[{h:'',t:''}];if(b.k=='photos')b.ph=[];if(b.k=='text')b.t='';if(b.k=='stats'){const l=b.items.map(i=>unlab(i.l));if(l.length>1&&l.every(Boolean)){b.items.shift();b.items.push({v:'',l:lab(addM(l.at(-1),1))})}else b.items.forEach(i=>i.v='')}if(b.k=='table')b.rows=[{c:b.cols.map(()=>'')}];
+    for(const c of b.charts||[]){c.pic='';if(c.badge!=null)c.bt=''}}
+  if(dirty)await save();M[m]=n;S=n;hist=[];aim='';touch();all();toast(full(m)+' is ready for new updates, charts and photos. Earlier months are in the month list.')};
+
+/* ---------- copy ---------- */
+const blob=cv=>{const a=atob(cv.toDataURL('image/png').split(',')[1]),u=new Uint8Array(a.length);for(let i=0;i<a.length;i++)u[i]=a.charCodeAt(i);return new Blob([u],{type:'image/png'})};
+const pagePic=()=>{const cv=document.createElement('canvas');paint(cv,3,pg(),$('head').checked);return cv};
+async function copyCanvas(cv,msg){const b=blob(cv);try{await navigator.clipboard.write([new ClipboardItem({'image/png':b})]);toast(msg)}catch{$('dimg').src=URL.createObjectURL(await b);$('dlg').showModal()}}
+$('dx').onclick=()=>$('dlg').close();
+$('cpic').onclick=()=>copyCanvas(pagePic(),'Page copied. Click on the page in Word and press Ctrl+V.');
+const chartPic=(c,w,h,k=3)=>{const cv=document.createElement('canvas');cv.width=w*k;cv.height=h*k;const x=cv.getContext('2d');x.scale(k,k);x.fillStyle='#d9e8f6';x.fillRect(0,0,w,h);chart(x,c,w,h);return cv};
+function html(){const p=pg(),x=document.createElement('canvas').getContext('2d'),L=layout(x,p,true).out,cw1=o=>`style="width:${o.w.toFixed(0)}pt;vertical-align:top;padding:0"`,
+  img=(src,w,h)=>`<img src="${src}" width="${Math.round(w*4/3)}" height="${Math.round(h*4/3)}" style="width:${w.toFixed(1)}pt;height:${h.toFixed(1)}pt">`,P=(t,s='')=>`<p style="margin:0 0 5pt 0;font-family:Arial;${s}">${t}</p>`,nl=t=>esc(t).replace(/\n/g,'<br>'),IC={up:'🛠️ ',photos:'📷 ',data:'📊 '};
+  const one=o=>{const b=o.b,[bg,hc]=ST[b.k],fs=`font-size:${o.fs}pt;`;let h=b.title?P(`<b>${IC[b.k]||''}${esc(tok(b.title))}</b>`,`font-size:14pt;color:${hc}`):'';
+    if(b.k=='up')h+=b.items.filter(i=>i.h||i.t).map(i=>P((i.h?`<b style="color:#27ae60">${esc(i.h)}${i.t?':':''}</b> `:'')+nl(i.t),fs)).join('');
+    if(b.k=='text')h+=P(nl(tok(b.t)),fs);
+    if(b.k=='stats')h+=b.items.filter(i=>i.v).map(i=>P(`<b style="font-size:20pt;color:${p.color}">${esc(i.v)}</b> ${esc(i.l)}`,'font-size:11pt')).join('');
+    if(b.k=='photos'){let r=-1;const q=photoBoxes(b.ph,o.w-16,o.h-hd(b)-8);h+='<p align="center" style="margin:0;text-align:center">'+q.map(z=>{const s=(r>=0&&z.row!=r?'<br>':'')+img(photos[z.i].src,z.w*.9,z.h*.9);r=z.row;return s}).join(' ')+'</p>'}
+    if(b.k=='data')h+=(b.note?P(esc(tok(b.note)),'font-size:11pt;color:#2c3e50'):'')+chartBoxes(b,o.w,o.h).map(z=>`<p align="center" style="margin:0 0 4pt 0;text-align:center">${img(chartPic(z.c,z.w,z.h).toDataURL(),z.w*.9,z.h*.9)}</p>`).join('');
+    if(b.k=='table'){const w=cw(b,o.w-12),tr=(c,s)=>`<tr>${c.map((t,i)=>`<td width="${Math.round(w[i]*4/3)}" style="width:${w[i].toFixed(0)}pt;border:1pt solid ${p.color};padding:1pt 4pt;font-family:Arial;${fs}${s}">${esc(t)}</td>`).join('')}</tr>`;h+=`<table cellspacing="0" style="border-collapse:collapse">${tr(b.cols,`background:${p.color};color:#fff;font-weight:bold`)}${b.rows.filter(r=>r.c.some(Boolean)).map(r=>tr(r.c,'')).join('')}${b.sum!=null?tr(sumRow(b),'font-weight:bold;background:#fff7b0'):''}</table>`}
+    return`<table width="${Math.round(o.w*4/3)}" cellspacing="0" cellpadding="0" style="width:${o.w.toFixed(0)}pt;border-collapse:collapse"><tr><td bgcolor="${bg}" style="background:${bg};padding:4pt 6pt">${h}</td></tr></table><p style="margin:0;font-size:5pt">&nbsp;</p>`};
+  const c=[...new Set(L.map(o=>o.x))].map(v=>L.filter(o=>o.x==v));
+  return($('head').checked?`<p style="margin:0 0 6pt 0;border-bottom:1pt solid ${p.color};font-family:Arial;font-size:20pt;color:${p.color}"><b>${esc(tok(p.title))}</b></p>`:'')+`<table cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr>${c.map((l,i)=>(i?`<td style="width:${GAP}pt">&nbsp;</td>`:'')+`<td valign="top" ${cw1(l[0])}>${l.map(one).join('')}</td>`).join('')}</tr></table>`}
+$('ced').onclick=async()=>{const h=html(),ok='Copied. Paste into Word with Ctrl+V and edit the wording there.';try{await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([h],{type:'text/html'}),'text/plain':new Blob([tok(pg().title)],{type:'text/plain'})})]);toast(ok)}
+  catch{let done=false;const f=e=>{e.preventDefault();e.clipboardData.setData('text/html',h);done=true};document.addEventListener('copy',f,{once:true});document.execCommand('copy');document.removeEventListener('copy',f);toast(done?ok:'Your browser blocked the copy. Use Copy page as picture instead.')}};
+$('png').onclick=async()=>{const b=await blob(pagePic());try{await dl.save({filename:`${lab(S.month)} ${(pg().short||pg().title).replace(/[^\w -]/g,'')}.png`,data:b})}catch{toast('The picture was not saved.')}};
+
+/* ---------- Word file: built here by hand so it works offline ---------- */
+function zip(files){const T=[...Array(256)].map((_,n)=>{for(let k=0;k<8;k++)n=n&1?0xEDB88320^(n>>>1):n>>>1;return n>>>0}),crc=u=>{let c=~0;for(const b of u)c=T[(c^b)&255]^(c>>>8);return~c>>>0},E=new TextEncoder,out=[],dir=[];let at=0;
+  const rec=(sig,a)=>{const u=new Uint8Array(a.reduce((s,[,n])=>s+n,4)),v=new DataView(u.buffer);v.setUint32(0,sig,true);let p=4;for(const[x,n]of a){n==4?v.setUint32(p,x,true):v.setUint16(p,x,true);p+=n}return u};
+  for(const[name,d]of files){const n=E.encode(name),u=typeof d=='string'?E.encode(d):d,c=crc(u),h=[[20,2],[0x800,2],[0,2],[0,2],[0x5c21,2],[c,4],[u.length,4],[u.length,4],[n.length,2],[0,2]],a=rec(0x04034b50,h);out.push(a,n,u);dir.push(rec(0x02014b50,[[20,2],...h,[0,2],[0,2],[0,2],[0,4],[at,4]]),n);at+=a.length+n.length+u.length}
+  const ds=dir.reduce((s,u)=>s+u.length,0);return new Blob([...out,...dir,rec(0x06054b50,[[0,2],[0,2],[files.length,2],[files.length,2],[ds,4],[at,4],[0,2]])],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})}
+function word(){
+  const p=pg(),x=document.createElement('canvas').getContext('2d'),{out:L}=layout(x,p,true),X=s=>esc(String(s??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'')),hx=c=>{c=c.replace('#','');return(c.length==3?c.replace(/./g,'$&$&'):c).toUpperCase()},tw=v=>Math.round(v*20),media=[],ids={};
+  const run=(t,s,o={})=>String(t).split('\n').map((l,i)=>`<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial" w:cs="Arial"/>${o.b?'<w:b/>':'<w:b w:val="0"/>'}<w:color w:val="${hx(o.c||'#000')}"/><w:sz w:val="${Math.round(s*2)}"/><w:szCs w:val="${Math.round(s*2)}"/></w:rPr>${i?'<w:br/>':''}<w:t xml:space="preserve">${X(l)}</w:t></w:r>`).join('');
+  const par=(r,o={})=>`<w:p><w:pPr>${o.bd?`<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="3" w:color="${hx(o.bd)}"/></w:pBdr>`:''}<w:spacing w:before="${tw(o.bf||0)}" w:after="${tw(o.af||0)}" w:line="${o.ln?tw(o.ln):240}" w:lineRule="${o.ln?'exact':'auto'}"/><w:ind w:left="0" w:right="0" w:firstLine="0"/><w:jc w:val="${o.jc||'left'}"/></w:pPr>${r}</w:p>`;
+  const gap=h=>par(run('',1),{ln:h});
+  const pic=(key,src,w,h,alt)=>{if(!ids[key]){const m=/^data:image\/(png|jpeg);base64,(.*)$/.exec(src),a=atob(m[2]),u=new Uint8Array(a.length);for(let i=0;i<a.length;i++)u[i]=a.charCodeAt(i);media.push([`image${media.length+1}.${m[1]}`,u]);ids[key]=media.length}
+    const n=pic.n=(pic.n||0)+1,cx=Math.round(w*12700),cy=Math.round(h*12700);return`<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="Picture ${n}" descr="${X(alt)}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="Picture ${n}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIm${ids[key]}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`};
+  const cell=(w,body,o={})=>`<w:tc><w:tcPr><w:tcW w:w="${tw(w)}" w:type="dxa"/>${o.bg?`<w:shd w:val="clear" w:color="auto" w:fill="${hx(o.bg)}"/>`:''}<w:tcMar><w:top w:w="${tw(o.t||0)}" w:type="dxa"/><w:left w:w="${tw(o.l||0)}" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="${tw(o.l||0)}" w:type="dxa"/></w:tcMar></w:tcPr>${body}</w:tc>`;
+  const table=(ws,rows,bd)=>`<w:tbl><w:tblPr><w:tblW w:w="${ws.reduce((a,w)=>a+tw(w),0)}" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/>${bd?`<w:tblBorders>${['top','left','bottom','right','insideH','insideV'].map(s=>`<w:${s} w:val="single" w:sz="6" w:space="0" w:color="${hx(bd)}"/>`).join('')}</w:tblBorders>`:''}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${ws.map(w=>`<w:gridCol w:w="${tw(w)}"/>`).join('')}</w:tblGrid>${rows.join('')}</w:tbl>`;
+  const row=(c,h)=>`<w:tr><w:trPr><w:cantSplit/>${h?`<w:trHeight w:val="${tw(h)}" w:hRule="atLeast"/>`:''}</w:trPr>${c}</w:tr>`;
+  const ic=k=>{const c=document.createElement('canvas');c.width=c.height=64;const q=c.getContext('2d');q.scale(4,4);icon(q,k,.5,.5);return pic('icon-'+k,c.toDataURL(),12,12,'')};
+  const panel=o=>{const b=o.b,[bg,hc]=ST[b.k],fs=o.fs,ln=fs*1.28,pad=b.k=='data'||b.k=='photos'?7:8;
+    let h=b.title?par((['up','photos','data'].includes(b.k)?ic(b.k)+run(' ',13.5):'')+run(tok(b.title),13.5,{b:1,c:hc}),{ln:19,af:3}):'';
+    if(b.k=='up')h+=b.items.filter(i=>i.h||i.t).map(i=>par(runs(i).map(r=>run(r.t,fs,r)).join(''),{ln,af:6})).join('');
+    if(b.k=='text')h+=tok(b.t).split(/\n+/).map(t=>par(run(t,fs),{ln})).join('');
+    if(b.k=='stats'){const I=b.items.filter(i=>i.v),q=(o.w-16)/I.length;h+=table(I.map(()=>q),[row(I.map(i=>cell(q,par(run(i.v,24,{b:1,c:p.color}),{ln:32,jc:'center'})+par(run(i.l,10.5,{c:'#333'}),{ln:14,jc:'center'}))).join(''))])+gap(4)}
+    if(b.k=='table'){const ws=cw(b,o.w-16),tr=(c,s={})=>row(c.map((t,i)=>cell(ws[i],par(run(t||'',fs,s),{ln}),{bg:s.bg,l:4,t:1.5})).join(''));h+=table(ws,[tr(b.cols,{b:1,c:'#fff',bg:p.color}),...b.rows.filter(r=>r.c.some(Boolean)).map(r=>tr(b.cols.map((_,i)=>r.c[i]))),...(b.sum!=null?[tr(sumRow(b),{b:1,bg:'#fff7b0'})]:[])],p.color)+gap(3)}
+    if(b.k=='photos'){const q=photoBoxes(b.ph,o.w-18,o.h-hd(b)-16);[...new Set(q.map(z=>z.row))].forEach(r=>{const R=q.filter(z=>z.row==r);h+=par(R.map(z=>pic(z.i,photos[z.i].src,z.w*.98,z.h*.98,tok(b.title)||'Photo')).join(run(' ',6)),{jc:'center',af:3})})}
+    if(b.k=='data'){if(b.note)h+=par(run(tok(b.note),10.5,{c:'#2c3e50'}),{ln:13,af:2});h+=chartBoxes(b,o.w,o.h).map(z=>{const c=z.c,P=photos[c.pic];if(starW(c,z.w))return par(pic('badge-'+c.id,chartPic(c,z.w,z.h,4).toDataURL(),z.w*.96,z.h*.96,tok(c.t)+', '+c.bt+' '+c.badge),{jc:'center',af:3});const k=Math.min(z.w/P.w,z.h/P.h)*.96;return par(pic(c.pic,P.src,P.w*k,P.h*k,tok(c.t)||'Chart'),{jc:'center',af:3})}).join('')}
+    return table([o.w],[row(cell(o.w,h||gap(2),{bg,l:pad,t:4}),Math.max(10,o.h-4))])};
+  const C=[...new Set(L.map(o=>o.x))].map(v=>L.filter(o=>o.x==v)),ws=C.flatMap((l,i)=>i?[GAP,l[0].w]:[l[0].w]),col=l=>l.map(panel).join(gap(8))+gap(1);
+  const body=($('head').checked?par(run(tok(p.title),21,{b:1,c:p.color}),{ln:26,af:8,bd:p.color}):'')+(C.length?table(ws,[row(C.map((l,i)=>(i?cell(GAP,gap(1)):'')+cell(l[0].w,col(l))).join(''))]):'')+gap(1);
+  const NS='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"',H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n',R='http://schemas.openxmlformats.org/officeDocument/2006/relationships',PR='http://schemas.openxmlformats.org/package/2006/relationships',CT='application/vnd.openxmlformats-officedocument.wordprocessingml.';
+  return zip([['[Content_Types].xml',H+`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="${CT}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${CT}styles+xml"/></Types>`],
+    ['_rels/.rels',H+`<Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`],
+    ['word/document.xml',H+`<w:document ${NS}><w:body>${body}<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="1080" w:right="1439" w:bottom="900" w:left="1439" w:header="500" w:footer="500" w:gutter="0"/></w:sectPr></w:body></w:document>`],
+    ['word/_rels/document.xml.rels',H+`<Relationships xmlns="${PR}"><Relationship Id="rSt" Type="${R}/styles" Target="styles.xml"/>${media.map(([n],i)=>`<Relationship Id="rIm${i+1}" Type="${R}/image" Target="media/${n}"/>`).join('')}</Relationships>`],
+    ['word/styles.xml',H+`<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial" w:cs="Arial"/><w:sz w:val="22"/><w:lang w:val="en-AU"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`],
+    ...media.map(([n,u])=>['word/media/'+n,u])])}
+$('doc').onclick=async()=>{try{await dl.save({filename:`${lab(S.month)} ${(pg().short||pg().title).replace(/[^\w -]/g,'').replace(/ +/g,' ')}.docx`,data:word()});toast('Word page saved. Open it, press Ctrl+A then Ctrl+C, and paste it into the report.')}catch{toast('The Word page was not saved.')}};
+
+/* ---------- saving ---------- */
+let db=null,chain=Promise.resolve();
+const loadPhotos=async()=>{const ids=S.pages.flatMap(p=>[...p.a,...p.b]).flatMap(b=>[...(b.ph||[]),...(b.charts||[]).map(c=>c.pic)]).filter(i=>i&&!photos[i]);await Promise.all(ids.map(async i=>{try{let src;if(/\.(jpg|png)$/.test(i)){const b=await(await fetch(i)).blob();src=await new Promise(r=>{const f=new FileReader;f.onload=()=>r(f.result);f.readAsDataURL(new Blob([b],{type:/png$/.test(i)?'image/png':'image/jpeg'}))})}else if(db){const s=await db.doc('photos/'+i).get();src=s.exists&&s.data().src}if(src&&String(src).startsWith('data:image/'))await hold(i,src)}catch{}}))};
+function save(){clearTimeout(timer);return chain=chain.then(async()=>{if(!dirty)return;if(!db){say('Not saving here. Copy your page before closing.');return}if(!ready)return;dirty=false;saving=true;const s=clone(S);try{await db.doc('months/'+s.month).set(s);if(!dirty)say('Saved')}catch(e){dirty=true;say('Could not save. Your changes are still on screen.')}saving=false})}
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({S,pid,dirty}));
+async function boot(d){if(d?.S){S=mig(d.S);M[S.month]=S;pid=d.pid;dirty=!!d.dirty}await loadPhotos();all();let first=!d?.S;
+  if(!window.claude?.use){say('Preview only, nothing is saved');return}
+  window.claude.use('downloads').then(x=>{dl=x;$('png').hidden=$('doc').hidden=!x});
+  db=await window.claude.use('db');if(!db){say('Not saving here. Copy your page before closing.');return}
+  const late=setTimeout(()=>say('Saved months cannot be reached yet'),10000);
+  db.collection('months').onSnapshot(async q=>{if(q.metadata.fromCache)return;clearTimeout(late);
+    for(const s of q.docs)if(s.id!=S.month||!(dirty||saving||s.metadata.hasPendingWrites))M[s.id]=mig(clone(s.data()));
+    const was=JSON.stringify(S);if(first&&!dirty){const k=q.docs.map(s=>s.id).sort();if(k.length)S=M[k.at(-1)]}else S=M[S.month]||S;
+    const f=document.activeElement?.closest?.('#form');if(!ready){ready=true;say(dirty?'Saving…':'Saved');if(dirty)save()}
+    if(first||(was!=JSON.stringify(S)&&!f)){first=false;await loadPhotos();all()}else nav()},()=>{clearTimeout(late);ready=false;say('Saving stopped. Reload the page to reconnect.')})}
+new ResizeObserver(draw).observe($('sheet'));
+all();hot?.ready?hot.ready(boot):boot(hot?.data);
+}</script></body></html>

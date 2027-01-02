@@ -32,29 +32,31 @@ fs.mkdirSync(CFG.dataDir, { recursive: true, mode: 0o700 });
 
 /* ---------- which collections exist, and who may do what ---------- */
 const YARD = new Set(['bays', 'containers', 'prefixes', 'materials', 'trucks', 'history', 'settings', 'loads', 'crsSheets', 'nausButtons', 'nausSites', 'nausRequests', 'allotrac', 'cleanaway']);
-const PRIVATE = new Set(['invoices', 'sitestats', 'nausReports', 'nausFolders', 'ptsSnapshots', 'siteItems', 'stocktakes', 'balerTotals']);
+const OFFICE = new Set(['officeCapex', 'officeFiles', 'officeMonthly', 'officePhotos']);      // the Office tab: capex projects, monthly report pages and their pictures (shared by everyone who has the tab)
+const PRIVATE = new Set(['officeCapex', 'officeFiles', 'officeMonthly', 'officePhotos', 'invoices', 'sitestats', 'nausReports', 'nausFolders', 'ptsSnapshots', 'siteItems', 'stocktakes', 'balerTotals']);
 const NAUS = require('./naus');
 const BALER = require('./baler');
 const SITES = ['BB', 'CA', 'GV', 'MRF', 'SF'];
-const ALL_TABS = ['daysheet', 'runsheet', 'cleanaway', 'yard', 'mrflots', 'lots', 'crs', 'invoices', 'sites', 'data', 'sitesheet', 'stocktake', 'history', 'naus', 'setup'];   // 'accounts' is always admins only
+const ALL_TABS = ['daysheet', 'runsheet', 'cleanaway', 'yard', 'mrflots', 'lots', 'crs', 'invoices', 'sites', 'data', 'sitesheet', 'stocktake', 'history', 'naus', 'setup', 'office'];   // 'accounts' is always admins only. 'office' (Capex form filler, Monthly report) is hidden for everyone, admins too, until it is switched on per login
 const YARD_TABS = ['daysheet', 'runsheet', 'cleanaway', 'yard', 'mrflots', 'lots', 'crs', 'history', 'naus', 'setup'];     // the tabs that sit on the open yard data
 const LEVELS = ['hidden', 'view', 'edit'];
 const TABS = ALL_TABS;
 function defPerms(kind) {                                        // kind: 'admin' | 'site' | 'anon'
-  const tabs = {}; ALL_TABS.forEach(t => { tabs[t] = kind === 'admin' || YARD_TABS.includes(t) ? 'edit' : 'hidden'; });
+  const tabs = {}; ALL_TABS.forEach(t => { tabs[t] = t !== 'office' && (kind === 'admin' || YARD_TABS.includes(t)) ? 'edit' : 'hidden'; });
   if (kind === 'site') { tabs.sites = 'view'; tabs.data = 'edit'; tabs.sitesheet = 'edit'; }      // Data 'edit' = may also save report set-ups
   return { tabs, revenue: kind !== 'anon', export: kind !== 'anon' };
 }
+const adminPerms = p => { const o = defPerms('admin'), l = p && p.tabs && p.tabs.office; o.tabs.office = LEVELS.includes(l) ? l : 'hidden'; return o; };      // admins see every tab except Office, which is switched on per login
 function cleanPerms(p, kind) {                                   // kind: 'site' | 'anon'; fills gaps from the defaults and removes anything not allowed
   const d = defPerms(kind), out = { tabs: {}, revenue: p && 'revenue' in p ? !!p.revenue : d.revenue, export: p && 'export' in p ? !!p.export : d.export };
   for (const t of ALL_TABS) { const l = p && p.tabs && p.tabs[t]; out.tabs[t] = LEVELS.includes(l) ? l : d.tabs[t]; }
-  if (kind === 'anon') { out.tabs.invoices = 'hidden'; out.tabs.data = 'hidden'; out.tabs.sitesheet = 'hidden'; out.tabs.stocktake = 'hidden'; if (out.tabs.sites === 'edit') out.tabs.sites = 'view'; out.revenue = false; out.export = false; }   // not-signed-in visitors never get Invoices or Data
+  if (kind === 'anon') { out.tabs.invoices = 'hidden'; out.tabs.data = 'hidden'; out.tabs.sitesheet = 'hidden'; out.tabs.stocktake = 'hidden'; out.tabs.office = 'hidden'; if (out.tabs.sites === 'edit') out.tabs.sites = 'view'; out.revenue = false; out.export = false; }   // not-signed-in visitors never get Invoices or Data
   return out;
 }
 let anonCache = null;
 const anonPerms = () => anonCache || (anonCache = (() => { try { const r = db.prepare("SELECT v FROM config WHERE k='anon'").get(); return cleanPerms(r ? JSON.parse(r.v) : null, 'anon'); } catch (e) { return cleanPerms(null, 'anon'); } })());
 const mgrCeil = () => { try { const r = db.prepare("SELECT v FROM config WHERE k='mgrCeil'").get(); return cleanPerms(r ? JSON.parse(r.v) : null, 'site'); } catch (e) { return cleanPerms(null, 'site'); } };      // the most a manager may give a site login: whatever an admin hasn't set to Hidden here
-const permsOf = u => u.role === 'machine' || u.role === 'admin' ? defPerms('admin') : u.role === 'anon' ? anonPerms() : (u.perms || defPerms('site'));
+const permsOf = u => u.role === 'machine' ? defPerms('admin') : u.role === 'admin' ? (u.perms || defPerms('admin')) : u.role === 'anon' ? anonPerms() : (u.perms || defPerms('site'));
 const lvl = (u, t) => permsOf(u).tabs[t] || 'hidden';
 const hasTab = (u, t) => u.role === 'machine' || lvl(u, t) !== 'hidden';
 const editTab = (u, t) => u.role === 'machine' || lvl(u, t) === 'edit';
@@ -67,6 +69,7 @@ function can(u, op, col, id) {            // op: 'read' | 'write'
   if (!COL_OK(col)) return false;
   if (u.role === 'machine') return true;
   if (YARD.has(col)) return anyYard(u, op === 'write' ? 'edit' : 'view');       // the yard screens: each account / the not-signed-in visitor gets what the Accounts tab says
+  if (OFFICE.has(col)) return op === 'write' ? editTab(u, 'office') : hasTab(u, 'office');
   if (col === 'invoices') return op === 'write' ? editTab(u, 'invoices') : hasTab(u, 'invoices');
   if (col === 'nausReports') return op === 'write' ? editTab(u, 'data') : hasTab(u, 'data');      // saved report set-ups (who owns what is checked on the document, see reportRead / reportWrite)
   if (col === 'nausFolders') {                                    // folder lists: your own, plus the shared one (only admins change that)
@@ -150,7 +153,7 @@ const DUMMY = hashPw('not-a-real-password');
 const th = t => crypto.createHash('sha256').update(t).digest('hex');
 function userOf(row) {
   const sites = JSON.parse(row.sites || '[]'); let perms;
-  if (row.role === 'admin') perms = defPerms('admin');
+  if (row.role === 'admin') perms = adminPerms(row.perms ? JSON.parse(row.perms) : null);
   else if (row.perms) perms = cleanPerms(JSON.parse(row.perms), 'site');
   else { perms = defPerms('site'); const old = row.tabs ? JSON.parse(row.tabs) : null; if (old) ['sites', 'data'].forEach(t => { if (!old.includes(t)) perms.tabs[t] = 'hidden'; }); }      // accounts made before per-tab settings
   return { email: row.email, name: row.name || '', role: row.role, sites, perms, canPassword: row.role === 'admin' || row.can_pw !== 0, tabs: ALL_TABS.filter(t => perms.tabs[t] !== 'hidden') };
@@ -301,7 +304,7 @@ function cleanAccess(b) {
   const role = ['admin', 'site', 'manager'].includes(b.role) ? b.role : null; if (!role) return { error: 'Role must be admin, manager or site.' };
   const sites = role !== 'admin' ? [...new Set((b.sites || []).map(x => String(x).toUpperCase()))] : [];
   if (role !== 'admin' && (!sites.length || sites.some(x => !SITES.includes(x)))) return { error: 'Pick at least one site.' };
-  const perms = role === 'admin' ? defPerms('admin') : cleanPerms(b.perms, 'site');
+  const perms = role === 'admin' ? adminPerms(b.perms) : cleanPerms(b.perms, 'site');
   return { role, sites, perms, tabs: ALL_TABS.filter(t => perms.tabs[t] !== 'hidden') };
 }
 const kick = em => { db.prepare('DELETE FROM sessions WHERE email=?').run(em); for (const x of subs) if (x.user && x.user.email === em) { try { x.ws.close(); } catch (e) {} } };

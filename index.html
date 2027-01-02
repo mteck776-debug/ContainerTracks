@@ -143,8 +143,14 @@
   .predict{font-size:30px;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums}
   .note{background:#fff7e6;border:1px solid #f2d39b;color:#7a5410;border-radius:8px;padding:8px 10px;font-size:13px;margin-top:8px}
   .hidden{display:none !important}
-  #rs-wrap{height:calc(100vh - var(--hdr, 60px))}
+  #rs-wrap,#of-wrap{height:calc(100vh - var(--hdr, 60px))}
   #rs-frame{display:block;width:100%;height:100%;border:0;background:#fff}
+  #of-wrap{display:flex;flex-direction:column}#of-wrap.hidden{display:none}
+  #of-bar{display:flex;gap:6px;align-items:center;padding:6px 10px;background:var(--panel,#fff);border-bottom:1px solid var(--line,#e2e8f0)}
+  #of-bar button{border:1px solid var(--line,#cbd5e1);background:#fff;border-radius:8px;padding:6px 12px;font-weight:600;cursor:pointer}
+  #of-bar button.on{background:var(--accent,#f47230);border-color:var(--accent,#f47230);color:#fff}
+  #of-note{margin-left:10px;color:#b45309;font-size:13px}
+  #of-frames{flex:1;min-height:0;position:relative}#of-frames iframe{width:100%;height:100%;border:0;background:#fff}
   @media print{ body.rs-on header{display:none} }
   /* yard screen: view the day sheet and run sheet, fill containers */
   #yard-tag:empty{display:none}
@@ -347,7 +353,7 @@
   .ui2 #btn-ui:hover,.ui2 #who button:hover{background:#f9fafb}
   .ui2 #btn-swap{border-radius:10px;padding:11px 14px}
   .ui2 main{margin-left:var(--ui2-side);max-width:none;padding:26px clamp(30px,2.4vw,56px) 48px}
-  .ui2 #rs-wrap{margin-left:var(--ui2-side);height:100vh}
+  .ui2 #rs-wrap,.ui2 #of-wrap{margin-left:var(--ui2-side);height:100vh}
   .ui2 .panel{border:1px solid var(--line);border-radius:14px;padding:20px 22px;box-shadow:var(--shadow)}
   .ui2 h2{font-weight:700;letter-spacing:-.01em}
   .ui2 .stat,.ui2 .bay,.ui2 .arr{border:1px solid var(--line);border-radius:14px}
@@ -375,7 +381,7 @@
     .ui2 nav button{flex:0 0 auto;flex-direction:column;gap:2px;width:auto;min-width:66px;padding:6px 8px;font-size:11px;text-align:center;border-radius:10px}
     .ui2 nav button::before{font-size:20px;width:auto}
     .ui2 main{margin-left:0;padding:12px 10px 96px}
-    .ui2 #rs-wrap{margin-left:0;height:calc(100vh - var(--hdr,56px) - 70px)}
+    .ui2 #rs-wrap,.ui2 #of-wrap{margin-left:0;height:calc(100vh - var(--hdr,56px) - 70px)}
     .ui2 #toast{bottom:84px}
     .ui2 .panel{padding:14px 12px;margin-bottom:12px}
     .ui2 input,.ui2 select,.ui2 textarea{font-size:16px}
@@ -417,7 +423,7 @@
   @media (min-width:861px){
     .ui3 header{left:14px;top:14px;bottom:14px;width:calc(var(--ui2-side) - 28px);border:0;border-radius:24px;box-shadow:0 12px 40px rgba(40,25,110,.35)}
     .ui3 main{margin-left:calc(var(--ui2-side) + 4px);padding-top:30px}
-    .ui3 #rs-wrap{margin-left:calc(var(--ui2-side) - 14px)}
+    .ui3 #rs-wrap,.ui3 #of-wrap{margin-left:calc(var(--ui2-side) - 14px)}
   }
   @media (max-width:860px){
     .ui3 header{background:rgba(255,255,255,.92);color:var(--ink);border-bottom:1px solid rgba(255,255,255,.8)}
@@ -469,7 +475,7 @@
   @media (min-width:861px){
     .ui4 header{left:14px;top:14px;bottom:14px;width:calc(var(--ui2-side) - 28px);border-radius:26px;box-shadow:0 14px 44px rgba(0,0,0,.55)}
     .ui4 main{margin-left:calc(var(--ui2-side) + 4px);padding-top:30px}
-    .ui4 #rs-wrap{margin-left:calc(var(--ui2-side) - 14px)}
+    .ui4 #rs-wrap,.ui4 #of-wrap{margin-left:calc(var(--ui2-side) - 14px)}
   }
   @media (max-width:860px){
     .ui4 header{background:rgba(26,23,21,.96);border:0;border-bottom:1px solid rgba(255,255,255,.07)}
@@ -503,13 +509,13 @@
     .ui5 #btn-swap::before{content:'🚛';font-size:20px}
     .ui5 #btn-swap[data-mode=login]::before{content:'🔑'}.ui5 #btn-swap[data-mode=out]::before{content:'🚪'}
     .ui5 main{margin-left:132px;padding-top:30px}
-    .ui5 #rs-wrap{margin-left:110px}
+    .ui5 #rs-wrap,.ui5 #of-wrap{margin-left:110px}
   }
   @media (max-width:860px){
     .ui5 header{background:rgba(28,22,19,.92);-webkit-backdrop-filter:none;backdrop-filter:none}
     .ui5 nav{background:rgba(30,24,21,.85);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
   }
-  @media print{ .ui2 header{display:none !important} .ui2 main,.ui2 #rs-wrap{margin-left:0 !important;padding:0 !important} }
+  @media print{ .ui2 header{display:none !important} .ui2 main,.ui2 #rs-wrap,.ui2 #of-wrap{margin-left:0 !important;padding:0 !important} }
 </style>
 </head>
 <body>
@@ -529,6 +535,7 @@
       <button data-i="🔎" data-v="data">Reports</button>
       <button data-i="🗒️" data-v="sitesheet">Site Sheet</button>
       <button data-i="📦" data-v="stocktake">Stocktake</button>
+      <button data-i="🏢" data-v="office">Office</button>
       <button data-i="👥" data-v="accounts">Accounts</button>
       <button data-i="📊" data-v="history" style="display:none">Reports</button>
       <button data-i="🗂️" data-v="naus">naus</button>
@@ -542,6 +549,7 @@
   </div>
 </header>
 <main id="main"></main>
+<div id="of-wrap" class="hidden"></div>
 <div id="rs-wrap" class="hidden"><iframe id="rs-frame" title="Daily Run Sheet" allow="clipboard-read; clipboard-write"></iframe></div>
 
 <dialog id="dlg">
@@ -580,8 +588,9 @@
 <script src="explorer.js?v=29"></script>
 <script src="sitesheet.js?v=2"></script>
 <script src="stocktake.js?v=14"></script>
-<script src="accounts.js?v=10"></script>
-<script src="access.js?v=8"></script>
+<script src="office.js?v=1"></script>
+<script src="accounts.js?v=11"></script>
+<script src="access.js?v=9"></script>
 <script src="start.js?v=2"></script>
 <script>/* stale-page guard: if a newer index.html is on the server (kiosk/yard screens stay open for days), reload once to pick it up.
    It compares every script version on the page, so any update reaches open screens within ~10 minutes. */
@@ -946,13 +955,14 @@ function render(){
     if (!ok){ $('#main').classList.remove('hidden'); invLogin('', '\u{1F3ED} Transfer station', 'Sign in with your site login to continue.'); return; }
     if (!['sitesheet', 'sites', 'data', 'naus', 'accounts'].includes(view)) view = 'sitesheet';
   }
-  const rs = view === 'runsheet';
-  $('#main').classList.toggle('hidden', rs); $('#rs-wrap').classList.toggle('hidden', !rs);
+  const rs = view === 'runsheet', ofc = view === 'office';
+  $('#main').classList.toggle('hidden', rs || ofc); $('#rs-wrap').classList.toggle('hidden', !rs); $('#of-wrap').classList.toggle('hidden', !ofc);
   document.body.classList.toggle('rs-on', rs);
   if (window.RS_WAS && !rs){ try { rsFrame().contentWindow.postMessage({ type:'runsheet-leave' }, location.origin); } catch (e) {} }   // leaving the Run Sheet tab: the frame confirms the sheet if this browser was editing it
   window.RS_WAS = rs;
   rsPost(true);
   if (rs){ rsShow(); saveUI(); dsCheck(); return; }
+  if (ofc){ renderOffice(); saveUI(); return; }
   ({ yard:renderYard, daysheet:renderDaySheet, lots:renderLots, mrflots:renderMrfLots, crs:renderCrs, history:() => { if (typeof EXD !== 'undefined') EXD.page = 'loads'; const b = document.querySelector('#nav [data-v=data]'); if (b) b.click(); }, naus:renderNaus, cleanaway:renderCleanaway, invoices:renderInvoices, sites:renderSites, data:renderData, sitesheet:renderSiteSheet, stocktake:renderStocktake, accounts:renderAccounts, setup:renderSetup })[view]();
   if (YARD) yardLock();
   dsCheck();

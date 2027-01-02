@@ -8,3 +8,8 @@ server/allotrac/cleanaway-capture/
 server/allotrac/cleanaway-profile/
 server/allotrac/cleanaway-login.png
 server/allotrac/mams-profile/
+
+# Office > Monthly report: internal council content (starter data, photos, charts) - never commit to this public repo
+office/seed.js
+office/*.jpg
+office/*.png
